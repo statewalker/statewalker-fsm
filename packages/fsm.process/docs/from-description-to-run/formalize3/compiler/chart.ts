@@ -2,6 +2,7 @@
 // them, every leaf's events table, and each cell declared at the nearest common parent of its users.
 import {
   bare,
+  type Cancel,
   type Cell,
   camel,
   cellOf,
@@ -25,6 +26,8 @@ import { mustWritten } from "./routes.ts";
 
 export const q = (s: string) => JSON.stringify(s);
 export const askIdOf = (s: Step) => camel(s.id);
+/** The form a step offers its process's cancel with. */
+export const withdrawIdOf = (s: Step) => `withdraw${s.id}`;
 
 /** "text ${cel} more" → a CEL string expression. */
 export function templateToCel(t: string): string {
@@ -119,7 +122,7 @@ export function scannedReads(p: Process, s: Step): string[] {
     for (const m of t.matchAll(/\bfiles\[\s*"([^"]+)"\s*\]/g)) if (cellOf(p, m[1])) out.add(m[1]);
   }
   if (s.form?.display && cellOf(p, s.form.display)) out.add(s.form.display);
-  if (s.deadline?.at && cellOf(p, s.deadline.at)) out.add(s.deadline.at);
+  for (const time of [s.deadline?.at, s.wait?.at]) if (time && cellOf(p, time)) out.add(time);
   return [...out];
 }
 
@@ -301,6 +304,9 @@ function rulesOf(m: Model, p: Process, s: Step): Json[] {
     if (s.set)
       rule.set = Object.fromEntries(Object.entries(s.set).map(([k, v]) => [k, guardFiles(v)]));
     rules.push(rule);
+  } else if (s.kind === "wait") {
+    // the timer sends it: the rule only declares the event, and tells a pure wait from a deadline (short.ts)
+    rules.push({ event: s.wait!.event, description: s.wait!.description, when: "false" });
   }
   // bounded loops: the exhausted event, before the event it bounds, once the count reaches the bound
   for (const l of p.loops ?? []) {
@@ -321,7 +327,45 @@ function rulesOf(m: Model, p: Process, s: Step): Json[] {
     r.set = { ...(r.set ?? {}), [l.id]: `${counter(l.id)} + 1` };
     rules.splice(at, 0, ex);
   }
+  if (s.withdraw) {
+    rules.push({
+      event: s.withdraw.event,
+      description: s.withdraw.description,
+      when: `forms.${withdrawIdOf(s)}.status == "answered"`,
+    });
+    // the engine asks a form again only when no form of the leaf is open, and the withdraw form stays open
+    if (s.kind === "form" && !exhaustive(s))
+      rules.push({
+        event: "reask",
+        description: "The answer was incomplete: the form is asked again.",
+        when: `forms.${id}.status == "answered"`,
+        reason: q(rules.find((r) => r.message)?.message ?? "The answer was not accepted."),
+      });
+  }
   return rules;
+}
+
+/** Whether every answer a form accepts satisfies one of its answers' rules. */
+export function exhaustive(s: Step): boolean {
+  const f = s.form!;
+  const taken: Record<string, Set<string>> = {};
+  for (const a of s.answers ?? []) {
+    if (a.declined || a.require?.length || typeof a.when === "string") continue;
+    const tests = Object.entries(a.when ?? {});
+    if (!tests.length) return true;
+    if (tests.length > 1) continue;
+    const [name, v] = tests[0];
+    taken[name] ??= new Set();
+    for (const x of Array.isArray(v) ? v : [v]) taken[name].add(x);
+    const all =
+      f.kind === "approval"
+        ? ["approve", "reject"]
+        : f.kind === "choice"
+          ? (f.options ?? []).map((o) => o.value)
+          : (f.fields ?? []).find((x) => x.name === name && x.required !== false)?.enum;
+    if (all?.every((x) => taken[name].has(x))) return true;
+  }
+  return false;
 }
 
 /** A form's optional field read in a `set`: blank when absent. */
@@ -363,6 +407,18 @@ function formAsk(m: Model, s: Step): Json {
   if (f.display) ask.display = { kind: "file", path: f.display };
   return ask;
 }
+
+/** The form that offers a cancel while a step waits: one optional reason. */
+const withdrawAsk = (c: Cancel): Json => ({
+  kind: "questions",
+  addressee: { roles: [c.role] },
+  message: c.message ?? `Answer this only to cancel: ${c.description}`,
+  schema: {
+    type: "object",
+    properties: { reason: { type: "string", description: "Why, when there is a reason to give." } },
+    required: [],
+  },
+});
 
 export type Tree = { containerOf: Map<string, string>; items: Map<string, string[]> };
 
@@ -567,7 +623,8 @@ export function compileProcess(
 
   const leafJson = (s: Step): Json => {
     const j: Json = { key: s.id, description: s.description, outcome: s.outcome };
-    if (s.role) j.roles = [s.role];
+    const who = [...new Set([s.role, s.withdraw?.role].filter(Boolean))];
+    if (who.length) j.roles = who;
     const reads = leafReads.get(s.id)!.filter((r) => cellOf(p, r.name));
     const inputs =
       specs(
@@ -615,6 +672,9 @@ export function compileProcess(
       if (s.deadline?.after) j.after = { [s.deadline.after]: s.deadline.event };
       if (s.deadline?.at) j.at = { [s.deadline.at]: s.deadline.event };
     }
+    if (s.wait?.after) j.after = { [s.wait.after]: s.wait.event };
+    if (s.wait?.at) j.at = { [s.wait.at]: s.wait.event };
+    if (s.withdraw) j.asks = { ...(j.asks ?? {}), [withdrawIdOf(s)]: withdrawAsk(s.withdraw) };
     if (s.kind === "spawn") {
       const sp = s.spawn!;
       j.spawns = [sp.process];
@@ -649,7 +709,11 @@ export function compileProcess(
     if (!ph)
       j.roles = [
         ...new Set(
-          m.roles.filter((r) => p.steps.some((s) => s.role === r.id) || r.starts).map((r) => r.id),
+          m.roles
+            .filter(
+              (r) => p.steps.some((s) => [s.role, s.withdraw?.role].includes(r.id)) || r.starts,
+            )
+            .map((r) => r.id),
         ),
       ];
     const declared = (p.cells ?? []).filter(

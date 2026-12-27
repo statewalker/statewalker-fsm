@@ -31,6 +31,18 @@ PR=processes/PurchaseRequest/process.fsm.json
 fresh p "$P"; clean "purchase: routes and cases clean" "$tmp/p" "--routes --cases"
 fresh e "$E"; clean "example: routes clean (code-style: no table leaf)" "$tmp/e" "--routes --cases"
 
+# A timer's event has a rule that is `false`, and a withdraw form beside a timer may be declined: neither is a finding.
+WAITS='const l=leaf("CheckAmount");const e=l.events.at(-1).event;for(const k of Object.keys(l))if(!["key","description","outcome"].includes(k))delete l[k];
+  const p=parent("CheckAmount");const gone=(p.transitions??[]).filter(t=>t[0]==="CheckAmount"&&t[1]!==e).map(t=>t[1]);
+  l.after={"3d":e};l.asks={leave:{kind:"questions",message:"Leave?",schema:{type:"object",properties:{}}}};
+  l.events=[{event:e,description:"Three days passed.",when:"false"},...gone.map(x=>({event:x,description:"Left.",when:"forms.leave.status == \"answered\""}))]'
+fresh p "$P"; edit "$tmp/p/$PR" "$WAITS"; clean "a wait whose event only the clock sends, its withdraw form declined" "$tmp/p" --cases
+cp "$tmp/p/$PR" "$tmp/wait.json"
+edit "$tmp/p/$PR" 'const l=leaf("CheckAmount");delete l.asks;l.events.length=1;const p=parent("CheckAmount");p.transitions=p.transitions.filter(t=>t[0]!=="CheckAmount"||t[1]===l.events[0].event)'
+clean "  and with no form at all, no gap" "$tmp/p" --cases
+cp "$tmp/wait.json" "$tmp/p/$PR"; edit "$tmp/p/$PR" 'const l=leaf("CheckAmount");delete l.after'
+expect "  and without its timer, both are findings" "$tmp/p" --cases 'RULE +(NO CASE|DECLINE) +PurchaseRequest/CheckAmount'
+
 # Layer 2, rule faults (cases.mjs), as VERIFICATION.md seeded them on this library.
 fresh p "$P"; edit "$tmp/p/$PR" 'for(const r of leaf("ManagerReview").events) r.when=r.when.replace(`== "approve"`,`== "aprove"`)'
 expect "a literal outside its enum (a typo)" "$tmp/p" --cases 'RULE +ENUM +PurchaseRequest/ManagerReview: .*"aprove"'

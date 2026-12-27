@@ -14,6 +14,7 @@ import {
   type Model,
   type Process,
   paramOf,
+  placeCancel,
   type Step,
   stepOf,
   writesOf,
@@ -148,7 +149,8 @@ function endRoutes(
   return out;
 }
 
-export function completeness(m: Model): Item[] {
+export function completeness(m0: Model): Item[] {
+  const m: Model = { ...m0, processes: m0.processes.map(placeCancel) };
   const items: Item[] = [];
   const add = (
     rule: string,
@@ -336,6 +338,7 @@ export function completeness(m: Model): Item[] {
                 : []),
             ]
           : []),
+        ...(s.wait ? [{ ev: s.wait.event, d: s.wait.description, how: "wait" }] : []),
         ...(s.kind === "write"
           ? [{ ev: s.event ?? "written", d: s.eventDescription ?? "", how: "write" }]
           : []),
@@ -711,7 +714,7 @@ export function completeness(m: Model): Item[] {
   ]
     .map((x: any) => `${x.src ?? ""} ${x.answer ?? ""}`)
     .find((t) => ANYTIME.test(t));
-  if (anywhere) {
+  if (anywhere && !m.processes[0].cancel) {
     const root = m.processes[0];
     const declineEnds = new Map<string, number>();
     for (const { p, s } of allSteps)

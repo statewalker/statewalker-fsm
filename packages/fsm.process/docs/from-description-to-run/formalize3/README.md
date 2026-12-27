@@ -20,6 +20,7 @@ The LLM writes **one model, once**, in one session that sees the whole source; c
 | `compiler/simulate.ts` | each generated path replayed through the engine's own `compileTable`/`evaluateTable` with no run: a path whose hop would send another event is dropped as not realizable; the kept ones get exact `vars`, `forms`, `files`, `children` checks; a form message, write or spawn whose expression fails is a finding; the rules layer's hand cases come from the replayed agent hops |
 | `compiler/completeness.ts` | the model's missing elements, one line each: `ASK` (a question to the owner) or `FIX` (the model claims something the chart cannot hold) |
 | `compiler/docs.ts` | `MAPPING.md` (stages, routes, Cast, Goals: in the skill's lint format) |
+| `compiler/short.ts` | test copies of a library whose timers pass at once: the pure waits in one copy, the forms' deadlines too in another, which runs only the paths a deadline ends |
 | `compiler/schema-check.ts` | a small JSON Schema validator |
 | `writer/GUIDE.md`, `writer/prompt-1.md`, `writer/prompt-2.md` | everything the writer is told |
 | `examples/talk/` | a worked example (not a scenario): source and model, shown to the writer |
@@ -37,6 +38,14 @@ $F/check.sh model.json <work>                       # compile into <work> and ve
 ## Determinism
 
 The compiler reads only the model (and the skill's fixed stand-in player, copied verbatim), iterates in model order, and stamps nothing: the same model gives byte-identical files. Check it with `node compiler/compile.ts model.json a; node compiler/compile.ts model.json b; diff -r a b`.
+
+## Waits and cancels
+
+- A **`wait` step** is a leaf with a timer and no form. The rule declaring its event is `false`: only the clock sends it.
+- A process's **`cancel`** puts a small form (`withdraw<Step>`, one optional reason) on every step that waits: other people's forms, children, waits. The canceller's own form takes it as the decline. Leaving a step stops its children.
+- The engine asks a form again only when none of the leaf's forms is open, so beside an open withdraw form the table sends `reask` itself, with the reason.
+- A cancel does **not** interrupt an agent at work: it takes effect at the next step that waits (a note in `logs/compile.json` names the steps). Declining the withdraw form means going on, and closes the offer until the next step.
+- **Long timers are tested** in the copies `short.ts` makes: only the clock differs from the library.
 
 ## What the checks decide
 

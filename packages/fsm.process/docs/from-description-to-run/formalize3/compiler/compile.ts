@@ -11,7 +11,18 @@ import { fileURLToPath } from "node:url";
 import { answerValue, defaultRows, fixtures, generatePaths, promptOf } from "./artifacts.ts";
 import { allReads, askIdOf, compileProcess, prunePhases, treeOf } from "./chart.ts";
 import { mappingMd } from "./docs.ts";
-import { cellOf, type Json, listAt, type Model, modelProblems, normalizeEvents } from "./model.ts";
+import {
+  cellOf,
+  type Json,
+  listAt,
+  type Model,
+  modelProblems,
+  normalizeEvents,
+  paramOf,
+  placeCancel,
+  type Step,
+  stepOf,
+} from "./model.ts";
 import { durationMs, mustWritten, setChildCanFail, setSoftPins } from "./routes.ts";
 import { validateSchema } from "./schema-check.ts";
 import { decider, loadEngine, simulate } from "./simulate.ts";
@@ -92,7 +103,7 @@ export async function compile(
       const n = normalizeEvents(p);
       const r = prunePhases(n.p);
       pruned.push(...r.dropped, ...n.renamed.map((x) => `EVENT   ${x}`));
-      return r.p;
+      return placeCancel(r.p);
     }),
   };
   const files: Record<string, string> = {};
@@ -284,14 +295,23 @@ export async function compile(
   files["MAPPING.md"] = mappingMd(m, gen.paths, source);
   files["model.json"] = json(m0);
   const notes = [...gen.notes];
-  for (const p of m.processes)
-    for (const s of p.steps) {
-      const ms = s.deadline?.after ? durationMs(s.deadline.after) : undefined;
-      if (ms !== undefined && ms > 5000)
-        notes.push(
-          `${p.name}/${s.id}: its deadline (${s.deadline!.after}, then ${s.deadline!.event}) is proved by the routes layer only: no generated path waits that long`,
-        );
-    }
+  for (const p of m.processes) {
+    const agents = p.cancel ? p.steps.filter((s) => s.kind === "agent").map((s) => s.id) : [];
+    if (agents.length)
+      notes.push(
+        `${p.name}: a cancel during ${agents.join(", ")} takes effect at the next step that waits`,
+      );
+  }
+  // the test copies check.sh makes (short.ts): whether a wait passes at once, and the paths a deadline ends
+  const steps = m.processes.flatMap((p) => p.steps);
+  const long = (s?: Step) => !!s?.deadline?.after && (durationMs(s.deadline.after) ?? 0) > 5000;
+  const late = (s?: Step) => long(s) || (!!s?.deadline?.at && !paramOf(root, s.deadline.at));
+  const short = {
+    waits: steps.some((s) => s.kind === "wait"),
+    expiry: gen.paths
+      .filter((g) => g.plan.some((x) => x.how === "deadline" && late(stepOf(root, x.step))))
+      .map((g) => g.name),
+  };
   const stats = {
     modelLines: json(m).split("\n").length - 1,
     modelWords: JSON.stringify(m).split(/\s+/).length,
@@ -318,6 +338,7 @@ export async function compile(
       hops: g.json.route,
       ...(g.speculative ? { speculative: true } : {}),
     })),
+    short,
     speculative: gen.paths.filter((g) => g.speculative).map((g) => g.name),
   });
   return { files, problems, notes };

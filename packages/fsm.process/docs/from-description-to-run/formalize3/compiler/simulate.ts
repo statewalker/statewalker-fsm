@@ -6,6 +6,7 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { GenPath } from "./artifacts.ts";
+import { askIdOf, withdrawIdOf } from "./chart.ts";
 import { countAt, type Json, type Model, type Process } from "./model.ts";
 
 type Lib = Record<string, { chart: Json; manifest: Json }>;
@@ -162,10 +163,25 @@ export function simulate(
       };
       const ctx = () => tableContext(table, data);
       let expectNone = false;
-      if (leaf.asks) {
-        const id = Object.keys(leaf.asks)[0];
+      const step = root.steps.find((x) => x.id === ps.step)!;
+      if (ps.how === "wait") {
+        // the clock sends it: no rule does
+        reason = "";
+        continue;
+      }
+      if (ps.how === "withdraw") {
+        if (step.kind === "form") countAt(opened, askIdOf(step));
+        if (step.spawn) {
+          // its children are still at work, and how many were made by then is not known
+          data.children = [{ status: "running", end: "" }];
+          unknownCount.add(step.spawn.process);
+          delete children[step.spawn.process];
+        }
+        data.forms[withdrawIdOf(step)] = { status: "answered", value: {}, reason: "" };
+      } else if (step.kind === "form") {
+        const id = askIdOf(step);
         // what the person is shown: an expression failing here fails the step in a real run
-        for (const f of table.entry.forms ?? []) {
+        for (const f of (table.entry.forms ?? []).filter((x: Json) => x.id === id)) {
           try {
             const text = (f.message ?? [])
               .map((part: Json) => (typeof part === "string" ? part : String(plain(part(ctx())))))

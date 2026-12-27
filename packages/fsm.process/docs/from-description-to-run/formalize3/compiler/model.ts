@@ -122,7 +122,7 @@ export type Branch = {
 };
 export type Step = {
   id: string;
-  kind: "form" | "agent" | "decision" | "spawn" | "write";
+  kind: "form" | "agent" | "decision" | "spawn" | "write" | "wait";
   description: string;
   outcome: string;
   role?: string;
@@ -142,6 +142,9 @@ export type Step = {
   };
   answers?: FormAnswer[];
   deadline?: { after?: string; at?: string; event: string; description: string };
+  wait?: { after?: string; at?: string; event: string; description: string };
+  /** The cancel offered while the step waits: placed by `placeCancel`, never written in a model. */
+  withdraw?: Cancel;
   brief?: string;
   tools?: string[];
   ask?: boolean;
@@ -166,6 +169,14 @@ export type Step = {
   eventDescription?: string;
   set?: Record<string, string>;
 };
+export type Cancel = {
+  role: string;
+  event: string;
+  description: string;
+  before?: string;
+  message?: string;
+  src: string;
+};
 export type Process = {
   name: string;
   description: string;
@@ -178,6 +189,7 @@ export type Process = {
   steps: Step[];
   ends: End[];
   loops?: Loop[];
+  cancel?: Cancel;
   tier?: string;
   effort?: string;
   src?: string;
@@ -219,6 +231,8 @@ export type Edge = {
     | "missing"
     | "childFailed"
     | "write"
+    | "wait"
+    | "withdraw"
     | "exhausted";
   /** The cells this event writes (set targets, an agent outcome's required outputs). */
   writes: string[];
@@ -305,7 +319,10 @@ export function edgesOf(p: Process, s: Step): Edge[] {
       .filter((f) => !f.shared && !f.path.includes("${"))
       .map((f) => f.path);
     withLoops(s.event ?? "written", "write", [...files, ...setTargets(s.set)]);
+  } else if (s.kind === "wait" && s.wait) {
+    add(s.wait.event, "wait", []);
   }
+  if (s.withdraw) add(s.withdraw.event, "withdraw", []);
   // dedupe by event (two answers may send one event): keep the first, merge writes as the intersection
   const seen = new Map<string, Edge>();
   for (const e of out) {
@@ -314,6 +331,34 @@ export function edgesOf(p: Process, s: Step): Edge[] {
     else prev.writes = prev.writes.filter((w) => e.writes.includes(w));
   }
   return [...seen.values()];
+}
+
+/**
+ * The process with its cancel offered on every step that waits (a form, children, a timer) and can be reached
+ * before `cancel.before`. The canceller's own form needs none when declining it already cancels. Agent work is
+ * left out: it ends by itself, and the next step that waits offers the cancel.
+ */
+export function placeCancel(p0: Process): Process {
+  const c = p0.cancel;
+  if (!c) return p0;
+  const p: Process = structuredClone(p0);
+  const stop = c.before ? entryStep(p, c.before) : undefined;
+  const seen = new Set<string>();
+  const todo = [entryStep(p, p.start ?? p.steps[0].id)];
+  while (todo.length) {
+    const s = stepOf(p, todo.pop() ?? "");
+    if (!s || s.id === stop || seen.has(s.id)) continue;
+    seen.add(s.id);
+    for (const e of edgesOf(p, s)) if (e.to) todo.push(entryStep(p, e.to));
+  }
+  for (const s of p.steps) {
+    if (!seen.has(s.id) || !["form", "spawn", "wait"].includes(s.kind)) continue;
+    const cancels = (s.answers ?? []).some((a) => a.declined && s.next[a.event] === c.event);
+    if (s.kind === "form" && s.role === c.role && cancels) continue;
+    s.withdraw = c;
+    s.next[c.event] ??= c.event;
+  }
+  return p;
 }
 
 /** The step a target names: a step, or a phase's first step (recursively). */
@@ -459,6 +504,11 @@ export function modelProblems(m: Model): string[] {
                   );
         }
       }
+      if (s.kind === "wait" && s.wait) {
+        if (!s.wait.after === !s.wait.at) out.push(`${at(s.id)}: a wait needs after or at`);
+        if (s.wait.at && !known(s.wait.at))
+          out.push(`${at(s.id)}: waits until ${s.wait.at}, which is no cell or parameter`);
+      }
       if (s.kind === "agent") {
         if (!s.role) out.push(`${at(s.id)}: an agent step needs its agent role`);
         if (!(s.writes ?? []).length)
@@ -529,6 +579,20 @@ export function modelProblems(m: Model): string[] {
           `${at("")}: loop ${l.id} counts in a var cell named ${l.id} (schema integer): declare it`,
         );
     }
+    if (p.cancel) {
+      const c = p.cancel;
+      if (!roles.has(c.role)) out.push(`${p.name}: cancel's role ${c.role} is not in roles`);
+      if (!ends.has(c.event))
+        out.push(`${p.name}: cancel sends ${c.event}, which is no end of ${p.name}`);
+      if (c.before && !ids.has(c.before))
+        out.push(`${p.name}: cancel is offered before ${c.before}, which is no step or phase`);
+      if (ends.has(c.event))
+        for (const s of placeCancel(p).steps)
+          if (s.withdraw && s.next[c.event] !== c.event)
+            out.push(
+              `${at(s.id)}: sends ${c.event} to ${s.next[c.event]}, but ${c.event} is the cancel's event: rename the step's`,
+            );
+    }
     // the extended model (REDESIGN.md): entities and their states, ends' outputs, imports and exports
     const ents = new Map((p.entities ?? []).map((e) => [e.id, new Set(e.states.map((x) => x.id))]));
     for (const s of p.steps)
@@ -598,6 +662,7 @@ export function normalizeEvents(p0: Process): { p: Process; renamed: string[] } 
       r(s.spawn?.join);
       r(s.spawn?.missing);
       r(s.deadline);
+      r(s.wait);
       if (s.event === ev) s.event = to;
       for (const l of p.loops ?? [])
         if (l.step === s.id) {

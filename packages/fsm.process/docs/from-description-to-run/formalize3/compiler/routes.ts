@@ -136,9 +136,11 @@ const cost = (e: Edge) =>
     outcome: 1,
     join: 1,
     write: 1,
+    wait: 1,
     exhausted: 1,
     decline: 3,
     deadline: 4,
+    withdraw: 5,
     revise: 6,
     checkFailed: 20,
     missing: 30,
@@ -147,18 +149,13 @@ const cost = (e: Edge) =>
     timedOut: 1e9,
   })[e.how];
 
-/** Which edges a route may take: expiry only on a short `after` or a parameter's `at`; never a timeout. */
+/** Which edges a route may take: never a timeout (a deadline passes in a test copy, short.ts). */
 function usable(p: Process, e: Edge, child: boolean): boolean {
   const s = stepOf(p, e.step)!;
   if (e.how === "timedOut") return false;
-  if (e.how === "deadline") {
-    if (s.deadline?.at) return !!paramOf(p, s.deadline.at);
-    const ms = durationMs(s.deadline?.after ?? "");
-    return ms !== undefined && ms <= 5000;
-  }
   if (child)
     return (
-      ["answer", "branch", "write", "join", "exhausted"].includes(e.how) ||
+      ["answer", "branch", "write", "wait", "join", "exhausted"].includes(e.how) ||
       (e.how === "outcome" && s.outcomes?.[0]?.event === e.event)
     );
   // a child stopping short (its first item declines, the others go on) and a child failing (its agent cannot
@@ -569,6 +566,28 @@ export function coveringRoutes(p: Process): Route[] {
           `\`${s.id}\`'s check sends a malformed answer back once`,
           concat(a, toEnd(a.node)),
         );
+    }
+  // every wait and every deadline not yet taken, and the cancel from each kind of step that offers it
+  const withdrawnFrom = new Set<string>();
+  for (const s of p.steps)
+    for (const e of edgesOf(p, s)) {
+      if (!["wait", "deadline", "withdraw"].includes(e.how)) continue;
+      const taken = (r: Route) =>
+        r.hops.some((h) => h.e.step === s.id && h.e.event === e.event && h.e.how === e.how);
+      if (routes.some(taken) || (e.how === "withdraw" && withdrawnFrom.has(s.kind))) continue;
+      const a = search(p, start, (x) => x.step === s.id && x.event === e.event, false);
+      if (!a) continue;
+      if (e.how === "withdraw") withdrawnFrom.add(s.kind);
+      const why = {
+        wait: "waits, then sends",
+        deadline: "'s deadline passes:",
+        withdraw: "is cancelled:",
+      };
+      add(
+        `${kebab(s.id)}-${kebab(e.event)}`,
+        `\`${s.id}\`${e.how === "deadline" ? "" : " "}${why[e.how as "wait"]} \`${e.event}\``,
+        a.node.step ? concat(a, toEnd(a.node)) : a,
+      );
     }
   // every decision branch and form answer not yet taken
   for (const s of p.steps)

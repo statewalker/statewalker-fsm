@@ -1,0 +1,341 @@
+// A wait with no one to answer (kind `wait`) and a cancel allowed at any point (`cancel` on a
+// process), which the compiler places on every leaf that waits.
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { completeness } from "../../docs/from-description-to-run/formalize3/compiler/completeness.ts";
+import {
+  type Model,
+  modelProblems,
+} from "../../docs/from-description-to-run/formalize3/compiler/model.ts";
+import { shortened } from "../../docs/from-description-to-run/formalize3/compiler/short.ts";
+import { type Compiled, compiled, dropCache, leaf } from "./helpers.ts";
+
+afterAll(dropCache);
+
+/** A leave request: asked, approved by the manager in two days, waited for, then each day logged. */
+function leave(): Model {
+  return {
+    title: "Leave request",
+    roles: [
+      { id: "asker", kind: "person", description: "Asks for leave.", starts: true, src: "someone" },
+      { id: "manager", kind: "person", description: "Approves leave.", src: "the manager" },
+    ],
+    processes: [
+      {
+        name: "Leave",
+        description: "Settle a leave request.",
+        outcome: "The leave is logged, refused or withdrawn.",
+        cells: [
+          {
+            name: "days",
+            kind: "var",
+            schema: { type: "integer" },
+            description: "The days asked for.",
+            result: true,
+          },
+        ],
+        steps: [
+          {
+            id: "Ask",
+            kind: "form",
+            role: "asker",
+            description: "Say how many days.",
+            outcome: "days holds the number asked for.",
+            src: "someone asks for days off",
+            writes: ["days"],
+            form: {
+              kind: "questions",
+              message: "How many days?",
+              fields: [{ name: "days", type: "integer", description: "The days." }],
+            },
+            answers: [
+              {
+                event: "asked",
+                description: "The asker named the days.",
+                set: { days: "answer.days" },
+              },
+              {
+                event: "withdrawn",
+                declined: true,
+                description: "The asker withdrew the request.",
+              },
+            ],
+            next: { asked: "Approve", withdrawn: "withdrawn" },
+          },
+          {
+            id: "Approve",
+            kind: "form",
+            role: "manager",
+            description: "Approve or refuse the days.",
+            outcome: "The manager decided.",
+            src: "the manager approves within two days, else it lapses",
+            reads: ["days"],
+            form: {
+              kind: "questions",
+              message: "Approve ${string(vars.days)} days?",
+              fields: [
+                {
+                  name: "verdict",
+                  type: "string",
+                  enum: ["yes", "no"],
+                  description: "The verdict.",
+                },
+                { name: "why", type: "string", required: false, description: "Why not." },
+              ],
+            },
+            answers: [
+              { event: "approved", description: "The manager approved.", when: { verdict: "yes" } },
+              {
+                event: "refused",
+                description: "The manager refused.",
+                when: { verdict: "no" },
+                require: ["why"],
+                message: "Say why not.",
+              },
+              { event: "refused", declined: true, description: "The manager declined." },
+            ],
+            deadline: { after: "2d", event: "lapsed", description: "Two days passed." },
+            next: { approved: "Rest", refused: "refused", lapsed: "lapsed" },
+          },
+          {
+            id: "Rest",
+            kind: "wait",
+            description: "Wait a day for the calendar.",
+            outcome: "A day passed since the approval.",
+            src: "after a day it is logged",
+            wait: { after: "1d", event: "rested", description: "A day passed." },
+            next: { rested: "Log" },
+          },
+          {
+            id: "Log",
+            kind: "write",
+            description: "Log the leave.",
+            outcome: "leave.md holds the days.",
+            src: "it is logged",
+            reads: ["days"],
+            files: [{ path: "leave.md", content: "# Leave\n\nDays: ${string(vars.days)}\n" }],
+            event: "logged",
+            next: { logged: "logged" },
+          },
+        ],
+        ends: [
+          { event: "logged", description: "The leave is logged.", src: "it is logged" },
+          {
+            event: "refused",
+            description: "The leave is refused.",
+            success: false,
+            src: "refused",
+          },
+          { event: "lapsed", description: "Nobody decided.", success: false, src: "two days" },
+          {
+            event: "withdrawn",
+            description: "The asker withdrew.",
+            success: false,
+            src: "withdraw at any time",
+          },
+        ],
+      },
+    ],
+  };
+}
+
+function withFile(m: Model): Model {
+  m.processes[0].cells?.push({ name: "leave.md", kind: "file", description: "The log." });
+  return m;
+}
+
+const CANCEL = {
+  role: "asker",
+  event: "withdrawn",
+  description: "The asker withdrew the request.",
+  src: "the asker may withdraw at any time",
+};
+
+describe("a wait step", () => {
+  let out: Compiled;
+  beforeAll(async () => {
+    out = await compiled(withFile(leave()));
+  });
+
+  it("is a leaf with a timer and no form", () => {
+    expect(out.problems).toEqual([]);
+    expect(out.validation.issues).toEqual([]);
+    const rest = leaf(out.read("processes/Leave/process.fsm.json"), "Rest");
+    expect(rest.after).toEqual({ "1d": "rested" });
+    expect(rest.asks).toBeUndefined();
+  });
+
+  it("is passed by the paths that cross it, which a test copy shortens", () => {
+    const logged = Object.values(out.paths).find((p) => p.expect === "logged");
+    expect(logged?.route).toContain("Rest:rested");
+    const { short } = out.read("logs/compile.json");
+    expect(short.waits).toBe(true);
+    // a form's deadline is short only for the paths where it passes
+    expect(short.expiry.map((n: string) => out.paths[n].route)).toEqual([
+      ["Ask:asked", "Approve:lapsed"],
+    ]);
+  });
+
+  it("asks when a step waits for a time the model does not know", () => {
+    const m = withFile(leave());
+    const rest = m.processes[0].steps[2];
+    rest.wait = { at: "nowhere", event: "rested", description: "The day came." };
+    expect(modelProblems(m)).toContain(
+      "Leave/Rest: waits until nowhere, which is no cell or parameter",
+    );
+    rest.wait = { event: "rested", description: "The day came." };
+    expect(modelProblems(m)).toContain("Leave/Rest: a wait needs after or at");
+  });
+});
+
+describe("a test copy's timers", () => {
+  const chart = {
+    key: "P",
+    states: [
+      { key: "W", after: { "3d": "on" }, events: [{ event: "on", when: "false" }] },
+      { key: "U", at: { due: "on" }, events: [{ event: "on", when: "false" }] },
+      { key: "F", asks: { f: { kind: "approval" } }, after: { "2d": "late" }, events: [] },
+      {
+        key: "G",
+        asks: { withdrawG: {} },
+        after: { "2d": "on" },
+        events: [{ event: "on", when: "false" }],
+      },
+    ],
+  };
+  it("shortens the pure waits, and the forms' deadlines only when asked", () => {
+    const a = shortened(chart, false);
+    expect(leaf(a, "W").after).toEqual({ "1500ms": "on" });
+    expect(leaf(a, "U")).toMatchObject({ after: { "1500ms": "on" } });
+    expect(leaf(a, "U").at).toBeUndefined();
+    expect(leaf(a, "G").after).toEqual({ "1500ms": "on" });
+    expect(leaf(a, "F").after).toEqual({ "2d": "late" });
+    expect(leaf(shortened(chart, true), "F").after).toEqual({ "1500ms": "late" });
+    expect(leaf(chart, "W").after).toEqual({ "3d": "on" });
+  });
+});
+
+describe("a cancel at any point", () => {
+  let out: Compiled;
+  beforeAll(async () => {
+    const m = withFile(leave());
+    m.processes[0].cancel = CANCEL;
+    out = await compiled(m);
+  });
+  const at = (key: string) => leaf(out.read("processes/Leave/process.fsm.json"), key);
+
+  it("opens a withdraw form on every leaf that waits, except the canceller's own form", () => {
+    expect(out.problems).toEqual([]);
+    expect(out.validation.issues).toEqual([]);
+    expect(Object.keys(at("Approve").asks)).toEqual(["approve", "withdrawApprove"]);
+    expect(Object.keys(at("Rest").asks)).toEqual(["withdrawRest"]);
+    expect(at("Rest").asks.withdrawRest.addressee).toEqual({ roles: ["asker"] });
+    expect(Object.keys(at("Ask").asks)).toEqual(["ask"]);
+    expect(at("Log").asks).toBeUndefined();
+  });
+
+  it("still asks an unfinished answer again while the withdraw form stays open", () => {
+    // the engine's own re-ask waits for every form of the leaf, so the table sends it itself
+    const last = at("Approve").events.at(-1);
+    expect(last).toMatchObject({
+      event: "reask",
+      when: 'forms.approve.status == "answered"',
+      reason: '"Say why not."',
+    });
+    expect(at("Rest").events.some((r: { event: string }) => r.event === "reask")).toBe(false);
+  });
+
+  it("generates a path withdrawing from each kind of leaf", () => {
+    const withdrawn = Object.values(out.paths)
+      .filter((p) => p.answers.some((a: { request: string }) => /^withdraw/.test(a.request)))
+      .map((p) => p.route.at(-1));
+    expect(withdrawn.sort()).toEqual(["Approve:withdrawn", "Rest:withdrawn"]);
+  });
+
+  it("cancels while children work, with a path that does it", async () => {
+    const m = withFile(leave());
+    const root = m.processes[0];
+    root.cancel = CANCEL;
+    root.cells?.push({
+      name: "teams",
+      kind: "var",
+      schema: { type: "array", items: { type: "string" } },
+      description: "The teams to tell.",
+    });
+    root.steps[0].answers![0].set = { days: "answer.days", teams: '["ops", "sales"]' };
+    root.steps[0].writes = ["days", "teams"];
+    root.steps[2] = {
+      id: "Tell",
+      kind: "spawn",
+      description: "Have each team cover.",
+      outcome: "Every team knows.",
+      src: "each team is told",
+      reads: ["teams"],
+      spawn: {
+        process: "Cover",
+        forEach: "vars.teams",
+        itemKey: "item",
+        parameters: { team: "item" },
+        join: { event: "told", description: "Every team knows.", ends: ["covered"] },
+      },
+      next: { told: "Log" },
+    };
+    root.steps[1].next.approved = "Tell";
+    m.processes.push({
+      name: "Cover",
+      description: "Have a team cover the days.",
+      outcome: "The team knows.",
+      parameters: [{ name: "team", schema: { type: "string" }, description: "The team." }],
+      steps: [
+        {
+          id: "Agree",
+          kind: "form",
+          role: "manager",
+          description: "Say the team covers.",
+          outcome: "The team knows.",
+          src: "each team is told",
+          reads: ["team"],
+          form: { kind: "approval", message: "Does ${params.team} cover?" },
+          answers: [
+            { event: "covered", description: "The team was told." },
+            { event: "covered", declined: true, description: "The team was told." },
+          ],
+          next: { covered: "covered" },
+        },
+      ],
+      ends: [{ event: "covered", description: "The team knows.", src: "each team is told" }],
+    });
+    const o = await compiled(m);
+    expect(o.problems).toEqual([]);
+    expect(o.validation.issues).toEqual([]);
+    const path = Object.values(o.paths).find((p) => p.route.at(-1) === "Tell:withdrawn");
+    expect(path?.expect).toBe("withdrawn");
+  });
+
+  it("stops being offered from the step it names", async () => {
+    const m = withFile(leave());
+    m.processes[0].cancel = { ...CANCEL, before: "Rest" };
+    const o = await compiled(m);
+    const chart = o.read("processes/Leave/process.fsm.json");
+    expect(Object.keys(leaf(chart, "Approve").asks)).toContain("withdrawApprove");
+    expect(leaf(chart, "Rest").asks).toBeUndefined();
+  });
+
+  it("settles the completeness question about cancelling", () => {
+    const m = withFile(leave());
+    m.processes[0].ends[3].src = "the asker may withdraw at any time";
+    const rules = (x: Model) => completeness(x).map((i) => i.rule);
+    expect(rules(m)).toContain("cancel-anytime");
+    m.processes[0].cancel = CANCEL;
+    expect(rules(m)).not.toContain("cancel-anytime");
+  });
+
+  it("is refused with a role, an end or a step the model does not have", () => {
+    const m = withFile(leave());
+    m.processes[0].cancel = { ...CANCEL, role: "boss", event: "gone", before: "Nowhere" };
+    expect(modelProblems(m)).toEqual([
+      "Leave: cancel's role boss is not in roles",
+      "Leave: cancel sends gone, which is no end of Leave",
+      "Leave: cancel is offered before Nowhere, which is no step or phase",
+    ]);
+  });
+});

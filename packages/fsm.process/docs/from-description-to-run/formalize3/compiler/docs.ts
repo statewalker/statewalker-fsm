@@ -1,6 +1,7 @@
 // Model → MAPPING.md (source rows, routes, Cast, Goals) and RESULT.md (after the checks ran).
 
 import type { GenPath } from "./artifacts.ts";
+import { exhaustive } from "./chart.ts";
 import { type Edge, edgesOf, entryStep, type Model, type Process, type Step } from "./model.ts";
 
 const cellText = (t: string) => t.replace(/\|/g, "\\|").replace(/\n/g, " ");
@@ -19,6 +20,8 @@ const kindOf = (m: Model, s: Step): string => {
       return "a decision from data";
     case "spawn":
       return `per-item children: one ${s.spawn!.process} per item, joined`;
+    case "wait":
+      return `a wait: ${s.wait!.after ?? `until ${s.wait!.at}`}, with no one to answer`;
     case "write":
       return `code: a file written from data${s.files!.some((f) => f.shared) ? " (shared data)" : ""}`;
   }
@@ -27,7 +30,8 @@ const kindOf = (m: Model, s: Step): string => {
 export function senderOf(m: Model, s: Step, e: Edge): string {
   if (["failed", "timedOut", "childFailed"].includes(e.how)) return "(engine)";
   if (e.how === "revise" || e.how === "checkFailed" || e.how === "exhausted") return "(check)";
-  if (e.how === "deadline") return "(clock)";
+  if (e.how === "deadline" || e.how === "wait") return "(clock)";
+  if (e.how === "withdraw") return s.withdraw!.role;
   if (s.kind === "decision") return "(decision)";
   if (s.kind === "spawn") return "(join)";
   if (s.kind === "write") return "(handler)";
@@ -75,6 +79,11 @@ export function mappingMd(m: Model, paths: GenPath[], source: string): string {
         const why = describe(s, e);
         L.push(`| ${tick(s.id)} ${tick(e.event)}: ${cellText(why)} | ${targetText(p, e)} |`);
       }
+    for (const s of p.steps)
+      if (s.withdraw && s.kind === "form" && !exhaustive(s))
+        L.push(
+          `| ${tick(s.id)} ${tick("reask")}: an incomplete answer is asked again | back to ${tick(s.id)} |`,
+        );
     for (const l of p.loops ?? [])
       L.push(
         `| loop ${tick(l.id)} (${quote(l.src)}): ${tick(l.step)} ${tick(l.event)} at most ${l.bound} time(s) | then ${tick(l.exhausted.event)} |`,
@@ -153,6 +162,8 @@ function describe(s: Step, e: Edge): string {
   if (e.how === "childFailed") return "a child failed";
   if (e.how === "exhausted") return e.loop!.exhausted.description;
   if (e.how === "deadline") return s.deadline!.description;
+  if (e.how === "wait") return s.wait!.description;
+  if (e.how === "withdraw") return s.withdraw!.description;
   const all = [...(s.answers ?? []), ...(s.outcomes ?? []), ...(s.branches ?? [])];
   const d = all.find((x) => x.event === e.event)?.description;
   if (d) return d;

@@ -569,7 +569,10 @@ export function casesOf(work, loaded, routes) {
       const exprs = leaf.table.flatMap((x) => [x.when, ...Object.values(x.set ?? {}), x.reason ?? ""]);
       for (const e of exprs.filter((e) => IMPURE.some((re) => re.test(withoutLiterals(e))))) findings.push({ kind: "IMPURE", where, reason: `a rule reads the clock: ${String(e).slice(0, 100)}` });
       const outEvents = (parent?.transitions ?? []).filter((t) => t[0] === leaf.key && !ENGINE.has(t[1])).map((t) => t[1]);
-      const ruleEvents = [...new Set(leaf.table.map((x) => x.event))];
+      // an event only the clock sends: a timer's, whose rule (needed to declare it) is `false`
+      const timed = Object.values({ ...leaf.after, ...leaf.at });
+      const clockRule = (x) => timed.includes(x.event) && String(x.when).trim() === "false";
+      const ruleEvents = [...new Set(leaf.table.filter((x) => !clockRule(x)).map((x) => x.event))];
       const { slots, outside, redundant } = slotsOf(leaf, params, mat, manifest.parameters?.properties ?? {}, varSchemas);
       for (const o of outside) findings.push({ kind: "ENUM", where, reason: o });
       for (const r of redundant) warnings.push({ kind: "redundant", where, reason: r });
@@ -723,7 +726,11 @@ export function casesOf(work, loaded, routes) {
           const settled = !asks.some((id) => PENDING.has(data.forms[id]?.status ?? "none")) && !data.children.some((c) => c.status === "pending" || c.status === "running" || c.status === "failed");
           const declined = asks.some((id) => data.forms[id]?.status === "declined");
           const joinSettled = kind !== "join" || data.children.length > 0;
-          if (settled && joinSettled && declined) {
+          // declining a form that only its answer makes matter (a withdraw form beside a timer) leaves the timer to go on, as a leaf with no form does
+          const goesOn = timed.length > 0 && asks.every((id) => data.forms[id]?.status !== "declined" || !leaf.table.some((x) => String(x.when).includes(`forms.${id}.value`)));
+          if (settled && joinSettled && goesOn && (declined || !asks.length)) {
+            // the leaf waits for its timer
+          } else if (settled && joinSettled && declined) {
             decline.n++;
             decline.example ??= show(data);
           } else if (settled && joinSettled && ev === "WAIT") {
@@ -790,7 +797,7 @@ export function casesOf(work, loaded, routes) {
       totals.cases += n;
       // an event no case produces: the rule reading several inputs together may need a hand case
       const readsOf = (r) => new Set([...String(r.when).matchAll(/\b(forms\.\w+\.value\.\w+|vars\.\w+|outputs\.\w+|params\.\w+|files\["[^"]+"\]|children)/g)].map((m) => m[1].replace(/^outputs\.event$/, "")).filter(Boolean));
-      const missing = [...new Set([...outEvents, ...ruleEvents])].filter((e) => !produced[e] && !["revise", "reask", "checkFailed"].includes(e) && e !== leaf.rounds?.onExhausted);
+      const missing = [...new Set([...outEvents, ...ruleEvents])].filter((e) => !produced[e] && !(timed.includes(e) && !ruleEvents.includes(e)) && !["revise", "reask", "checkFailed"].includes(e) && e !== leaf.rounds?.onExhausted);
       for (const e of missing) {
         const rule = leaf.table.find((r) => r.event === e);
         if (!rule) {
@@ -810,7 +817,7 @@ export function casesOf(work, loaded, routes) {
       if (nondet) findings.push({ kind: "NONDET", where, reason: `${nondet} cases give two different results` });
       for (const [ev, o] of setErr) findings.push({ kind: "SET FAILS", where, reason: `${ev}: its when holds but its set or reason fails in ${o.n} cases, e.g. ${o.example}` });
       leaf.table.forEach((x, i) => {
-        if (!firstCount[i]) warnings.push({ kind: "unreached", where, reason: `rule ${i + 1} (${x.event}) ${holdsCount[i] ? "holds only where an earlier rule holds first" : "never holds"} in ${n} cases` });
+        if (!firstCount[i] && !clockRule(x)) warnings.push({ kind: "unreached", where, reason: `rule ${i + 1} (${x.event}) ${holdsCount[i] ? "holds only where an earlier rule holds first" : "never holds"} in ${n} cases` });
       });
       leaves[where] = { kind, rules: leaf.table.length, cases: n, produced };
     }

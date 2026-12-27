@@ -1,6 +1,6 @@
 // Model → prompts, stand-in rows (default rows from the output schemas, plus one row per agent visit of each
 // generated path), the generated paths themselves, and the fixtures of outside systems.
-import { allReads, askIdOf, toolsOf } from "./chart.ts";
+import { allReads, askIdOf, toolsOf, withdrawIdOf } from "./chart.ts";
 import {
   cellOf,
   countAt,
@@ -590,7 +590,11 @@ export function generatePaths(
       visits[s.id] = (visits[s.id] ?? 0) + 1;
       const ps: PlanStep = { step: s.id, event: h.e.event, how: h.e.how, visit: h.visit };
       plan.push(ps);
-      if (s.kind === "form") {
+      if (h.e.how === "withdraw") {
+        if (s.kind === "form") countAt(opened, askIdOf(s));
+        ps.answer = { request: withdrawIdOf(s), value: {} };
+        answers.push(ps.answer);
+      } else if (s.kind === "form") {
         const id = askIdOf(s);
         const n = countAt(opened, id);
         for (const mm of s.form!.message.matchAll(
@@ -1030,7 +1034,13 @@ export function generatePaths(
     // a path whose child takes a route of its own, stops short or fails is speculative: the replay does not follow
     // the children, so check.sh drops it when it does not pass (logs/speculative.txt), never the other paths
     const speculative =
-      !!r.child || r.hops.some((h) => h.e.how === "missing" || h.e.how === "childFailed");
+      !!r.child ||
+      r.hops.some(
+        (h) =>
+          h.e.how === "missing" ||
+          h.e.how === "childFailed" ||
+          (h.e.how === "withdraw" && stepOf(root, h.e.step)?.kind === "spawn"),
+      );
     paths.push({
       name: r.name,
       why: r.why,

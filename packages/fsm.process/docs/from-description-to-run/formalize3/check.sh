@@ -25,16 +25,29 @@ if [ -f "$work/fixtures/setup.sh" ]; then
   if ! (cd "$fx" && WORK="$work" sh setup.sh) > "$work/logs/setup.txt" 2>&1; then echo "FIXTURE fixtures/setup.sh fails: $(tail -1 "$work/logs/setup.txt")" | tee -a "$work/logs/data.txt"; fi
   rm -rf "$fx"
 fi
-CHECK_LIMIT=${CHECK_LIMIT:-60} "$repo/.claude/skills/fsm-process-from-description/scripts/check.sh" "$work" > "$work/logs/check-run.txt" 2>&1; cs=$?
-[ -f "$work/logs/check/summary.txt" ] || cp "$work/logs/check-run.txt" "$work/logs/check/summary.txt" 2>/dev/null || { mkdir -p "$work/logs/check"; cp "$work/logs/check-run.txt" "$work/logs/check/summary.txt"; }
-grep -q "^validate: ok" "$work/logs/check-run.txt" || cp "$work/logs/check-run.txt" "$work/logs/check/summary.txt"
+skill="$repo/.claude/skills/fsm-process-from-description/scripts/check.sh"; export CHECK_LIMIT=${CHECK_LIMIT:-60}
+# Long timers are tested in copies whose timers pass at once (compiler/short.ts); only the clock differs, so the
+# routes and rules layers hold for the library too. Paths no long timer ends run in the first copy, the rest in the second.
+has() { node -e 'const s=require(process.argv[1]).short;process.exit((process.argv[2]==="waits"?s.waits:s.expiry.length)?0:1)' "$work/logs/compile.json" "$1"; }
+target=$work
+if has waits || has expiry; then target=$work/.home/short-waits; node "$here/compiler/short.ts" "$work" "$target" waits || exit 1; fi
+"$skill" "$target" > "$work/logs/check-run.txt" 2>&1; cs=$?
+[ -f "$target/logs/check/summary.txt" ] || { mkdir -p "$target/logs/check"; cp "$work/logs/check-run.txt" "$target/logs/check/summary.txt"; }
+grep -q "^validate: ok" "$work/logs/check-run.txt" || cp "$work/logs/check-run.txt" "$target/logs/check/summary.txt"
 # layer findings advise: the paths run all the same, so their results are seen beside the findings
-if grep -q "^LAYERS FAILED" "$work/logs/check/summary.txt"; then
-  cp "$work/logs/check/summary.txt" "$work/logs/check/layers.txt"
-  CHECK_LAYERS=0 CHECK_LIMIT=${CHECK_LIMIT:-60} "$repo/.claude/skills/fsm-process-from-description/scripts/check.sh" "$work" > "$work/logs/check-run-paths.txt" 2>&1
-  { cat "$work/logs/check/layers.txt"; echo "(the paths, run all the same with CHECK_LAYERS=0:)"; grep -E "^(PASS|FAIL|NOT ENDED|REFUSED|AMBIGUOUS)" "$work/logs/check/summary.txt"; } > "$work/logs/check/summary.all.txt"
-  cp "$work/logs/check/summary.all.txt" "$work/logs/check/summary.txt"; cs=1
+if grep -q "^LAYERS FAILED" "$target/logs/check/summary.txt"; then
+  cp "$target/logs/check/summary.txt" "$target/logs/check/layers.txt"
+  CHECK_LAYERS=0 "$skill" "$target" > "$work/logs/check-run-paths.txt" 2>&1
+  { cat "$target/logs/check/layers.txt"; echo "(the paths, run all the same with CHECK_LAYERS=0:)"; grep -E "^(PASS|FAIL|NOT ENDED|REFUSED|AMBIGUOUS)" "$target/logs/check/summary.txt"; } > "$target/logs/check/summary.all.txt"
+  cp "$target/logs/check/summary.all.txt" "$target/logs/check/summary.txt"; cs=1
 fi
+if has expiry; then
+  late=$work/.home/short-deadlines; node "$here/compiler/short.ts" "$work" "$late" deadlines || exit 1
+  CHECK_LAYERS=0 "$skill" "$late" > "$work/logs/check-run-deadlines.txt" 2>&1 || cs=1
+  { echo "(the paths a deadline ends, the timers shortened:)"; grep -E "^(PASS|FAIL|NOT ENDED|REFUSED|VALIDATE FAILED|BUILD FAILED|    )" "$work/logs/check-run-deadlines.txt" || echo "BUILD FAILED: no path ran (logs/check-run-deadlines.txt)"; } >> "$target/logs/check/summary.txt"
+  cp -n "$late"/logs/check/* "$target/logs/check/" 2>/dev/null
+fi
+[ "$target" = "$work" ] || { rm -rf "$work/logs/check"; cp -r "$target/logs/check" "$work/logs/check"; }
 # a speculative generated path that does not pass is dropped (paths/ keeps the others), with its line in logs/speculative.txt
 : > "$work/logs/speculative.txt"
 for name in $(node -e 'try{for(const n of require(process.argv[1]).speculative??[])console.log(n)}catch{}' "$work/logs/compile.json"); do
