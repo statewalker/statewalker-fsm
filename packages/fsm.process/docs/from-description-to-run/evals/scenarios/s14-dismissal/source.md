@@ -2,14 +2,29 @@
 
 Formalize this guide as the process of a small employer in England who considers dismissing one employee for conduct or capability: one run is one case, from the concern to its closing, with or without a dismissal. Redundancy, fixed-term contracts and Northern Ireland are out of scope.
 
-Contains public sector information licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). Text of the GOV.UK pages named below, read on 27 December 2026; page furniture removed. The first paragraph is ours.
+Contains public sector information licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). Text of the GOV.UK pages listed under References; page furniture removed. The first paragraph is ours.
 
+## References
 
-## From https://www.gov.uk/dismiss-staff
+`[n.m]` is chapter m of document n; each chapter below repeats its own address. All read on 27 December 2026.
 
-Dismissing staff
+- **[1]** GOV.UK, "Dismissing staff", <https://www.gov.uk/dismiss-staff>. Last public update 2015-09-22; page record last changed 2026-12-10.
+  - [1.1] Overview: <https://www.gov.uk/dismiss-staff>
+  - [1.2] Fair dismissals: <https://www.gov.uk/dismiss-staff/fair-dismissals>
+  - [1.3] Dismissals for capability or qualifications reasons: <https://www.gov.uk/dismiss-staff/dismissals-for-capability-or-qualifications-reasons>
+  - [1.4] Dismissals for conduct reasons: <https://www.gov.uk/dismiss-staff/dismissals-for-conduct-reasons>
+  - [1.5] Automatically unfair reasons for dismissal: <https://www.gov.uk/dismiss-staff/automatically-unfair-dismissals>
+  - [1.6] Eligibility to claim unfair dismissal: <https://www.gov.uk/dismiss-staff/eligibility-to-claim-unfair-dismissal>
+  - [1.7] Constructive dismissal: <https://www.gov.uk/dismiss-staff/constructive-dismissal>
+  - [1.8] Wrongful dismissal: <https://www.gov.uk/dismiss-staff/wrongful-dismissal>
+  - [1.9] How to dismiss someone: <https://www.gov.uk/dismiss-staff/how-to-dismiss-someone>
+  - [1.10] If a tribunal finds you've dismissed an employee unfairly: <https://www.gov.uk/dismiss-staff/if-a-tribunal-finds-youve-dismissed-an-employee-unfairly>
 
-### 1. Overview
+## [1] Dismissing staff
+
+### [1.1] Overview
+
+Source: <https://www.gov.uk/dismiss-staff>
 
 A dismissal is when an employee’s employment comes to an end in one of the following ways:
 
@@ -29,7 +44,9 @@ From 1 January 2027, most employees will be able to claim unfair dismissal after
 
 However, in certain circumstances, such as if the dismissal was for an automatically unfair reason, they can usually bring a claim from the first day of employment.
 
-### 2. Fair dismissals
+### [1.2] Fair dismissals
+
+Source: <https://www.gov.uk/dismiss-staff/fair-dismissals>
 
 You must have a valid fair reason for dismissing an employee. The potentially fair reasons for dismissal are: 
 
@@ -101,7 +118,9 @@ If you do not, a tribunal can order you to pay an employee additional compensati
 
 You can only suspend someone without pay if their contract says you can do this. If it does not, you should suspend the employee on full pay and investigate the circumstances.
 
-### 3. Dismissals for capability or qualifications reasons
+### [1.3] Dismissals for capability or qualifications reasons
+
+Source: <https://www.gov.uk/dismiss-staff/dismissals-for-capability-or-qualifications-reasons>
 
 It is a potentially fair reason to dismiss an employee if they:
 
@@ -150,7 +169,9 @@ For example, if an employee’s disability (under the Equality Act 2010) causes 
 
 However, because the poor conduct was caused by their disability, the dismissal could amount to unlawful discrimination if a court considers that it was disproportionate, especially if you had not made enough reasonable adjustments.
 
-### 4. Dismissals for conduct reasons
+### [1.4] Dismissals for conduct reasons
+
+Source: <https://www.gov.uk/dismiss-staff/dismissals-for-conduct-reasons>
 
 It is a potentially fair reason to dismiss an employee due to misconduct. 
 
@@ -189,7 +210,9 @@ Different disciplinary procedures are appropriate for different circumstances.
 
 Employees have the right to be accompanied to all disciplinary meetings and to appeal to a manager. Keep notes of all meetings and give copies to the employee.
 
-### 5. Automatically unfair reasons for dismissal
+### [1.5] Automatically unfair reasons for dismissal
+
+Source: <https://www.gov.uk/dismiss-staff/automatically-unfair-dismissals>
 
 Some reasons for dismissal are classed automatically unfair if they’re the main reason for dismissing your employee. Some examples include: 
 
@@ -221,7 +244,9 @@ It is not automatically unfair for you to dismiss an employee because of their p
 
 There is no qualifying period to make a claim for unfair dismissal for a political opinion or affiliation.
 
-### 6. Eligibility to claim unfair dismissal
+### [1.6] Eligibility to claim unfair dismissal
+
+Source: <https://www.gov.uk/dismiss-staff/eligibility-to-claim-unfair-dismissal>
 
 Employees can usually only claim unfair dismissal if they have employee status and have completed a qualifying period of employment. This is usually 2 years. 
 
@@ -257,7 +282,9 @@ There is no legal requirement to have a probation period. 
 
 Find out more in the Acas guidance on probation periods 
 
-### 7. Constructive dismissal
+### [1.7] Constructive dismissal
+
+Source: <https://www.gov.uk/dismiss-staff/constructive-dismissal>
 
 Constructive dismissal is when your employee leaves their job because you have done something serious to break their employment contract. This must be significant enough that they are entitled to treat the contract as ended.  
 
@@ -279,7 +306,9 @@ A constructive dismissal is not necessarily unfair – but you should clearly sh
 
 A constructive dismissal might also lead to a claim for wrongful dismissal.
 
-### 8. Wrongful dismissal
+### [1.8] Wrongful dismissal
+
+Source: <https://www.gov.uk/dismiss-staff/wrongful-dismissal>
 
 When you break the terms of an employee’s contract in the dismissal process, it’s known as wrongful dismissal.  
 
@@ -296,7 +325,9 @@ If an employee thinks you’ve dismissed them wrongfully, they might take you to
 
 A civil court could also take other actions, such as ordering you to stop the dismissal until you have followed the correct procedure.
 
-### 9. How to dismiss someone
+### [1.9] How to dismiss someone
+
+Source: <https://www.gov.uk/dismiss-staff/how-to-dismiss-someone>
 
 You must have a fair reason for dismissing an employee and act reasonably throughout the dismissal process. Find out more about fair dismissals.
 
@@ -373,7 +404,9 @@ company benefits, for example bonuses 
 
 You may need to deduct tax and National Insurance, depending on what’s included in the employee’s termination payment.
 
-### 10. If a tribunal finds you've dismissed an employee unfairly
+### [1.10] If a tribunal finds you've dismissed an employee unfairly
+
+Source: <https://www.gov.uk/dismiss-staff/if-a-tribunal-finds-youve-dismissed-an-employee-unfairly>
 
 If a tribunal finds that you have unfairly dismissed your employee, you might be ordered to: 
 

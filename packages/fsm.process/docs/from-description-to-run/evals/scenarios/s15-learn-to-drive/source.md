@@ -2,12 +2,49 @@
 
 Formalize this guide as the process of one person who learns to drive a car in Great Britain: one run is one learner, from checking that they may drive to driving on their own. An assistant may remind, prepare and check, but the learner decides and acts.
 
-Contains public sector information licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). Text of the GOV.UK pages named below, read on 27 December 2026; page furniture removed. The first paragraph is ours.
+Contains public sector information licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). Text of the GOV.UK pages listed under References; page furniture removed. The first paragraph is ours.
 
+## References
 
-## From https://www.gov.uk/legal-obligations-drivers-riders
+`[n.m]` is chapter m of document n; each chapter below repeats its own address. All read on 27 December 2026.
 
-Legal obligations of drivers and riders
+- **[1]** GOV.UK, "Legal obligations of drivers and riders", <https://www.gov.uk/legal-obligations-drivers-riders>. Last public update 2015-08-27; page record last changed 2026-12-21.
+- **[2]** GOV.UK, "Driving eyesight rules", <https://www.gov.uk/driving-eyesight-rules>. Last public update 2017-08-16; page record last changed 2026-12-21.
+- **[3]** GOV.UK, "Apply for your first provisional driving licence", <https://www.gov.uk/apply-first-provisional-driving-licence>. Last public update 2025-01-01; page record last changed 2026-12-21.
+- **[4]** GOV.UK, "Driving lessons and learning to drive", <https://www.gov.uk/driving-lessons-learning-to-drive>. Last public update 2015-04-28; page record last changed 2026-11-05.
+  - [4.1] Overview: <https://www.gov.uk/driving-lessons-learning-to-drive>
+  - [4.2] Taking driving lessons: <https://www.gov.uk/driving-lessons-learning-to-drive/taking-driving-lessons>
+  - [4.3] Practising with family or friends: <https://www.gov.uk/driving-lessons-learning-to-drive/practising-with-family-or-friends>
+  - [4.4] Using 'L' and 'P' plates: <https://www.gov.uk/driving-lessons-learning-to-drive/using-l-and-p-plates>
+- **[5]** GOV.UK, "Theory test: cars", <https://www.gov.uk/theory-test>. Last public update 2016-12-20; page record last changed 2026-12-21.
+  - [5.1] Booking your test: <https://www.gov.uk/theory-test>
+  - [5.2] Theory test revision and practice: <https://www.gov.uk/theory-test/revision-and-practice>
+  - [5.3] What to take to your test: <https://www.gov.uk/theory-test/what-to-take>
+  - [5.4] When you arrive at the test centre: <https://www.gov.uk/theory-test/when-you-arrive-at-the-test-centre>
+  - [5.5] Multiple-choice questions: <https://www.gov.uk/theory-test/multiple-choice-questions>
+  - [5.6] Hazard perception test: <https://www.gov.uk/theory-test/hazard-perception-test>
+  - [5.7] Pass mark and test result: <https://www.gov.uk/theory-test/pass-mark-and-result>
+  - [5.8] If you have a reading difficulty, disability or health condition: <https://www.gov.uk/theory-test/reading-difficulty-disability-or-health-condition>
+- **[6]** GOV.UK, "Book your driving test", <https://www.gov.uk/book-driving-test>. Last public update 2017-12-22; page record last changed 2026-12-16.
+- **[7]** GOV.UK, "Driving test: cars", <https://www.gov.uk/driving-test>. Last public update 2024-11-06; page record last changed 2026-11-10.
+  - [7.1] Booking your test: <https://www.gov.uk/driving-test>
+  - [7.2] What to take to your test: <https://www.gov.uk/driving-test/what-to-take>
+  - [7.3] Using your own car for your test: <https://www.gov.uk/driving-test/using-your-own-car>
+  - [7.4] What happens during the test: <https://www.gov.uk/driving-test/what-happens-during-test>
+  - [7.5] Driving test faults and your result: <https://www.gov.uk/driving-test/driving-test-faults-result>
+  - [7.6] If your test is cancelled or there's bad weather: <https://www.gov.uk/driving-test/test-cancelled-bad-weather>
+  - [7.7] If you have a disability, health condition or learning difficulty: <https://www.gov.uk/driving-test/disability-health-condition-or-learning-difficulty>
+- **[8]** GOV.UK, "Pass Plus", <https://www.gov.uk/pass-plus>. Last public update 2015-01-23; page record last changed 2026-11-05.
+  - [8.1] Overview: <https://www.gov.uk/pass-plus>
+  - [8.2] Booking Pass Plus: <https://www.gov.uk/pass-plus/booking-pass-plus>
+  - [8.3] Local councils offering discounts: <https://www.gov.uk/pass-plus/local-councils-offering-discounts>
+  - [8.4] How Pass Plus training works: <https://www.gov.uk/pass-plus/how-pass-plus-training-works>
+  - [8.5] Apply for a Pass Plus certificate: <https://www.gov.uk/pass-plus/apply-for-a-pass-plus-certificate>
+  - [8.6] Car insurance discounts: <https://www.gov.uk/pass-plus/car-insurance-discounts>
+
+## [1] Legal obligations of drivers and riders
+
+Source: <https://www.gov.uk/legal-obligations-drivers-riders>
 
 You must do several things before you drive a car or ride a motorcycle. These include getting a driving licence, registering, insuring and taxing your vehicle, and getting an MOT.
 
@@ -73,9 +110,9 @@ a valid MOT certificate (if your vehicle needs one)
 
 If you do not have the documents with you at the time, you may be asked to take them to a police station within 7 days.
 
-## From https://www.gov.uk/driving-eyesight-rules
+## [2] Driving eyesight rules
 
-Driving eyesight rules
+Source: <https://www.gov.uk/driving-eyesight-rules>
 
 You must wear glasses or contact lenses every time you drive if you need them to meet the ‘standards of vision for driving’.
 
@@ -129,9 +166,9 @@ If you cannot, you’ll fail your driving test and the test will not continue. D
 
 When you reapply for your driving licence, DVLA will ask you to have an eyesight test with DVSA. This will be at a driving test centre. If you’re successful, you’ll still have to pass the DVSA standard eyesight test at your next practical driving test.
 
-## From https://www.gov.uk/apply-first-provisional-driving-licence
+## [3] Apply for your first provisional driving licence
 
-Apply for your first provisional driving licence
+Source: <https://www.gov.uk/apply-first-provisional-driving-licence>
 
 Get your first provisional driving licence for a car, motorbike, moped or other vehicle from DVLA online. To apply you must:
 
@@ -181,11 +218,11 @@ Complete form D1 ‘Application for a driving licence’, available from most Po
 
 Send your application to the address on the form, along with a cheque or postal order for £43. Make sure you pay the correct postage.
 
-## From https://www.gov.uk/driving-lessons-learning-to-drive
+## [4] Driving lessons and learning to drive
 
-Driving lessons and learning to drive
+### [4.1] Overview
 
-### 1. Overview
+Source: <https://www.gov.uk/driving-lessons-learning-to-drive>
 
 You can apply for a provisional driving licence when you’re 15 years and 9 months old.
 
@@ -216,7 +253,9 @@ In England, Scotland and Wales the speed limits when driving with ‘L’ plates
 
 In Northern Ireland the speed limit is 45 miles per hour when you’re learning to drive a car.
 
-### 2. Taking driving lessons
+### [4.2] Taking driving lessons
+
+Source: <https://www.gov.uk/driving-lessons-learning-to-drive/taking-driving-lessons>
 
 Anyone you pay to teach you to drive must be either:
 
@@ -246,7 +285,9 @@ How many lessons you need will depend on how quickly you learn. You can download
 
 You can complain about a driving instructor if you’re not happy with their service or behaviour.
 
-### 3. Practising with family or friends
+### [4.3] Practising with family or friends
+
+Source: <https://www.gov.uk/driving-lessons-learning-to-drive/practising-with-family-or-friends>
 
 You can practise driving with family or friends. Anyone you practise your driving with (without paying them) must:
 
@@ -277,7 +318,9 @@ Recording your practice
 
 You can download a form to record any practice you do without your driving instructor.
 
-### 4. Using 'L' and 'P' plates
+### [4.4] Using 'L' and 'P' plates
+
+Source: <https://www.gov.uk/driving-lessons-learning-to-drive/using-l-and-p-plates>
 
 You must put an L plate on the front and back of your vehicle so they can be seen easily.
 
@@ -298,11 +341,11 @@ You can display green ‘probationary’ P plates to show that you’ve just pas
 
 In Northern Ireland you must use ‘R’ plates (restricted driver plates) for one year after you pass your test.
 
-## From https://www.gov.uk/theory-test
+## [5] Theory test: cars
 
-Theory test: cars
+### [5.1] Booking your test
 
-### 1. Booking your test
+Source: <https://www.gov.uk/theory-test>
 
 You must have a provisional driving licence to book your theory test.
 
@@ -347,7 +390,9 @@ Rebook your theory test if you failed your test and want to resit it. You have t
 
 Monday to Saturday count as working days but Sundays and public holidays do not.
 
-### 2. Theory test revision and practice
+### [5.2] Theory test revision and practice
+
+Source: <https://www.gov.uk/theory-test/revision-and-practice>
 
 You can use books and software to revise for the theory test and take practice tests.
 
@@ -391,7 +436,9 @@ Some official books and software are translated into other languages by approved
 
 However, you can only take the test in English, Welsh or British Sign Language.
 
-### 3. What to take to your test
+### [5.3] What to take to your test
+
+Source: <https://www.gov.uk/theory-test/what-to-take>
 
 You must take your UK photocard driving licence to your test.
 
@@ -417,7 +464,9 @@ You’ll need to bring proof of your name change to your test — for example, a
 
 If you do not have proof, you must cancel your theory test and book a new theory test in your new name using your new driving licence number.
 
-### 4. When you arrive at the test centre
+### [5.4] When you arrive at the test centre
+
+Source: <https://www.gov.uk/theory-test/when-you-arrive-at-the-test-centre>
 
 You must arrive 15 minutes before your theory test starts.
 
@@ -491,7 +540,9 @@ You can ask to have your check done in private. This will be done by a member of
 
 It’s illegal to cheat at the theory test. You can be sent to prison and banned from driving.
 
-### 5. Multiple-choice questions
+### [5.5] Multiple-choice questions
+
+Source: <https://www.gov.uk/theory-test/multiple-choice-questions>
 
 You have 57 minutes to answer 50 multiple-choice questions.
 
@@ -524,7 +575,9 @@ You can finish the multiple-choice questions part when you’ve answered all of 
 
 You can have a break of up to 3 minutes before the hazard perception test starts.
 
-### 6. Hazard perception test
+### [5.6] Hazard perception test
+
+Source: <https://www.gov.uk/theory-test/hazard-perception-test>
 
 Before you start the hazard perception test, you’ll be shown a video about how it works.
 
@@ -554,7 +607,9 @@ You do not lose points if you click and get it wrong. However, you will not scor
 
 You only get one attempt at each clip. You cannot review or change your responses.
 
-### 7. Pass mark and test result
+### [5.7] Pass mark and test result
+
+Source: <https://www.gov.uk/theory-test/pass-mark-and-result>
 
 You’ll get the result at the test centre after taking the theory test. You must pass both parts to pass the test.
 
@@ -578,7 +633,9 @@ You have to wait at least 3 full working days before taking your test again.
 
 Monday to Saturday count as working days but Sundays and public holidays do not.
 
-### 8. If you have a reading difficulty, disability or health condition
+### [5.8] If you have a reading difficulty, disability or health condition
+
+Source: <https://www.gov.uk/theory-test/reading-difficulty-disability-or-health-condition>
 
 When you book your theory test you should say if you have a:
 
@@ -665,9 +722,9 @@ Webchat
 Monday to Friday, 8am to 5pm
 Find out about call charges
 
-## From https://www.gov.uk/book-driving-test
+## [6] Book your driving test
 
-Book your driving test
+Source: <https://www.gov.uk/book-driving-test>
 
 Book your practical driving test for:
 
@@ -738,11 +795,11 @@ Get help booking your test
 
 Contact DVSA to get help booking your test.
 
-## From https://www.gov.uk/driving-test
+## [7] Driving test: cars
 
-Driving test: cars
+### [7.1] Booking your test
 
-### 1. Booking your test
+Source: <https://www.gov.uk/driving-test>
 
 You can book your driving test when you’ve passed your theory test.
 
@@ -767,7 +824,9 @@ Rebook your test
 
 Rebook your driving test if you failed your test and want to resit it. You have to choose a date at least 10 working days away.
 
-### 2. What to take to your test
+### [7.2] What to take to your test
+
+Source: <https://www.gov.uk/driving-test/what-to-take>
 
 You must take:
 
@@ -820,7 +879,9 @@ You’ll need to bring proof of your name change to your test — for example, a
 
 If you do not have proof, you must cancel your driving test and book a new driving test in your new name using your new driving licence number.
 
-### 3. Using your own car for your test
+### [7.3] Using your own car for your test
+
+Source: <https://www.gov.uk/driving-test/using-your-own-car>
 
 You can take your driving test in your own car rather than your driving instructor’s if it meets certain rules.
 
@@ -997,7 +1058,9 @@ a screenshot from the online vehicle recall service
 
 Your test will be cancelled and you could lose your fee if you do not bring the right proof.
 
-### 4. What happens during the test
+### [7.4] What happens during the test
+
+Source: <https://www.gov.uk/driving-test/what-happens-during-test>
 
 There are 4 parts to the driving test:
 
@@ -1101,7 +1164,9 @@ They must:
 
 be over 16
 follow the rules about observing tests
-### 5. Driving test faults and your result
+### [7.5] Driving test faults and your result
+
+Source: <https://www.gov.uk/driving-test/driving-test-faults-result>
 
 There are 3 types of faults you can make:
 
@@ -1161,7 +1226,9 @@ You’ll need to appeal within:
 
 Check if you can appeal.
 
-### 6. If your test is cancelled or there's bad weather
+### [7.6] If your test is cancelled or there's bad weather
+
+Source: <https://www.gov.uk/driving-test/test-cancelled-bad-weather>
 
 Your driving test can be cancelled or stopped because of bad weather, problems with your car, or for other reasons.
 
@@ -1198,7 +1265,9 @@ You’ll be sent a new date for your test if this happens. You can change the da
 
 You can apply for a refund of out-of-pocket expenses if DVSA cancels your test at short notice.
 
-### 7. If you have a disability, health condition or learning difficulty
+### [7.7] If you have a disability, health condition or learning difficulty
+
+Source: <https://www.gov.uk/driving-test/disability-health-condition-or-learning-difficulty>
 
 When you book your driving test you should say if you have a:
 
@@ -1245,11 +1314,11 @@ The examiner will make adjustments for the independent driving part of the test 
 
 They might ask if you’d prefer to follow traffic signs instead of directions from a sat nav.
 
-## From https://www.gov.uk/pass-plus
+## [8] Pass Plus
 
-Pass Plus
+### [8.1] Overview
 
-### 1. Overview
+Source: <https://www.gov.uk/pass-plus>
 
 Pass Plus is a practical training course that takes at least 6 hours and is for drivers to improve their skills and drive more safely.
 
@@ -1259,7 +1328,9 @@ You’ll need a Pass Plus registered approved driving instructor (ADI) to teach 
 
 It may help you get a car insurance discount if you successfully complete the course.
 
-### 2. Booking Pass Plus
+### [8.2] Booking Pass Plus
+
+Source: <https://www.gov.uk/pass-plus/booking-pass-plus>
 
 You need to book Pass Plus with an approved driving instructor (ADI) who is registered with Pass Plus.
 
@@ -1274,7 +1345,9 @@ Pass Plus fees depend on where you live, the instructor or driving school and ho
 
 Some local councils can offer discounts off the full Pass Plus training costs.
 
-### 3. Local councils offering discounts
+### [8.3] Local councils offering discounts
+
+Source: <https://www.gov.uk/pass-plus/local-councils-offering-discounts>
 
 Some local councils can offer discounts off the full Pass Plus training costs
 
@@ -1329,7 +1402,9 @@ Wales
 
 All local councils in Wales offer discounted Pass Plus courses. Go to Pass Plus Cymru for more information.
 
-### 4. How Pass Plus training works
+### [8.4] How Pass Plus training works
+
+Source: <https://www.gov.uk/pass-plus/how-pass-plus-training-works>
 
 Pass Plus training takes at least 6 hours. It has 6 modules, covering driving:
 
@@ -1349,7 +1424,9 @@ Contact the Driver and Vehicle Standards Agency (DVSA) Pass Plus team for more i
 DVSA Pass Plus team
 passplus@dvsa.gov.uk
 
-### 5. Apply for a Pass Plus certificate
+### [8.5] Apply for a Pass Plus certificate
+
+Source: <https://www.gov.uk/pass-plus/apply-for-a-pass-plus-certificate>
 
 You must apply for your own Pass Plus certificate if you want one.
 
@@ -1370,7 +1447,9 @@ You should receive your certificate within 2 weeks. If you do not, contact the D
 DVSA Pass Plus team
 passplus@dvsa.gov.uk
 
-### 6. Car insurance discounts
+### [8.6] Car insurance discounts
+
+Source: <https://www.gov.uk/pass-plus/car-insurance-discounts>
 
 Once you’ve completed Pass Plus you may be able to get a car insurance discount. You’ll need your Pass Plus certificate.
 

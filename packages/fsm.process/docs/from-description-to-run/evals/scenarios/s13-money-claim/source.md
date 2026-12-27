@@ -2,14 +2,31 @@
 
 Formalize this guide as the process of a small business that is owed money by a customer: one run is one debt, from the decision to claim until it is paid, given up or can no longer be collected. The business is in England.
 
-Contains public sector information licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). Text of the GOV.UK pages named below, read on 27 December 2026; page furniture removed. The first paragraph is ours.
+Contains public sector information licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). Text of the GOV.UK pages listed under References; page furniture removed. The first paragraph is ours.
 
+## References
 
-## From https://www.gov.uk/make-court-claim-for-money
+`[n.m]` is chapter m of document n; each chapter below repeats its own address. All read on 27 December 2026.
 
-Make a court claim for money
+- **[1]** GOV.UK, "Make a court claim for money", <https://www.gov.uk/make-court-claim-for-money>. Last public update 2024-11-05; page record last changed 2026-11-20.
+  - [1.1] What a court claim is: <https://www.gov.uk/make-court-claim-for-money>
+  - [1.2] Interest on money claims: <https://www.gov.uk/make-court-claim-for-money/interest>
+  - [1.3] Fees: <https://www.gov.uk/make-court-claim-for-money/fees>
+  - [1.4] Make a claim: <https://www.gov.uk/make-court-claim-for-money/make-claim>
+  - [1.5] After you make your claim: <https://www.gov.uk/make-court-claim-for-money/after-you-make-your-claim>
+  - [1.6] Resolve your claim through mediation: <https://www.gov.uk/make-court-claim-for-money/mediation>
+  - [1.7] What happens at the hearing: <https://www.gov.uk/make-court-claim-for-money/what-happens-at-the-hearing>
+  - [1.8] Enforce a judgment: <https://www.gov.uk/make-court-claim-for-money/enforce-a-judgment>
+- **[2]** GOV.UK, "Late commercial payments: charging interest and debt recovery", <https://www.gov.uk/late-commercial-payments-interest-debt-recovery>. Last public update 2016-08-10; page record last changed 2026-11-18.
+  - [2.1] When a payment becomes late: <https://www.gov.uk/late-commercial-payments-interest-debt-recovery>
+  - [2.2] Interest on late commercial payments: <https://www.gov.uk/late-commercial-payments-interest-debt-recovery/charging-interest-commercial-debt>
+  - [2.3] Claim debt recovery costs on late payments: <https://www.gov.uk/late-commercial-payments-interest-debt-recovery/claim-debt-recovery-costs>
 
-### 1. What a court claim is
+## [1] Make a court claim for money
+
+### [1.1] What a court claim is
+
+Source: <https://www.gov.uk/make-court-claim-for-money>
 
 You can apply to a county court to claim money you’re owed by a person or business.
 
@@ -33,7 +50,9 @@ Citizens Advice
 
 There’s a different process to make a court claim in Scotland and to make a court claim in Northern Ireland.
 
-### 2. Interest on money claims
+### [1.2] Interest on money claims
+
+Source: <https://www.gov.uk/make-court-claim-for-money/interest>
 
 You may be able to claim interest on the money you’re owed.
 
@@ -94,7 +113,9 @@ If you were owed £1,000:
 the annual interest would be £80 (1000 x 0.08 = 80)
 you’d divide £80 by 365 to get the daily interest: about 22p a day (80 / 365 = 0.22)
 after 50 days this would be £11 (50 x 0.22 = 11)
-### 3. Fees
+### [1.3] Fees
+
+Source: <https://www.gov.uk/make-court-claim-for-money/fees>
 
 You must pay a fee when you make your claim. The fee amount depends on how much you’re claiming.
 
@@ -164,7 +185,9 @@ If you use the paper claim form, pay by credit or debit card by sending a letter
 
 You can also pay by postal order or cheque (payable to ‘HM Courts and Tribunals Service’) if you use the paper claim form.
 
-### 4. Make a claim
+### [1.4] Make a claim
+
+Source: <https://www.gov.uk/make-court-claim-for-money/make-claim>
 
 You can make your claim online, unless:
 
@@ -239,7 +262,9 @@ You can also request a reasonable adjustment for applying by post by emailing:
 
 CCMCC-RA@justice.gov.uk
 
-### 5. After you make your claim
+### [1.5] After you make your claim
+
+Source: <https://www.gov.uk/make-court-claim-for-money/after-you-make-your-claim>
 
 Your claim, including your name and address, will be sent to the person or business owing you money (the ‘defendant’).
 
@@ -305,7 +330,9 @@ Mediation
 
 You may be offered or told you have to attend mediation after you’ve made a claim. This is often quicker than going to court.
 
-### 6. Resolve your claim through mediation
+### [1.6] Resolve your claim through mediation
+
+Source: <https://www.gov.uk/make-court-claim-for-money/mediation>
 
 If the person or business owing you money (the ‘defendant’) disagrees with your claim, you can use a mediator to help you reach an agreement.
 
@@ -376,7 +403,9 @@ If you do not reach an agreement
 
 You’ll have to attend a court hearing.
 
-### 7. What happens at the hearing
+### [1.7] What happens at the hearing
+
+Source: <https://www.gov.uk/make-court-claim-for-money/what-happens-at-the-hearing>
 
 If there’s a hearing, you can:
 
@@ -400,7 +429,9 @@ Find out which court or tribunal to appeal to.
 
 Contact Citizens Advice to get free advice on appealing.
 
-### 8. Enforce a judgment
+### [1.8] Enforce a judgment
+
+Source: <https://www.gov.uk/make-court-claim-for-money/enforce-a-judgment>
 
 You can ask the court to collect payment from the person or business who owes you money (the ‘debtor’) if they do not pay you after receiving the court order.
 
@@ -467,11 +498,11 @@ If the land or property is sold, the debtor must pay this charge before they get
 
 Download and fill in a request for a charging order form N379.
 
-## From https://www.gov.uk/late-commercial-payments-interest-debt-recovery
+## [2] Late commercial payments: charging interest and debt recovery
 
-Late commercial payments: charging interest and debt recovery
+### [2.1] When a payment becomes late
 
-### 1. When a payment becomes late
+Source: <https://www.gov.uk/late-commercial-payments-interest-debt-recovery>
 
 You can claim interest and debt recovery costs if another business is late paying for goods or a service.
 
@@ -483,7 +514,9 @@ If you do not agree a payment date, the law says the payment is late 30 days aft
 
 the customer gets the invoice
 you deliver the goods or provide the service (if this is later)
-### 2. Interest on late commercial payments
+### [2.2] Interest on late commercial payments
+
+Source: <https://www.gov.uk/late-commercial-payments-interest-debt-recovery/charging-interest-commercial-debt>
 
 The interest you can charge if another business is late paying for goods or a service is ‘statutory interest’ - this is 8% plus the Bank of England base rate for business to business transactions. You cannot claim statutory interest if there’s a different rate of interest in a contract.
 
@@ -501,7 +534,9 @@ after 50 days this would be £11.50 (50 x 0.23 = 11.50)
 
 Send a new invoice if you decide to add interest to the money you’re owed.
 
-### 3. Claim debt recovery costs on late payments
+### [2.3] Claim debt recovery costs on late payments
+
+Source: <https://www.gov.uk/late-commercial-payments-interest-debt-recovery/claim-debt-recovery-costs>
 
 You can also charge a business a fixed sum for the cost of recovering a late commercial payment on top of claiming interest from it.
 

@@ -2,14 +2,24 @@
 
 Formalize this guide as the process of a tenant in England at the end of a tenancy: one run is one deposit, from asking for it back until it is returned, decided or given up.
 
-Contains public sector information licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). Text of the GOV.UK pages named below, read on 27 December 2026; page furniture removed. The first paragraph is ours.
+Contains public sector information licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). Text of the GOV.UK pages listed under References; page furniture removed. The first paragraph is ours.
 
+## References
 
-## From https://www.gov.uk/tenancy-deposit-protection
+`[n.m]` is chapter m of document n; each chapter below repeats its own address. All read on 27 December 2026.
 
-Tenancy deposit protection
+- **[1]** GOV.UK, "Tenancy deposit protection", <https://www.gov.uk/tenancy-deposit-protection>. Last public update 2024-11-05; page record last changed 2026-10-20.
+  - [1.1] Overview: <https://www.gov.uk/tenancy-deposit-protection>
+  - [1.2] Information landlords must give tenants: <https://www.gov.uk/tenancy-deposit-protection/information-landlords-must-give-tenants>
+  - [1.3] If your landlord does not protect your deposit: <https://www.gov.uk/tenancy-deposit-protection/if-your-landlord-doesnt-protect-your-deposit>
+  - [1.4] Disputes and problems: <https://www.gov.uk/tenancy-deposit-protection/disputes-and-problems>
+  - [1.5] Get help and advice: <https://www.gov.uk/tenancy-deposit-protection/get-help-and-advice>
 
-### 1. Overview
+## [1] Tenancy deposit protection
+
+### [1.1] Overview
+
+Source: <https://www.gov.uk/tenancy-deposit-protection>
 
 Your landlord must put your deposit in a government-approved tenancy deposit scheme (TDP) if you rent your home on an assured periodic tenancy (APT). APTs replaced assured shorthold tenancies on 1 May 2026.
 
@@ -51,7 +61,9 @@ Deposits made by a third party
 
 Your landlord must use a TDP scheme even if your deposit is paid by someone else, such as a rent deposit scheme or your parents.
 
-### 2. Information landlords must give tenants
+### [1.2] Information landlords must give tenants
+
+Source: <https://www.gov.uk/tenancy-deposit-protection/information-landlords-must-give-tenants>
 
 Once your landlord has received your deposit, they have 30 days to tell you:
 
@@ -65,7 +77,9 @@ why they would keep some or all of the deposit
 how to apply to get the deposit back
 what to do if you cannot get hold of the landlord at the end of the tenancy
 what to do if there’s a dispute over the deposit
-### 3. If your landlord does not protect your deposit
+### [1.3] If your landlord does not protect your deposit
+
+Source: <https://www.gov.uk/tenancy-deposit-protection/if-your-landlord-doesnt-protect-your-deposit>
 
 Contact a tenancy deposit scheme (TDP) if you’re not sure whether your deposit has been protected.
 
@@ -113,7 +127,9 @@ At the end of the tenancy
 
 The court may decide that you will not have to leave the property when the tenancy ends if your landlord has not used a TDP scheme when they should have.
 
-### 4. Disputes and problems
+### [1.4] Disputes and problems
+
+Source: <https://www.gov.uk/tenancy-deposit-protection/disputes-and-problems>
 If there’s a dispute over a deposit
 
 Your tenancy deposit protection (TDP) scheme offers a free dispute resolution service if you disagree with your landlord about how much deposit should be returned.
@@ -138,7 +154,9 @@ You may be able to apply to your local county court to get your deposit back if 
 
 You should write to your landlord and your letting agent (if you have one) before you make a claim. Your landlord or agent may offer to pay your deposit back after they get a letter to avoid legal costs.
 
-### 5. Get help and advice
+### [1.5] Get help and advice
+
+Source: <https://www.gov.uk/tenancy-deposit-protection/get-help-and-advice>
 
 You can get more help and advice from:
 
