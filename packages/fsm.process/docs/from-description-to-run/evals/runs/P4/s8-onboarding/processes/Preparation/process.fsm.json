@@ -1,0 +1,950 @@
+{
+  "key": "Preparation",
+  "description": "Prepare one team's part of the new hire's arrival and confirm it.",
+  "outcome": "confirmations/<owner>.md in the shared data holds the team's confirmation, when it confirmed in time.",
+  "roles": [
+    "hiring manager",
+    "people ops",
+    "it",
+    "facilities",
+    "payroll"
+  ],
+  "cells": {
+    "variables": [
+      {
+        "name": "confirmation",
+        "description": "The team's confirmation: the asset tag, the desk number, or the contract's registration.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ]
+  },
+  "transitions": [
+    [
+      "",
+      "*",
+      "Owner"
+    ],
+    [
+      "Owner",
+      "itOwns",
+      "Equipment"
+    ],
+    [
+      "Owner",
+      "facilitiesOwns",
+      "PrepareDesk"
+    ],
+    [
+      "Owner",
+      "payrollOwns",
+      "Registration"
+    ],
+    [
+      "Equipment",
+      "laptopConfirmed",
+      "Publish"
+    ],
+    [
+      "Equipment",
+      "declined",
+      ""
+    ],
+    [
+      "Equipment",
+      "unconfirmed",
+      ""
+    ],
+    [
+      "PrepareDesk",
+      "deskConfirmed",
+      "Publish"
+    ],
+    [
+      "PrepareDesk",
+      "declined",
+      ""
+    ],
+    [
+      "PrepareDesk",
+      "unconfirmed",
+      ""
+    ],
+    [
+      "Registration",
+      "declined",
+      ""
+    ],
+    [
+      "Registration",
+      "unconfirmed",
+      ""
+    ],
+    [
+      "Registration",
+      "contractRegistered",
+      "Publish"
+    ],
+    [
+      "Publish",
+      "confirmed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Owner",
+      "description": "Route to the owning team's work.",
+      "outcome": "owner is IT, Facilities or Payroll.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "owner",
+            "description": "The team doing this part."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "itOwns",
+          "description": "The decision read IT as the owner.",
+          "when": "params.owner == \"IT\""
+        },
+        {
+          "event": "facilitiesOwns",
+          "description": "The decision read Facilities as the owner.",
+          "when": "params.owner == \"Facilities\""
+        },
+        {
+          "event": "payrollOwns",
+          "description": "The decision read Payroll as the owner.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "Equipment",
+      "description": "Order the laptop and create the accounts, settling a laptop out of stock with the manager.",
+      "outcome": "confirmation holds the asset tag of the laptop.",
+      "cells": {
+        "variables": [
+          {
+            "name": "model",
+            "description": "The other laptop model, once the manager picked it.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Mac",
+                "Linux"
+              ]
+            }
+          },
+          {
+            "name": "stockNote",
+            "description": "What is known of the laptop out of stock: that it is, then what the manager decided.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "confirmation",
+            "description": "The team's confirmation: the asset tag, the desk number, or the contract's registration.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "OrderLaptop"
+        ],
+        [
+          "OrderLaptop",
+          "laptopConfirmed",
+          ""
+        ],
+        [
+          "OrderLaptop",
+          "outOfStock",
+          "PickLaptop"
+        ],
+        [
+          "OrderLaptop",
+          "declined",
+          ""
+        ],
+        [
+          "OrderLaptop",
+          "unconfirmed",
+          ""
+        ],
+        [
+          "PickLaptop",
+          "otherPicked",
+          "OrderLaptop"
+        ],
+        [
+          "PickLaptop",
+          "waitChosen",
+          "WaitForStock"
+        ],
+        [
+          "PickLaptop",
+          "declined",
+          ""
+        ],
+        [
+          "PickLaptop",
+          "unconfirmed",
+          ""
+        ],
+        [
+          "WaitForStock",
+          "stockBack",
+          "OrderLaptop"
+        ],
+        [
+          "WaitForStock",
+          "declined",
+          ""
+        ],
+        [
+          "WaitForStock",
+          "nextDayCame",
+          "OrderLaptop"
+        ]
+      ],
+      "states": [
+        {
+          "key": "OrderLaptop",
+          "description": "Order the laptop and create the accounts.",
+          "outcome": "confirmation holds the asset tag of the ordered laptop, or stockNote says the laptop is out of stock.",
+          "roles": [
+            "it"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "stockNote",
+                "description": "What is known of the laptop out of stock: that it is, then what the manager decided.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false
+              },
+              {
+                "name": "model",
+                "description": "The other laptop model, once the manager picked it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "Mac",
+                    "Linux"
+                  ]
+                },
+                "required": false
+              },
+              {
+                "name": "arrival",
+                "description": "Who arrives: name, role, team and start date."
+              },
+              {
+                "name": "confirmBy",
+                "description": "When the confirmation is due, in epoch ms."
+              },
+              {
+                "name": "laptop",
+                "description": "The laptop the manager chose."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "confirmation",
+                "description": "The team's confirmation: the asset tag, the desk number, or the contract's registration.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false,
+                "creates": true
+              },
+              {
+                "name": "stockNote",
+                "description": "What is known of the laptop out of stock: that it is, then what the manager decided.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false,
+                "creates": true
+              }
+            ]
+          },
+          "asks": {
+            "orderLaptop": {
+              "kind": "questions",
+              "addressee": {
+                "roles": [
+                  "it"
+                ]
+              },
+              "message": "${has(vars.stockNote) ? vars.stockNote + \" \" : \"\"}For ${params.arrival}: order a ${(has(vars.model) ? vars.model : has(params.laptop) ? params.laptop : \"\")} laptop and create the email, chat and code hosting accounts. Confirm with the asset tag once both are done, or say the laptop is out of stock.",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "result": {
+                    "type": "string",
+                    "description": "Both done, or the laptop is out of stock.",
+                    "enum": [
+                      "done",
+                      "outOfStock"
+                    ]
+                  },
+                  "assetTag": {
+                    "type": "string",
+                    "description": "The laptop's asset tag, when done."
+                  }
+                },
+                "required": [
+                  "result"
+                ]
+              }
+            }
+          },
+          "at": {
+            "confirmBy": "unconfirmed"
+          },
+          "events": [
+            {
+              "event": "laptopConfirmed",
+              "description": "IT confirmed with the asset tag.",
+              "when": "forms.orderLaptop.status == \"answered\" && forms.orderLaptop.value.result == \"done\" && has(forms.orderLaptop.value.assetTag) && trim(forms.orderLaptop.value.assetTag) != \"\"",
+              "message": "Give the asset tag of the laptop.",
+              "set": {
+                "confirmation": "\"Laptop \" + (has(vars.model) ? vars.model : has(params.laptop) ? params.laptop : \"\") + \", asset tag \" + trim(forms.orderLaptop.value.assetTag) + \"; email, chat and code hosting accounts created\""
+              }
+            },
+            {
+              "event": "outOfStock",
+              "description": "IT found the chosen laptop out of stock.",
+              "when": "forms.orderLaptop.status == \"answered\" && forms.orderLaptop.value.result == \"outOfStock\"",
+              "reason": "\"The chosen laptop is out of stock: \" + (has(vars.model) ? vars.model : has(params.laptop) ? params.laptop : \"\") + \".\"",
+              "set": {
+                "stockNote": "\"The chosen laptop is out of stock: \" + (has(vars.model) ? vars.model : has(params.laptop) ? params.laptop : \"\") + \".\""
+              }
+            },
+            {
+              "event": "unconfirmed",
+              "description": "The date for the confirmations passed.",
+              "when": "forms.orderLaptop.status == \"expired\""
+            },
+            {
+              "event": "declined",
+              "description": "IT declined to confirm.",
+              "when": "forms.orderLaptop.status == \"declined\""
+            }
+          ]
+        },
+        {
+          "key": "PickLaptop",
+          "description": "Pick the other laptop model or wait for the chosen one.",
+          "outcome": "model holds the laptop to order, and stockNote the decision.",
+          "roles": [
+            "hiring manager"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "stockNote",
+                "description": "What is known of the laptop out of stock: that it is, then what the manager decided.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "model",
+                "description": "The other laptop model, once the manager picked it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "Mac",
+                    "Linux"
+                  ]
+                },
+                "required": false
+              },
+              {
+                "name": "arrival",
+                "description": "Who arrives: name, role, team and start date."
+              },
+              {
+                "name": "confirmBy",
+                "description": "When the confirmation is due, in epoch ms."
+              },
+              {
+                "name": "laptop",
+                "description": "The laptop the manager chose."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "model",
+                "description": "The other laptop model, once the manager picked it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "Mac",
+                    "Linux"
+                  ]
+                },
+                "required": false,
+                "creates": true
+              },
+              {
+                "name": "stockNote",
+                "description": "What is known of the laptop out of stock: that it is, then what the manager decided.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "pickLaptop": {
+              "kind": "choice",
+              "addressee": {
+                "roles": [
+                  "hiring manager"
+                ]
+              },
+              "message": "For ${params.arrival}: ${vars.stockNote} Pick the other model, or wait: IT then tries again the next working day.",
+              "options": [
+                {
+                  "value": "other",
+                  "label": "Order the other model"
+                },
+                {
+                  "value": "wait",
+                  "label": "Wait for this model"
+                }
+              ]
+            }
+          },
+          "at": {
+            "confirmBy": "unconfirmed"
+          },
+          "events": [
+            {
+              "event": "otherPicked",
+              "description": "The hiring manager picked the other model.",
+              "when": "forms.pickLaptop.status == \"answered\" && forms.pickLaptop.value.choice == \"other\"",
+              "reason": "\"The manager picked the other model.\"",
+              "set": {
+                "model": "(has(vars.model) ? vars.model : has(params.laptop) ? params.laptop : \"\") == \"Mac\" ? \"Linux\" : \"Mac\"",
+                "stockNote": "\"The manager picked the other model.\""
+              }
+            },
+            {
+              "event": "waitChosen",
+              "description": "The hiring manager chose to wait.",
+              "when": "forms.pickLaptop.status == \"answered\" && forms.pickLaptop.value.choice == \"wait\"",
+              "reason": "\"The manager waits for this model: try again the next working day.\"",
+              "set": {
+                "stockNote": "\"The manager waits for this model: try again the next working day.\""
+              }
+            },
+            {
+              "event": "unconfirmed",
+              "description": "The date for the confirmations passed.",
+              "when": "forms.pickLaptop.status == \"expired\""
+            },
+            {
+              "event": "declined",
+              "description": "The hiring manager declined to choose a laptop.",
+              "when": "forms.pickLaptop.status == \"declined\""
+            }
+          ]
+        },
+        {
+          "key": "WaitForStock",
+          "description": "Wait until the next day to try the laptop again.",
+          "outcome": "The next day has come, or the laptop is back in stock.",
+          "roles": [
+            "it"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "stockNote",
+                "description": "What is known of the laptop out of stock: that it is, then what the manager decided.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "model",
+                "description": "The other laptop model, once the manager picked it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "Mac",
+                    "Linux"
+                  ]
+                },
+                "required": false
+              },
+              {
+                "name": "arrival",
+                "description": "Who arrives: name, role, team and start date."
+              },
+              {
+                "name": "laptop",
+                "description": "The laptop the manager chose."
+              }
+            ]
+          },
+          "asks": {
+            "waitForStock": {
+              "kind": "choice",
+              "addressee": {
+                "roles": [
+                  "it"
+                ]
+              },
+              "message": "${vars.stockNote} The ${(has(vars.model) ? vars.model : has(params.laptop) ? params.laptop : \"\")} laptop for ${params.arrival}: this form closes by itself after a day. Answer earlier only if the laptop is back in stock.",
+              "options": [
+                {
+                  "value": "back",
+                  "label": "The laptop is back in stock"
+                }
+              ]
+            }
+          },
+          "after": {
+            "24h": "nextDayCame"
+          },
+          "events": [
+            {
+              "event": "stockBack",
+              "description": "IT found the laptop back in stock.",
+              "when": "forms.waitForStock.status == \"answered\" && forms.waitForStock.value.choice == \"back\""
+            },
+            {
+              "event": "nextDayCame",
+              "description": "A day passed since the manager chose to wait.",
+              "when": "forms.waitForStock.status == \"expired\""
+            },
+            {
+              "event": "declined",
+              "description": "IT declined to confirm.",
+              "when": "forms.waitForStock.status == \"declined\""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "PrepareDesk",
+      "description": "Prepare the badge and the desk.",
+      "outcome": "confirmation holds the desk number.",
+      "roles": [
+        "facilities"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "arrival",
+            "description": "Who arrives: name, role, team and start date."
+          },
+          {
+            "name": "confirmBy",
+            "description": "When the confirmation is due, in epoch ms."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "confirmation",
+            "description": "The team's confirmation: the asset tag, the desk number, or the contract's registration.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "prepareDesk": {
+          "kind": "questions",
+          "addressee": {
+            "roles": [
+              "facilities"
+            ]
+          },
+          "message": "Prepare the badge and the desk for ${params.arrival}. Confirm with the desk number once both are ready.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "deskNumber": {
+                "type": "string",
+                "description": "The desk number.",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "deskNumber"
+            ]
+          }
+        }
+      },
+      "at": {
+        "confirmBy": "unconfirmed"
+      },
+      "events": [
+        {
+          "event": "deskConfirmed",
+          "description": "Facilities confirmed with the desk number.",
+          "when": "forms.prepareDesk.status == \"answered\" && trim(forms.prepareDesk.value.deskNumber) != \"\"",
+          "message": "Fill in deskNumber: it may not be left blank.",
+          "set": {
+            "confirmation": "\"Desk number: \" + trim(forms.prepareDesk.value.deskNumber)"
+          }
+        },
+        {
+          "event": "unconfirmed",
+          "description": "The date for the confirmations passed.",
+          "when": "forms.prepareDesk.status == \"expired\""
+        },
+        {
+          "event": "declined",
+          "description": "Facilities declined to confirm.",
+          "when": "forms.prepareDesk.status == \"declined\""
+        }
+      ]
+    },
+    {
+      "key": "Registration",
+      "description": "Register the signed contract, asking People Ops for the file when it is not attached.",
+      "outcome": "confirmation says the contract is registered.",
+      "cells": {
+        "variables": [
+          {
+            "name": "contractFile",
+            "description": "The signed contract file Payroll registers.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "confirmation",
+            "description": "The team's confirmation: the asset tag, the desk number, or the contract's registration.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "transitions": [
+        [
+          "",
+          "*",
+          "Contract"
+        ],
+        [
+          "Contract",
+          "attached",
+          "RegisterContract"
+        ],
+        [
+          "Contract",
+          "notAttached",
+          "AskContract"
+        ],
+        [
+          "AskContract",
+          "contractGiven",
+          "RegisterContract"
+        ],
+        [
+          "AskContract",
+          "declined",
+          ""
+        ],
+        [
+          "AskContract",
+          "unconfirmed",
+          ""
+        ],
+        [
+          "RegisterContract",
+          "contractRegistered",
+          ""
+        ],
+        [
+          "RegisterContract",
+          "declined",
+          ""
+        ],
+        [
+          "RegisterContract",
+          "unconfirmed",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "Contract",
+          "description": "Route on whether the signed contract is attached.",
+          "outcome": "contractFile holds the attached contract, when there is one.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "contract",
+                "description": "Path or link of the signed contract file; empty when not attached."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "contractFile",
+                "description": "The signed contract file Payroll registers.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false,
+                "creates": true
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "attached",
+              "description": "The decision read a contract file attached.",
+              "when": "has(params.contract) && params.contract != \"\"",
+              "set": {
+                "contractFile": "params.contract"
+              }
+            },
+            {
+              "event": "notAttached",
+              "description": "The decision read no contract file.",
+              "when": "true"
+            }
+          ]
+        },
+        {
+          "key": "AskContract",
+          "description": "Give Payroll the signed contract file.",
+          "outcome": "contractFile holds the signed contract file.",
+          "roles": [
+            "people ops"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "arrival",
+                "description": "Who arrives: name, role, team and start date."
+              },
+              {
+                "name": "confirmBy",
+                "description": "When the confirmation is due, in epoch ms."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "contractFile",
+                "description": "The signed contract file Payroll registers.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "askContract": {
+              "kind": "questions",
+              "addressee": {
+                "roles": [
+                  "people ops"
+                ]
+              },
+              "message": "Payroll needs the signed contract of ${params.arrival}, which is not attached. Give the file.",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "contractFile": {
+                    "type": "string",
+                    "description": "Path or link of the signed contract file.",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "contractFile"
+                ]
+              }
+            }
+          },
+          "at": {
+            "confirmBy": "unconfirmed"
+          },
+          "events": [
+            {
+              "event": "contractGiven",
+              "description": "People Ops gave the signed contract file.",
+              "when": "forms.askContract.status == \"answered\" && trim(forms.askContract.value.contractFile) != \"\"",
+              "message": "Fill in contractFile: it may not be left blank.",
+              "set": {
+                "contractFile": "trim(forms.askContract.value.contractFile)"
+              }
+            },
+            {
+              "event": "unconfirmed",
+              "description": "The date for the confirmations passed.",
+              "when": "forms.askContract.status == \"expired\""
+            },
+            {
+              "event": "declined",
+              "description": "People Ops declined to give the contract.",
+              "when": "forms.askContract.status == \"declined\""
+            }
+          ]
+        },
+        {
+          "key": "RegisterContract",
+          "description": "Register the contract.",
+          "outcome": "confirmation says the contract is registered.",
+          "roles": [
+            "payroll"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "contractFile",
+                "description": "The signed contract file Payroll registers.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              {
+                "name": "arrival",
+                "description": "Who arrives: name, role, team and start date."
+              },
+              {
+                "name": "confirmBy",
+                "description": "When the confirmation is due, in epoch ms."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "confirmation",
+                "description": "The team's confirmation: the asset tag, the desk number, or the contract's registration.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "registerContract": {
+              "kind": "choice",
+              "addressee": {
+                "roles": [
+                  "payroll"
+                ]
+              },
+              "message": "Register the contract of ${params.arrival}: ${vars.contractFile}. Then confirm.",
+              "options": [
+                {
+                  "value": "registered",
+                  "label": "The contract is registered"
+                }
+              ]
+            }
+          },
+          "at": {
+            "confirmBy": "unconfirmed"
+          },
+          "events": [
+            {
+              "event": "contractRegistered",
+              "description": "Payroll confirmed the contract registered.",
+              "when": "forms.registerContract.status == \"answered\" && forms.registerContract.value.choice == \"registered\"",
+              "set": {
+                "confirmation": "\"Contract registered: \" + (has(vars.contractFile) ? vars.contractFile : \"\")"
+              }
+            },
+            {
+              "event": "unconfirmed",
+              "description": "The date for the confirmations passed.",
+              "when": "forms.registerContract.status == \"expired\""
+            },
+            {
+              "event": "declined",
+              "description": "Payroll declined to confirm.",
+              "when": "forms.registerContract.status == \"declined\""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "Publish",
+      "description": "Put the team's confirmation in the run's shared data.",
+      "outcome": "confirmations/<owner>.md holds the team's confirmation.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "confirmation",
+            "description": "The team's confirmation: the asset tag, the desk number, or the contract's registration.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "owner",
+            "description": "The team doing this part."
+          }
+        ]
+      },
+      "write": [
+        {
+          "path": "\"confirmations/\" + string(params.owner) + \".md\"",
+          "content": "string(vars.confirmation) + \"\\n\"",
+          "shared": true
+        }
+      ],
+      "events": [
+        {
+          "event": "confirmed",
+          "description": "The handler wrote the confirmation to the shared data.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+%% Report
+sequenceDiagram
+  participant Report as Report
+  actor role_requester as requester
+  participant Report_agent as Report agent
+  participant Shared as Run's shared data
+  participant Section as Section
+  participant Section_agent as Section agent
+  Report->>role_requester: Brief: asks brief
+  role_requester-->>Report: answers brief
+  Report->>Report_agent: Outline (audience, outlineComments, questions, sections, subject, title)
+  Report_agent-->>Report: Outline_rounds, sections, title
+  Report->>role_requester: ApproveOutline: asks approveOutline
+  role_requester-->>Report: answers approveOutline
+  Shared-->>Report: WriteSections reads sections/*.md
+  loop each item of vars.sections
+    Report->>+Section: WriteSections spawns Section (id, heading, bullets, subject, audience, changes, currentReport)
+      Note over Section: Writing
+      Section->>Section_agent: Draft (draft.md, audience, bullets, changes, currentReport, heading, reviewNotes, subject)
+      Section_agent-->>Section: draft.md, Draft_rounds
+      Section->>Section_agent: Review (draft.md, audience, bullets, changes, fixRounds, heading)
+      Section_agent-->>Section: Review_rounds, fixRounds, remainingNotes, reviewNotes
+      Note over Section: again: Review —fixesNeeded→ Draft
+      Section->>Shared: Publish writes sections/*.md
+      Section->>Shared: Publish writes notes/*.md
+      Note over Section: again: Writing —acceptedAsIs→ Publish
+    Section-->>-Report: checkFailed | failed | accepted (WriteSections joins)
+  end
+  Note over Report: Assembling
+  Shared-->>Report: JoinSections reads sections/*.md
+  Report->>Report_agent: Frame (body.md, audience, questions, subject, title)
+  Report_agent-->>Report: Frame_rounds, conclusion, introduction
+  Shared-->>Report: Assemble reads notes/*.md
+  Report->>role_requester: ApproveReport: asks approveReport
+  role_requester-->>Report: answers approveReport
+  Note over Report: again: ApproveOutline —outlineSentBack→ Outline
+  Note over Report: again: ApproveReport —changesAsked→ WriteSections
