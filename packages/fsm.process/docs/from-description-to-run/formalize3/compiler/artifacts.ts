@@ -95,7 +95,7 @@ export function promptOf(m: Model, p: Process, s: Step): string {
   for (const r of sys)
     lines.push(
       "",
-      `${r.description.trim().replace(/\.$/, "")} is reached with the \`${r.fake!.tool}\` command (Bash)${r.fake!.param ? `, on the resource the start parameter \`${r.fake!.param}\` names` : ""}.`,
+      `${r.description.trim().replace(/\.$/, "")} is reached with the \`${r.fake!.tool}\` command (Bash)${r.fake!.param && paramOf(p, r.fake!.param) ? `, on the resource the start parameter \`${r.fake!.param}\` names` : ""}.`,
     );
   return `${lines.join("\n").trim()}\n`;
 }
@@ -956,7 +956,13 @@ export function fixtures(m: Model): Record<string, string> {
           `GIT_AUTHOR_DATE=${date} GIT_COMMITTER_DATE=${date} $G commit -q --allow-empty -m ${shq(c.message)}`,
         );
       });
-      L.push(`cd "$OLDPWD_ROOT"`);
+      // where a push goes: a bare repository beside the fixtures' own files
+      L.push(
+        `git clone -q --bare . "$OLDPWD_ROOT/.origin/${g}.git"`,
+        `git remote add origin "$OLDPWD_ROOT/.origin/${g}.git"`,
+        "git fetch -q origin",
+        `cd "$OLDPWD_ROOT"`,
+      );
     }
     L.splice(5, 0, 'OLDPWD_ROOT="$(pwd)"');
     out["setup.sh"] = `${L.join("\n")}\n`;
@@ -985,7 +991,25 @@ if (hit && hit.sets && !flags.includes(hit.sets)) { flags.push(hit.sets); writeF
 if (hit && hit.once) { const used = "used:" + responses.indexOf(hit); flags.push(used); writeFileSync(stateFile, JSON.stringify(flags)); }
 appendFileSync(join(here, "log.jsonl"), JSON.stringify({ tool, args, matched: hit ? hit.match : null }) + "\\n");
 if (!hit) { process.stderr.write(tool + ": unknown command: " + line + "\\n"); process.exit(1); }
-if (hit.stdout) process.stdout.write(hit.stdout.endsWith("\\n") ? hit.stdout : hit.stdout + "\\n");
+// what a call sent is kept for later answers ("keep"); {{1}} is the match's first group, {{kept.x}} a kept text
+const groups = new RegExp(hit.match).exec(line) ?? [];
+const group = (t) => t.replace(/\\{\\{(\\d)\\}\\}/g, (_, i) => groups[i] ?? "");
+const keptFile = join(here, tool + ".kept.json");
+let kept = {}; try { kept = JSON.parse(readFileSync(keptFile, "utf8")); } catch {}
+if (hit.keep) {
+  const after = (...names) => { const i = args.findIndex((a) => names.includes(a)); return i < 0 ? undefined : args[i + 1]; };
+  const file = after("--body-file", "-F", "--file");
+  let text = after("--body", "-b", "--message", "-m");
+  if (text === undefined && file && file !== "-") { try { text = readFileSync(file, "utf8"); } catch {} }
+  if (text === undefined && file === "-") text = readFileSync(0, "utf8");
+  kept[group(hit.keep)] = text ?? after("--title", "-t") ?? line;
+  writeFileSync(keptFile, JSON.stringify(kept));
+}
+if (hit.stdout) {
+  const inJson = /^\\s*[[{]/.test(hit.stdout);
+  const text = group(hit.stdout).replace(/\\{\\{kept\\.([^}]+)\\}\\}/g, (_, k) => inJson ? JSON.stringify(kept[k] ?? "").slice(1, -1) : kept[k] ?? "");
+  process.stdout.write(text.endsWith("\\n") ? text : text + "\\n");
+}
 process.exit(hit.exit ?? 0);
 `;
 

@@ -6,6 +6,7 @@ import {
   answerOf,
   cellOf,
   type Edge,
+  ENGINE_EVENTS,
   edgesOf,
   endOf,
   entryStep,
@@ -124,7 +125,13 @@ export function cellSample(p: Process, name: string, i = 1): Json {
 // Covering routes
 
 /** An event one child must send, this many times, and an event of the same step it must not send. */
-export type Target = { step: string; event: string; times: number; avoid?: string };
+export type Target = {
+  step: string;
+  event: string;
+  times: number;
+  avoid?: string;
+  leave?: string[];
+};
 
 /** One event of a route; `use`: the values a decision needs beyond those the route already fixed. */
 export type Hop = { e: Edge; visit: number; use?: Record<string, Json> };
@@ -770,6 +777,29 @@ export function coveringRoutes(p: Process): Route[] {
         a.node.step ? concat(a, toEnd(a.node)) : a,
       );
     }
+  // two deadlines on one way (the first person does not answer, nor does the next): both pass on one route
+  const lates = p.steps.flatMap((s) => movesOf(p, s).filter((e) => e.how === "deadline" && !!e.to));
+  for (const e of lates) {
+    const a = search(p, start, (x) => same(x, e), false);
+    if (!a?.node.step) continue;
+    for (const s of p.steps)
+      for (const f of movesOf(p, s)) {
+        if (f.how !== "deadline" || same(e, f)) continue;
+        const both = (r: Route) =>
+          r.hops.some((h) => same(h.e, e)) && r.hops.some((h) => same(h.e, f));
+        if (routes.some(both)) continue;
+        const b = search(p, a.node, (x) => same(x, f), false);
+        // only what follows from the first: the next step someone else is asked
+        if (!b || b.hops.some((h) => !["deadline", "branch", "write"].includes(h.e.how))) continue;
+        const node = b.node;
+        const two = { ...concat(a, b)!, node };
+        add(
+          `${kebab(e.step)}-${kebab(s.id)}-both-late`,
+          `the deadlines of \`${e.step}\` and \`${s.id}\` both pass`,
+          b.node.step ? concat(two, toEnd(b.node)) : two,
+        );
+      }
+  }
   // every decision branch and form answer not yet taken
   for (const s of p.steps)
     for (const e of movesOf(p, s)) {
@@ -914,6 +944,39 @@ export function coveringRoutes(p: Process): Route[] {
         concat(a, b),
       );
   }
+  // two decisions on one cell (a severity): every pair of branches some value takes, on one route
+  let pairs = 0;
+  const decides = p.steps.filter((s) => s.kind === "decision" && (s.branches ?? []).length > 1);
+  const tests = (s: Step) =>
+    new Set(
+      (s.branches ?? []).flatMap((b) =>
+        [...b.when.matchAll(/\b(?:vars|params)\.(\w+)/g)].map((x) => x[1]),
+      ),
+    );
+  for (const s1 of decides)
+    for (const s2 of decides) {
+      if (s1 === s2 || ![...tests(s1)].some((x) => tests(s2).has(x))) continue;
+      for (const e1 of movesOf(p, s1))
+        for (const e2 of movesOf(p, s2)) {
+          if (e1.how !== "branch" || e2.how !== "branch" || pairs >= 12) continue;
+          if (
+            routes.some((r) => {
+              const i = r.hops.findIndex((h) => same(h.e, e1));
+              return i >= 0 && r.hops.slice(i).some((h) => same(h.e, e2));
+            })
+          )
+            continue;
+          const a = search(p, start, (x) => same(x, e1), false);
+          const b = a?.node.step ? search(p, a.node, (x) => same(x, e2), false) : undefined;
+          if (!a || !b) continue;
+          pairs++;
+          add(
+            `${kebab(s1.id)}-${kebab(e1.event)}-${kebab(s2.id)}-${kebab(e2.event)}`,
+            `\`${s1.id}\` sends \`${e1.event}\`, then \`${s2.id}\` sends \`${e2.event}\``,
+            b.node.step ? concat({ ...concat(a, b)!, node: b.node }, toEnd(b.node)) : concat(a, b),
+          );
+        }
+    }
   // every success end reached through each branch of each decision (the modes, the categories): a route per pair
   // the routes so far do not take, a decision's branch then an end, so each end is reached from each mode
   const successEnds = p.ends.filter((e) => e.success !== false).map((e) => e.event);
@@ -999,11 +1062,18 @@ export function shortestTo(p: Process, target: Target): Hop[] {
  */
 export function childTargets(c: Process): { why: string; name: string; target: Target }[] {
   const out: { why: string; name: string; target: Target }[] = [];
-  const add = (why: string, step: string, event: string, times: number, avoid?: string) =>
+  const add = (
+    why: string,
+    step: string,
+    event: string,
+    times: number,
+    avoid?: string,
+    leave?: string[],
+  ) =>
     out.push({
       why: `one ${c.name}: ${why}`,
-      name: `${kebab(c.name)}-${kebab(step)}-${kebab(event)}${times > 1 ? "-twice" : ""}`,
-      target: { step, event, times, ...(avoid ? { avoid } : {}) },
+      name: `${kebab(c.name)}-${kebab(step)}-${kebab(event)}${times > 1 ? "-twice" : ""}${leave ? "-left" : ""}`,
+      target: { step, event, times, ...(avoid ? { avoid } : {}), ...(leave ? { leave } : {}) },
     });
   for (const l of c.loops ?? [])
     add(
@@ -1013,8 +1083,23 @@ export function childTargets(c: Process): { why: string; name: string; target: T
       1,
     );
   for (const l of c.loops ?? [])
-    if (l.bound >= 2)
-      add(`loop \`${l.id}\` taken twice, then left`, l.step, l.event, 2, l.exhausted.event);
+    if (l.bound >= 2) {
+      add(`loop \`${l.id}\` taken twice`, l.step, l.event, 2, l.exhausted.event);
+      // and left by the step that drives it, not by another step's failure
+      const s = stepOf(c, l.step)!;
+      const others = [...(s.outcomes ?? []), ...(s.answers ?? []), ...(s.branches ?? [])]
+        .map((x) => x.event)
+        .filter((x) => x !== l.event && x !== l.exhausted.event && !ENGINE_EVENTS.includes(x));
+      if (others.length)
+        add(
+          `loop \`${l.id}\` taken twice, then left by \`${l.step}\``,
+          l.step,
+          l.event,
+          2,
+          l.exhausted.event,
+          [...new Set(others)],
+        );
+    }
   // the steps by their distance from the start: an edge to a nearer one goes back
   const at: Record<string, number> = { [entryStep(c, c.start ?? c.steps[0].id)!]: 0 };
   const todo = Object.keys(at);

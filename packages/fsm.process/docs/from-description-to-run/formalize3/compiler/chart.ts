@@ -384,7 +384,7 @@ function optionalField(s: Step, expr: string): string {
 function formAsk(m: Model, s: Step): Json {
   const f = s.form!;
   const ask: Json = { kind: f.kind };
-  if (s.role) ask.addressee = { roles: [s.role] };
+  if (s.role) ask.addressee = { roles: [s.role, ...(s.also ?? [])] };
   ask.message = guardFiles(f.message);
   if (f.kind === "questions") {
     const props: Json = {};
@@ -625,7 +625,7 @@ export function compileProcess(
 
   const leafJson = (s: Step): Json => {
     const j: Json = { key: s.id, description: s.description, outcome: s.outcome };
-    const who = [...new Set([s.role, s.withdraw?.role].filter(Boolean))];
+    const who = [...new Set([s.role, ...(s.also ?? []), s.withdraw?.role].filter(Boolean))];
     if (who.length) j.roles = who;
     const reads = leafReads.get(s.id)!.filter((r) => cellOf(p, r.name));
     const inputs =
@@ -713,14 +713,29 @@ export function compileProcess(
         ...new Set(
           m.roles
             .filter(
-              (r) => p.steps.some((s) => [s.role, s.withdraw?.role].includes(r.id)) || r.starts,
+              (r) =>
+                p.steps.some((s) => [s.role, ...(s.also ?? []), s.withdraw?.role].includes(r.id)) ||
+                r.starts,
             )
             .map((r) => r.id),
         ),
       ];
+    // what the phase's outcome says it leaves: a cell written inside, named there, is its output
+    const told = ph
+      ? [...users]
+          .filter(
+            ([cell, us]) =>
+              ph.outcome.split(/[^\w.-]+/).some((w) => w.replace(/\.$/, "") === cell) &&
+              [...us].some((u) => inside(t, u, ph.id) && leafWrites.get(u)!.includes(cell)),
+          )
+          .map(([cell]) => cell)
+      : [];
     const declared = (p.cells ?? []).filter(
       (x) =>
-        scope.get(x.name) === c && users.has(x.name) && !(c === "" && results.includes(x.name)),
+        scope.get(x.name) === c &&
+        users.has(x.name) &&
+        !(c === "" && results.includes(x.name)) &&
+        !told.includes(x.name),
     );
     const cells = specs(
       p,
@@ -748,6 +763,7 @@ export function compileProcess(
         )
           outs.push(cell);
       }
+      outs.push(...told.filter((x) => !outs.includes(x)));
       const i = specs(p, ins, () => ({ required: false }));
       const o = specs(p, outs, () => ({ required: false }));
       if (i) j.inputs = i;

@@ -36,7 +36,7 @@ export function senderOf(m: Model, s: Step, e: Edge): string {
   if (s.kind === "decision") return "(decision)";
   if (s.kind === "spawn") return "(join)";
   if (s.kind === "write") return "(handler)";
-  return s.role ?? "(check)";
+  return s.role ? [s.role, ...(s.also ?? [])].join(", ") : "(check)";
 }
 
 const targetText = (p: Process, e: Edge) =>

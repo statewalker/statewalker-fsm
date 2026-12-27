@@ -264,8 +264,9 @@ export function simulate(
         // what the person is shown: an expression failing here fails the step in a real run
         for (const f of (table.entry.forms ?? []).filter((x: Json) => x.id === id)) {
           try {
+            // the values shown, not the template's own words, which may hold a value by chance
             const text = (f.message ?? [])
-              .map((part: Json) => (typeof part === "string" ? part : String(plain(part(ctx())))))
+              .map((part: Json) => (typeof part === "string" ? "\n" : String(plain(part(ctx())))))
               .join("");
             const n = countAt(opened, id);
             const shown = Object.entries(data.vars)

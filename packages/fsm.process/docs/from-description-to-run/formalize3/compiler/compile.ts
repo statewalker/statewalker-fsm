@@ -116,6 +116,19 @@ function ownOutputs(p: Process): Process {
   return { ...p, steps };
 }
 
+/** A step that reaches an outside system reads the parameter naming its resource: its prompt speaks of it. */
+function namedResources(m: Model, p: Process): Process {
+  const steps = p.steps.map((s) => {
+    const names = (s.uses ?? [])
+      .map((u) => m.roles.find((r) => r.id === u)?.fake?.param)
+      .filter((x): x is string => !!x && (p.parameters ?? []).some((y) => y.name === x));
+    const reads = (s.reads ?? []).map((r) => r.replace(/\?$/, ""));
+    const more = [...new Set(names)].filter((x) => !reads.includes(x));
+    return s.kind === "agent" && more.length ? { ...s, reads: [...(s.reads ?? []), ...more] } : s;
+  });
+  return { ...p, steps };
+}
+
 export async function compile(
   m0: Model,
   work: string,
@@ -126,7 +139,7 @@ export async function compile(
   const m: Model = {
     ...m0,
     processes: m0.processes.map((p) => {
-      const n = normalizeEvents(p);
+      const n = normalizeEvents(namedResources(m0, p));
       const r = prunePhases(n.p);
       pruned.push(...r.dropped, ...n.renamed.map((x) => `EVENT   ${x}`));
       return placeCancel(ownOutputs(r.p));

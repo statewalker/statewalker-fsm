@@ -2,7 +2,7 @@
 // engine accepts out. The seams are the compiler's own: loadModel, compile, completeness.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { modelProblems } from "../../docs/from-description-to-run/formalize3/compiler/model.ts";
-import { type Compiled, compiled, dropCache, talkModel } from "./helpers.ts";
+import { type Compiled, compiled, dropCache, leaf, talkModel } from "./helpers.ts";
 
 afterAll(dropCache);
 
@@ -66,6 +66,15 @@ describe("the talk example", () => {
     ).toBe(true);
     // the event keeps its name: the engine sends it
     expect(c.files["processes/Talk/process.fsm.json"]).toContain('"EndDeclined"');
+  });
+
+  it("hands on the cells a phase's outcome names, though no step outside reads them", async () => {
+    const m = talkModel();
+    const phase = (m.processes[0].phases ?? [])[0];
+    phase.outcome = "blurb.md holds the blurb; level names its level.";
+    const chart = (await compiled(m)).read("processes/Talk/process.fsm.json");
+    const names = leaf(chart, phase.id).outputs.variables.map((v: { name: string }) => v.name);
+    expect(names).toContain("level");
   });
 
   it("gives a form's case the values its answer reads", async () => {

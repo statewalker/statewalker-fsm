@@ -89,6 +89,9 @@ const fill = (v: Json, visit: number, vars: Json = {}): Json =>
         ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, visit, vars)]))
         : v;
 
+/** How often a target's events are sent: its own, then one that leaves the loop. */
+const needed = (t: Target) => t.times + (t.leave ? 1 : 0);
+
 export function playChildren(
   engine: Json,
   tables: Tables,
@@ -155,7 +158,12 @@ export function playChildren(
     };
     const go = (event: string, over: Partial<State>, cost = 0, reason = "") => {
       const e = moves.find((x) => x.event === event);
-      const hit = goal.target?.step === s.id && goal.target.event === event;
+      const t = goal.target?.step === s.id ? goal.target : undefined;
+      const hit =
+        !!t &&
+        (st.taken < t.times
+          ? t.event === event
+          : !!t.leave?.includes(event) && st.taken === t.times);
       if (goal.target?.step === s.id && goal.target.avoid === event) return;
       const nx: Found = {
         ...st,
@@ -167,7 +175,7 @@ export function playChildren(
         end: e?.to ? "" : (e?.end ?? event),
       };
       if (nx.end && !goal.ends(nx.end)) say(`ends ${nx.end}`);
-      else if (nx.end && goal.target && nx.taken < goal.target.times) say(`ends ${nx.end}`);
+      else if (nx.end && goal.target && nx.taken < needed(goal.target)) say(`ends ${nx.end}`);
       else out.push({ st: nx, cost: 1 + cost });
     };
     const tried = (data: Json, over: Partial<State>, cost = 0) => {
@@ -354,7 +362,7 @@ export function playChildren(
     const ahead = (st: Found) =>
       st.end
         ? 0
-        : goal.target && st.taken < goal.target.times
+        : goal.target && st.taken < needed(goal.target)
           ? far.target(st.step)
           : far.end(st.step);
     const open = [{ st: start, cost: 0, rank: ahead(start), n: 0 }];

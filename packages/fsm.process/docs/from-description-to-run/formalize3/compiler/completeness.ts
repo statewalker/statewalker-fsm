@@ -171,7 +171,9 @@ export function completeness(m0: Model): Item[] {
 
   // roles: every role acts; every outside system is reached and faked; agent tiers fit the work, not the role
   for (const r of m.roles) {
-    const steps = allSteps.filter(({ s }) => s.role === r.id || (s.uses ?? []).includes(r.id));
+    const steps = allSteps.filter(
+      ({ s }) => s.role === r.id || [...(s.uses ?? []), ...(s.also ?? [])].includes(r.id),
+    );
     // a person an end names has the work from there on: it is outside the process
     const takesOver =
       r.kind === "person" &&
@@ -306,6 +308,14 @@ export function completeness(m0: Model): Item[] {
         );
     }
 
+    // a process that writes something down before it ends short of its goal hands its work on to somebody
+    const handsOver =
+      p === m.processes[0] &&
+      p.steps.some(
+        (x) =>
+          x.kind === "write" &&
+          Object.values(x.next ?? {}).some((to) => endOf(p, to)?.success === false),
+      );
     const failing: { s: Step; effect: boolean; lost: string[] }[] = [];
     const staleOf: string[] = [];
     const mergedAt = new Map<string, string[]>();
@@ -484,7 +494,7 @@ export function completeness(m0: Model): Item[] {
         const unrouted = ["failed", "checkFailed"].filter((x) => sendsTo(s, x) === undefined);
         const effect = (s.uses ?? []).length > 0;
         const lostResults = results.filter((c) => inn.has(c.name)).map((c) => c.name);
-        if (unrouted.length && (effect || lostResults.length))
+        if (unrouted.length && (effect || lostResults.length || handsOver))
           failing.push({ s, effect, lost: lostResults });
         if (effect && (s.outcomes ?? []).length < 2 && s.next.failed === undefined)
           for (const u of s.uses ?? [])

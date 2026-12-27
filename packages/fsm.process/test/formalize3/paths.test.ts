@@ -408,3 +408,74 @@ describe("one event sent two ways", () => {
     expect(last.sort()).toEqual([[], ["answer"], ["decline"]]);
   });
 });
+
+describe("two decisions on one value, each splitting it its own way", () => {
+  it("get a path for the value between, which takes the default of both", async () => {
+    const out = await compiled(
+      asked(
+        [
+          decision(
+            "Who",
+            [
+              branch("lead", 'vars.kind == "a"', { kind: "a" }),
+              branch("anyone", "true", { kind: "d" }),
+            ],
+            { lead: "After", anyone: "After" },
+          ),
+          decision(
+            "After",
+            [
+              branch("skipped", 'vars.kind == "d"', { kind: "d" }),
+              branch("noted", "true", { kind: "a" }),
+            ],
+            { skipped: "skippedEnd", noted: "notedEnd" },
+          ),
+        ],
+        ["skippedEnd", "notedEnd"],
+      ),
+    );
+    const routes = Object.values(out.paths).map((p) => (p.route ?? []).join(" "));
+    expect(routes.some((r) => /Who:anyone After:notedEnd/.test(r))).toBe(true);
+  });
+});
+
+describe("two people asked in turn, each by a time", () => {
+  it("get a path where neither answers", async () => {
+    const page = (id: string, late: string, to: string): Step =>
+      ({
+        ...asked([], [], {}).processes[0].steps[0],
+        id,
+        answers: [
+          {
+            event: `${id.toLowerCase()}Asked`,
+            description: "Named.",
+            set: { kind: "answer.kind" },
+          },
+          { event: "stopped", declined: true, description: "Stopped." },
+        ],
+        deadline: { after: "15m", event: late, description: "Nobody answered.", src: SRC },
+        next: { [`${id.toLowerCase()}Asked`]: "ended", stopped: "stopped", [late]: to },
+      }) as Step;
+    const m = asked([page("Backup", "backupLate", "missed")], ["ended", "missed"]);
+    m.processes[0].steps[0] = page("Ask", "askLate", "Backup");
+    const out = await compiled(m);
+    expect(out.problems).toEqual([]);
+    const routes = Object.values(out.paths).map((p) => (p.route ?? []).join(" "));
+    expect(routes.some((r) => /Ask:askLate Backup:missed/.test(r))).toBe(true);
+  });
+});
+
+describe("a form several roles may answer", () => {
+  it("is addressed to each of them", async () => {
+    const m = asked([], ["ended"], {
+      also: ["deputy"],
+      next: { asked: "ended", stopped: "stopped" },
+    });
+    m.roles.push({ id: "deputy", kind: "person", description: "Stands in.", src: SRC });
+    const out = await compiled(m);
+    expect(out.problems).toEqual([]);
+    const chart = out.read("processes/Request/process.fsm.json");
+    expect(chart.states[0].asks.ask.addressee.roles).toEqual(["asker", "deputy"]);
+    expect(chart.roles).toContain("deputy");
+  });
+});

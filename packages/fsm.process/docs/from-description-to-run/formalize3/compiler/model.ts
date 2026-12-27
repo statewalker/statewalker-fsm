@@ -32,6 +32,7 @@ export type Fake = {
     unless?: string;
     sets?: string;
     once?: boolean;
+    keep?: string;
   }[];
   files?: Record<string, string>;
   git?: string;
@@ -127,6 +128,8 @@ export type Step = {
   description: string;
   outcome: string;
   role?: string;
+  /** The other roles that may answer a form as well. */
+  also?: string[];
   reads?: string[];
   writes?: string[];
   uses?: string[];
@@ -452,6 +455,9 @@ export function modelProblems(m: Model): string[] {
       }
     const known = (name: string) => cells.has(name) || params.has(name);
     for (const s of p.steps) {
+      for (const r of s.also ?? [])
+        if (m.roles.find((x) => x.id === r)?.kind !== "person")
+          out.push(`${at(s.id)}: also ${r} is no person in roles`);
       if (s.role && !roles.has(s.role)) out.push(`${at(s.id)}: role ${s.role} is not in roles`);
       for (const u of s.uses ?? [])
         if (m.roles.find((r) => r.id === u)?.kind !== "system")
