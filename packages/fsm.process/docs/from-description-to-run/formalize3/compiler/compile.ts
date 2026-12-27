@@ -321,9 +321,13 @@ export async function compile(
           Object.keys(vars).length < Object.keys(b.example ?? {}).length
         )
           continue;
+        const isFile = (k: string) => cellOf(p, k)?.kind === "file";
+        const of = (file: boolean) =>
+          Object.fromEntries(Object.entries(vars).filter(([k]) => isFile(k) === file));
         listAt<Json>(cases, `${p.name}/${s.id}`).push({
           name: `the model's example of ${b.event}`,
-          vars,
+          vars: of(false),
+          ...(Object.keys(of(true)).length ? { files: of(true) } : {}),
           expect: b.event,
         });
       }
@@ -556,7 +560,7 @@ function report(m: Model, work: string) {
       continue;
     }
     L.push(
-      `- ${r.id}: ${r.description}${r.fake?.tool ? ` Fake: \`fixtures/bin/${r.fake.tool}\` (canned answers in \`fixtures/.server/${r.fake.tool}.json\`, calls logged to \`fixtures/.server/log.jsonl\`)` : " No fake: the agents' outputs record what would be sent."}${r.fake?.param ? `; agents reach it through the start parameter \`${r.fake.param}\`` : ""}.`,
+      `- ${r.id}: ${r.description}${r.fake?.git ? ` Fake: a git repository in \`fixtures/${r.fake.git}\`, made by \`fixtures/setup.sh\`` : r.fake?.tool ? ` Fake: \`fixtures/bin/${r.fake.tool}\` (canned answers in \`fixtures/.server/${r.fake.tool}.json\`, calls logged to \`fixtures/.server/log.jsonl\`)` : " No fake: the agents' outputs record what would be sent."}${r.fake?.param ? `; agents reach it through the start parameter \`${r.fake.param}\`` : ""}.`,
     );
   }
   const notes = (title: string, xs?: Json[]) => {

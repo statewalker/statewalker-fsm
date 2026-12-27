@@ -455,7 +455,7 @@ export function analyzeProcess(process: ParsedProcess): ProcessScopes {
       if (v.required !== false || node.isLeaf) declaredReads.add(varCell(v.name));
     }
     for (const f of c.inputs?.files ?? []) {
-      if (f.required !== false) declaredReads.add(fileCellOf(f.path, patterns));
+      if (f.required !== false || node.isLeaf) declaredReads.add(fileCellOf(f.path, patterns));
     }
     for (const v of c.outputs?.variables ?? []) {
       const id = varCell(v.name);

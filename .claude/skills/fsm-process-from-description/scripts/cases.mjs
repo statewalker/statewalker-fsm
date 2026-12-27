@@ -779,6 +779,20 @@ export function casesOf(work, loaded, routes) {
           for (let j = 0; j < slots.length; j++) for (let v = 0; v < slots[j].values.length; v++) evalCase(buildData(leaf, slots, want.map((w, k) => (k === j ? v : w)), base));
         }
       }
+      // a value every route into the leaf sets, read by a rule's set or reason alone: a row or a hand case that leaves
+      // it out gets one (a value some rule tests stays as the case gives it)
+      const tests = leaf.table.map((r) => String(r.when)).join("\n");
+      const given = slots.filter(
+        (sl) =>
+          (sl.kind === "param" || (sl.kind === "var" && sl.id.startsWith("vars:"))) &&
+          sl.values.length > 0 &&
+          !sl.values.includes(ABSENT) &&
+          !new RegExp(`\\b(vars|params)\\.${esc(sl.keys[0])}\\b`).test(tests),
+      );
+      const withGiven = (vars) => {
+        for (const sl of given) if (vars[sl.keys[0]] === undefined) setPath(vars, sl.keys, clone(sl.values[0]));
+        return vars;
+      };
       // the stand-in rows of an agent state, as cases
       for (const row of lib[pname].standins?.[leaf.key] ?? [])
         for (const base of bases) {
@@ -796,7 +810,7 @@ export function casesOf(work, loaded, routes) {
               return JSON.stringify(String(v)).slice(1, -1);
             }),
           );
-          const data = { vars: { ...vars, ...filled.outputs }, files: { ...filled.files }, forms: {}, children: [], shared: {}, state: { visit: row.attempt ?? 1, enteredAt: 0, key: leaf.key, reason: "" } };
+          const data = { vars: withGiven({ ...vars, ...filled.outputs }), files: { ...filled.files }, forms: {}, children: [], shared: {}, state: { visit: row.attempt ?? 1, enteredAt: 0, key: leaf.key, reason: "" } };
           if (!JSON.stringify(data).includes("{{")) evalCase(data);
         }
       // hand cases
@@ -804,7 +818,7 @@ export function casesOf(work, loaded, routes) {
       if (own.length) handUsed.add(leaf.key).add(`${pname}/${leaf.key}`);
       for (const c of own) {
         totals.handCases++;
-        const data = { vars: { ...params, ...(c.vars ?? {}), ...(c.outputs ?? {}) }, files: { ...(c.files ?? {}) }, forms: structuredClone(c.forms ?? {}), children: c.children ?? [], shared: c.shared ?? {}, state: { visit: c.visit ?? 1, enteredAt: 0, key: leaf.key, reason: c.reason ?? "" } };
+        const data = { vars: withGiven({ ...params, ...(c.vars ?? {}), ...(c.outputs ?? {}) }), files: { ...(c.files ?? {}) }, forms: structuredClone(c.forms ?? {}), children: c.children ?? [], shared: c.shared ?? {}, state: { visit: c.visit ?? 1, enteredAt: 0, key: leaf.key, reason: c.reason ?? "" } };
         for (const f of Object.values(data.forms)) {
           f.reason ??= "";
           f.value ??= {};

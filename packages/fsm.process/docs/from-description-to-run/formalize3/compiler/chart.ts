@@ -10,6 +10,7 @@ import {
   ENGINE_EVENTS,
   edgesOf,
   entryStep,
+  insidePhase,
   type Json,
   kebab,
   listAt,
@@ -619,7 +620,8 @@ export function compileProcess(
   };
   const scope = new Map<string, string | undefined>(); // undefined: local to one leaf
   for (const [c, us] of users) scope.set(c, us.size > 1 ? nca([...us]) : undefined);
-  const results = (p.cells ?? []).filter((c) => c.result).map((c) => c.name);
+  const given = new Set((p.ends ?? []).flatMap((e) => e.outputs ?? []));
+  const results = (p.cells ?? []).filter((c) => c.result || given.has(c.name)).map((c) => c.name);
 
   const leafJson = (s: Step): Json => {
     const j: Json = { key: s.id, description: s.description, outcome: s.outcome };
@@ -818,6 +820,28 @@ export function routeOrder(p: Process): string[] {
 export type { Edge };
 export { bare, ENGINE_EVENTS, paramOf };
 
+/** A phase whose own steps go round (draft, ask, draft again): a stage of the source, whatever crosses it. */
+export function holdsLoop(p: Process, phase: string): boolean {
+  const mine = p.steps.filter((s) => insidePhase(p, s.id, phase)).map((s) => s.id);
+  const start = entryStep(p, phase);
+  const after = (id: string) =>
+    Object.values(stepOf(p, id)?.next ?? {})
+      .map((to) => (to === phase ? start! : phaseOf(p, to) ? entryStep(p, to)! : to))
+      .filter((to) => mine.includes(to));
+  return mine.some((from) => {
+    const seen = new Set<string>();
+    const todo = after(from);
+    while (todo.length) {
+      const x = todo.pop()!;
+      if (x === from) return true;
+      if (seen.has(x)) continue;
+      seen.add(x);
+      todo.push(...after(x));
+    }
+    return false;
+  });
+}
+
 /**
  * Phases kept only where they group by shared data (the validator's D5): a phase whose steps share no cell
  * scoped at it, or whose contract (cells read from outside plus written up, at least 4) is more than twice the
@@ -849,6 +873,11 @@ export function prunePhases(p0: Process): { p: Process; dropped: string[] } {
       for (const [cell, us] of users) {
         const inner = [...us].filter(inPh);
         const outer = [...us].filter((u) => !inPh(u));
+        // a start parameter comes from outside whoever reads it
+        if (inner.length && paramOf(p, cell) && !cellOf(p, cell)) {
+          contract++;
+          continue;
+        }
         if (inner.length >= 2 && !outer.length) {
           shared++;
           continue;
@@ -869,7 +898,7 @@ export function prunePhases(p0: Process): { p: Process; dropped: string[] } {
         worst = { id: ph.id, why: `its steps share no cell of their own (${contract} cross it)` };
         break;
       }
-      if (contract >= 4 && contract > 2 * shared) {
+      if (contract >= 4 && contract > 2 * shared && !holdsLoop(p, ph.id)) {
         worst = { id: ph.id, why: `it shares ${shared} cell(s) inside while ${contract} cross it` };
         break;
       }

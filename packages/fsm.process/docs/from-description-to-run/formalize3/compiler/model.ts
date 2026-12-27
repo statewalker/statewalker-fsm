@@ -111,6 +111,7 @@ export type Outcome = {
   set?: Record<string, string>;
   reason?: string;
   example?: Record<string, Json>;
+  counterExample?: Record<string, Json>;
 };
 export type Branch = {
   event: string;
@@ -668,6 +669,74 @@ export function insidePhase(p: Process, id: string, phase: string): boolean {
   return ph.steps.some((x) => x === id || insidePhase(p, id, x));
 }
 
+const pascal = (x: string) =>
+  x.replace(/(^|[^A-Za-z0-9]+)([a-z0-9])/gi, (_, _s, c) => c.toUpperCase());
+
+/**
+ * An event the engine sends itself (an agent that cannot work, a child that failed) is sent by no rule, so it cannot
+ * take an end's name: a step that only sends the end's event stands between, in the phase of the step it follows.
+ */
+function endAfterFailure(p: Process, s: Step, to: string): string {
+  const ph = (p.phases ?? []).find((x) => x.steps.includes(s.id));
+  const taken = (id: string) => !!stepOf(p, id) || !!phaseOf(p, id);
+  const base = `End${pascal(to)}`;
+  let id = base;
+  for (let i = 2; taken(id); i++) {
+    const there = stepOf(p, id);
+    const home = (p.phases ?? []).find((x) => x.steps.includes(id));
+    if (there && home?.id === ph?.id) return id;
+    id = `${base}${i}`;
+  }
+  const end = endOf(p, to)!;
+  p.steps.push({
+    id,
+    kind: "decision",
+    src: `(engine) ${end.src ?? end.description}`,
+    description: `End the run as ${to}: a step before could not do its work.`,
+    outcome: end.description,
+    reads: [],
+    branches: [{ event: to, description: end.description, when: "true" }],
+    next: { [to]: to },
+  } as Step);
+  ph?.steps.push(id);
+  return id;
+}
+
+/**
+ * An engine event keeps its name, and a phase sends each name to one place: where a step's own leaves the phase for a
+ * step while another's goes elsewhere (to the end, say), a step inside the phase sends it on under a name of its own.
+ */
+function relayFailure(p: Process, s: Step, ev: string, to: string): string | undefined {
+  const ph = (p.phases ?? []).find((x) => x.steps.includes(s.id));
+  if (!ph || to === ph.id || insidePhase(p, to, ph.id)) return;
+  const others = p.steps.filter(
+    (x) =>
+      x !== s &&
+      insidePhase(p, x.id, ph.id) &&
+      (x.kind === "agent" || x.kind === "spawn") &&
+      (ev !== "timedOut" || !!x.next[ev]) &&
+      (ev !== "childFailed" || x.kind === "spawn") &&
+      x.next[ev] !== to,
+  );
+  if (!others.length) return;
+  const own = `${s.id}${pascal(ev)}`;
+  let id = own;
+  for (let i = 2; stepOf(p, id) || phaseOf(p, id); i++) id = `${own}${i}`;
+  const event = id[0].toLowerCase() + id.slice(1);
+  p.steps.push({
+    id,
+    kind: "decision",
+    src: `(engine) ${s.src ?? s.description}`,
+    description: `Send the run on from ${s.id}, which ended with ${ev}.`,
+    outcome: `${s.id} is known to have ended with ${ev}.`,
+    reads: [],
+    branches: [{ event, description: `${s.id} ended with ${ev}.`, when: "true" }],
+    next: { [event]: to },
+  } as Step);
+  ph.steps.push(id);
+  return id;
+}
+
 /**
  * An event sent straight to an end of another name is sent under the end's name (the engine leaves a process
  * with the event itself): `next: { givenUp: "rejected" }` makes the step send `rejected`.
@@ -675,10 +744,19 @@ export function insidePhase(p: Process, id: string, phase: string): boolean {
 export function normalizeEvents(p0: Process): { p: Process; renamed: string[] } {
   const p: Process = structuredClone(p0);
   const renamed: string[] = [];
-  for (const s of p.steps) {
+  for (const s of [...p.steps]) {
     for (const [ev, to] of Object.entries({ ...s.next })) {
       const isEnd = !!endOf(p, to) || ENGINE_EVENTS.includes(to);
+      if (!isEnd && ENGINE_EVENTS.includes(ev)) {
+        const relay = relayFailure(p, s, ev, to);
+        if (relay) s.next[ev] = relay;
+      }
       if (!isEnd || to === ev) continue;
+      const own = [...(s.outcomes ?? []), ...(s.answers ?? []), ...(s.branches ?? [])];
+      if (ENGINE_EVENTS.includes(ev) && endOf(p, to) && !own.some((x) => x.event === ev)) {
+        s.next[ev] = endAfterFailure(p, s, to);
+        continue;
+      }
       const r = (x: { event: string } | undefined) => {
         if (x && x.event === ev) x.event = to;
       };

@@ -170,7 +170,9 @@ describe("scope rules", () => {
       'warning D5 P/G: "G" groups states that share no cell (1 cross it): ungroup them, or group the states that share data',
     ]);
     const { processes } = validateLibrary(phase({ outputs: { variables: [{ name: "x" }] } }));
-    const g = analyzeLibrary(processes).get("P")?.contracts.find((c) => c.path.join("/") === "P/G");
+    const g = analyzeLibrary(processes)
+      .get("P")
+      ?.contracts.find((c) => c.path.join("/") === "P/G");
     expect(g?.outputs).toEqual(["var:x"]);
   });
 
@@ -180,6 +182,17 @@ describe("scope rules", () => {
     ).toEqual([
       'warning D2 P: "P" declares variable x in its cells, but only "A" uses it: declare it lower',
     ]);
+  });
+
+  it("D2: an optional file read of a leaf counts as a use, like an optional variable read", () => {
+    const from = {
+      key: "A",
+      outputs: { files: [{ path: "notes.md" }] },
+      events: { done: "Done." },
+    };
+    const maybe = { key: "B", inputs: { files: [{ path: "notes.md", required: false }] } };
+    const cells = { cells: { files: [{ path: "notes.md" }] } };
+    expect(issues(process([from, maybe], cells)).filter((x) => / D2 /.test(x))).toEqual([]);
   });
 
   it("D3: a read with no writer, unless it is a parameter or an import", () => {

@@ -8,8 +8,9 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { holdsLoop } from "./chart.ts";
 import { completeness, type Item } from "./completeness.ts";
-import type { Json, Model } from "./model.ts";
+import { type Json, type Model, phaseOf } from "./model.ts";
 
 export type Finding = {
   /** `<rule>:<where>`: the same finding keeps it from one round to the next, so a departure can name it. */
@@ -102,6 +103,15 @@ export function findingsOf(m: Model, logs: Logs, items: Item[] = completeness(m)
       },
     );
 
+  // a stage of the source that goes round stays a phase, however much data crosses it
+  for (const f of out) {
+    const at = f.where.split("/");
+    const p = m.processes.find((x) => x.name === at[0]);
+    if (f.rule !== "D5" || !p || !phaseOf(p, at.at(-1)!) || !holdsLoop(p, at.at(-1)!)) continue;
+    f.to = "note";
+    f.contested = "the phase holds a loop of the source, whose steps belong together";
+  }
+
   const contested = new Map((m.departures ?? []).map((d) => [d.finding, d.why]));
   for (const f of out) {
     const because = contested.get(f.id);
@@ -126,11 +136,14 @@ export const writerText = (fs: Finding[]): string =>
  */
 export function questionsOf(m: Model, fs: Finding[]): { questions: Question[]; left: Question[] } {
   const answered = new Set((m.answers ?? []).map((a: Json) => a.id));
+  // one answer on what follows an agent's failure holds for the whole model, however its steps are named since
+  const rules = new Set([...answered].map((id) => String(id).split(":")[0]));
+  const settled = (f: Finding) => f.rule === "agent-failure" && rules.has(f.rule);
   const own = (m.questions ?? []) as Question[];
   const asks = (src?: string) => !!src && own.some((q) => q.src?.includes(src));
   const mine = own.filter((q) => !answered.has(q.id));
   const made = fs
-    .filter((f) => f.to === "owner" && !answered.has(f.id) && !asks(f.src))
+    .filter((f) => f.to === "owner" && !answered.has(f.id) && !asks(f.src) && !settled(f))
     .sort((a, b) => (b.affects ?? 1) - (a.affects ?? 1))
     .map((f) => ({ id: f.id, question: f.text, ...(f.src ? { src: f.src } : {}) }));
   const all: Question[] = [];

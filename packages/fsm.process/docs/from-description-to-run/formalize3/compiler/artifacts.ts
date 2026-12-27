@@ -77,12 +77,17 @@ export function promptOf(m: Model, p: Process, s: Step): string {
   }
   lines.push(
     "",
-    'When the run sent your last answer back ("How the previous visit ended"), fix only what it names, keeping the rest.',
+    'When the check refused your last answer ("How the previous visit ended"), fix only what it names, keeping the rest. When you are here again because an input changed since, do the work again from the inputs as they are now.',
   );
   if (s.ask)
     lines.push(
       "",
       "You may ask a person a question with the `ask` tool when the work cannot go on without their answer.",
+    );
+  if ((s.uses ?? []).length)
+    lines.push(
+      "",
+      "Before you create or change anything outside the run, look up what is already there: an earlier call of yours may have acted before the run sent its answer back. Do only what is missing.",
     );
   const sys = m.roles.filter(
     (r) => r.kind === "system" && r.fake?.tool && (s.uses ?? []).includes(r.id),
@@ -90,7 +95,7 @@ export function promptOf(m: Model, p: Process, s: Step): string {
   for (const r of sys)
     lines.push(
       "",
-      `${r.description} is reached with the \`${r.fake!.tool}\` command (Bash)${r.fake!.param ? `, on the resource the start parameter \`${r.fake!.param}\` names` : ""}.`,
+      `${r.description.trim().replace(/\.$/, "")} is reached with the \`${r.fake!.tool}\` command (Bash)${r.fake!.param ? `, on the resource the start parameter \`${r.fake!.param}\` names` : ""}.`,
     );
   return `${lines.join("\n").trim()}\n`;
 }
@@ -158,22 +163,47 @@ export function outcomeRow(
           : String(cellSample(p, w, 1)).replace(/sample 1\./g, "sample {{visit}}."));
     else outputs[w] = ex ?? cellSample(p, w, i);
   }
+  // each round's text its own, so a path shows which one a later step took
+  if (i > 1)
+    for (const [k, v] of Object.entries(files))
+      if (typeof v === "string") files[k] = marked(v, `Round ${i}.`);
   const row: Row = { outputs };
   if (Object.keys(files).length) row.files = files;
   return row;
 }
-export function malformedRow(s: Step, event: string): Row {
+/** A document's text with a line under its title; anything but a titled document is left as it is. */
+const marked = (text: string, line: string) => text.replace(/^(# [^\n]*\n)/, `$1\n${line}\n`);
+export function malformedRow(p: Process, s: Step, event: string, visit = 1): Row {
   const o = (s.outcomes ?? []).find((x) => x.event === event) ?? s.outcomes![0];
+  if (o.check && o.counterExample)
+    return {
+      ...outcomeRow(p, s, o.event, visit, o.counterExample),
+      summary: "The answer the check must refuse: the run sends it back.",
+    };
   return {
     outputs: { event: (o.requires ?? []).length ? o.event : `${o.event}Unchecked` },
     summary: "A malformed answer: the run sends it back.",
   };
 }
 /** What a stand-in plays where no path says otherwise. */
-export const defaultRow = (p: Process, s: Step): Row => ({
-  ...outcomeRow(p, s, s.outcomes![0].event, "{{visit}}"),
-  summary: `${s.id}: the first outcome, from the output schemas.`,
-});
+export const defaultRow = (p: Process, s: Step): Row => {
+  const row = outcomeRow(p, s, s.outcomes![0].event, "{{visit}}");
+  // one row plays every instance of a child: its documents name the item it is about
+  const item = (p.parameters ?? []).find(
+    (x) =>
+      x.default === undefined &&
+      x.schema?.type === "string" &&
+      !x.schema.enum &&
+      (s.reads ?? []).includes(x.name),
+  );
+  for (const [k, v] of Object.entries(row.files ?? {}))
+    if (typeof v === "string")
+      row.files![k] = marked(
+        v,
+        item ? `Round {{visit}} of {{inputs.${item.name}}}.` : "Round {{visit}}.",
+      );
+  return { ...row, summary: `${s.id}: the first outcome, from the output schemas.` };
+};
 export function defaultRows(p: Process): Record<string, Row[]> {
   const out: Record<string, Row[]> = {};
   for (const s of p.steps) if (s.kind === "agent") out[s.id] = [defaultRow(p, s)];
@@ -729,7 +759,7 @@ export function generatePaths(
         const list = listAt(rows[root.name], s.id);
         let row: Row;
         if (h.e.how === "revise" || h.e.how === "checkFailed")
-          row = malformedRow(s, s.outcomes![0].event);
+          row = malformedRow(root, s, s.outcomes![0].event, h.visit);
         else if (h.e.how === "failed")
           row = { fail: "The stand-in could not work on this generated path." };
         else {

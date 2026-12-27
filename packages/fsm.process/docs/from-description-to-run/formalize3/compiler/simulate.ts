@@ -127,6 +127,12 @@ function literalLines(m: Model, step: string, path: string, heads = false): stri
       } else if (l.length >= 12) out.push(l);
     }
   }
+  // the texts an expression chooses between (the caller keeps the one the content holds)
+  for (const x of f.content.matchAll(/\$\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}/g))
+    for (const t of x[0].matchAll(/[?:+]\s*"((?:[^"\\]|\\.)*)"/g)) {
+      const l = t[1].split("\\n").reduce((a, b) => (b.length > a.length ? b : a), "");
+      if (l.length >= 12 && !l.includes("\\") && (heads || !/^#/.test(l))) out.push(l);
+    }
   return [...new Set(out)];
 }
 
@@ -413,6 +419,10 @@ export function simulate(
     if (broken) {
       const at = g.plan.find((x) => broken!.startsWith(`${x.step} `));
       const leaf = at ? leaves[at.step] : undefined;
+      if (leaf?.agent && ["revise", "checkFailed"].includes(at!.how))
+        findings.add(
+          `EXAMPLE ${root.name}/${at!.step}: the check accepts the counterExample of its first outcome: give one it must refuse, or repair the check (${broken})`,
+        );
       if (leaf?.agent && at!.how === "outcome")
         findings.add(
           `EXAMPLE ${root.name}/${at!.step}: the stand-in for ${at!.event}, sampled from the output schemas, fails its own rule: give the outcome an example that passes its check (${broken})`,

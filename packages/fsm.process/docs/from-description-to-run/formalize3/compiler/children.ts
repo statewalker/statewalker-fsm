@@ -78,13 +78,15 @@ const OTHER_ANSWER = 0.3;
 const WRITTEN_ROW = 3;
 
 const FAILS: Row = { fail: "The stand-in could not work on this generated path." };
-const fill = (v: Json, visit: number): Json =>
+const fill = (v: Json, visit: number, vars: Json = {}): Json =>
   typeof v === "string"
-    ? v.replace(/\{\{visit\}\}/g, String(visit))
+    ? v
+        .replace(/\{\{visit\}\}/g, String(visit))
+        .replace(/\{\{inputs\.(\w+)\}\}/g, (all, k) => (k in vars ? String(vars[k]) : all))
     : Array.isArray(v)
-      ? v.map((x) => fill(x, visit))
+      ? v.map((x) => fill(x, visit, vars))
       : v && typeof v === "object"
-        ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, visit)]))
+        ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, visit, vars)]))
         : v;
 
 export function playChildren(
@@ -127,7 +129,7 @@ export function playChildren(
           ([k, v]) => k === "path" || JSON.stringify(st.vars[k]) === JSON.stringify(v),
         ),
     );
-    return fill(hit ?? defaultRow(p, s), visit);
+    return fill(hit ?? defaultRow(p, s), visit, st.vars);
   };
 
   /** The states one step leads to from `st0`, each with its price; an end closes the walk. */
@@ -265,9 +267,22 @@ export function playChildren(
       else play(row, st.emitted, 0);
       // another answer of this agent, written for the path; not where a row of the path is already fixed
       if ((g.rows[p.name]?.[s.id] ?? []).length && !Object.keys(key).length) return out;
-      const wanted = goal.target?.step === s.id ? goal.target.event : "";
+      const wanted =
+        goal.target?.step === s.id
+          ? goal.target.event
+          : // the target stands behind this agent's failure, at once or past the step that sends the failure on
+            ENGINE_EVENTS.find((ev) => {
+              const to = stepOf(p, s.next[ev] ?? "");
+              return (
+                !!to &&
+                !!goal.target &&
+                (to.id === goal.target.step ||
+                  (/^\(engine\)/.test(to.src ?? "") &&
+                    Object.values(to.next).includes(goal.target.step)))
+              );
+            });
       if (wanted === "failed") go("failed", { emitted: [...st.emitted, emit(FAILS)] });
-      const bad = malformedRow(s, s.outcomes![0].event);
+      const bad = malformedRow(p, s, s.outcomes![0].event, visit);
       if (wanted === "revise") go("revise", { emitted: [...st.emitted, emit(bad)] });
       if (wanted === "checkFailed" || goal.spendRounds) {
         const rounds = s.rounds ?? 3;

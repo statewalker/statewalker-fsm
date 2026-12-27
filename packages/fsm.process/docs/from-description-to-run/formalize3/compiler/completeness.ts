@@ -32,6 +32,8 @@ export type Item = {
 
 const WAIT =
   /\b(next (working )?day|(working )?days? (before|after)|end of the (week|day|month)|(after|within|in) (a|one|two|three|four|five|\d+) (working )?(day|hour|week|minute)s?|wait (a|one|until))\b/i;
+/** A check over a list's items or a count: the kind that can be wrong and still pass its example. */
+const OVER_A_LIST = /\.(all|exists|exists_one|filter|map)\(|\bsize\(/;
 const VERDICT = /verdict|\b(decision|decided|choice|word)\b/i;
 const ANYTIME = /\bat any (point|time|moment|stage)\b|\bany time before\b|\bat any point before\b/i;
 const ROUTE_WORDS =
@@ -324,6 +326,17 @@ export function completeness(m0: Model): Item[] {
           s.outcome.slice(0, 160),
           `${s.id}'s outcome states where the run goes, not a fact a rule can check in a cell`,
         );
+
+      // a check nobody tried to break
+      for (const o of s.outcomes ?? [])
+        if (o === s.outcomes![0] && !o.counterExample && OVER_A_LIST.test(o.check ?? ""))
+          add(
+            "counter-example",
+            "fix",
+            `${field}.outcomes.${o.event}.counterExample`,
+            srcOf(s),
+            `${s.id}'s check on ${o.event} has no counterExample: give the likeliest mistake it must refuse (cell → value), which a generated path plays as the answer the run sends back`,
+          );
 
       // a verdict the outcome names, kept in no cell on every answer
       const told = s.answers ?? [];
@@ -649,6 +662,8 @@ export function completeness(m0: Model): Item[] {
       const s = stepOf(p, l.step);
       const to = s?.next[l.exhausted.event];
       const ex = l.exhausted.src;
+      // the owner has answered it already
+      if (ex && /^\(assumed\).*\b(owner|answer)/i.test(ex) && m.answers?.length) continue;
       if ((ex && /^\(assumed\)/.test(ex)) || (!ex && !AFTER_WORDS.test(l.src)))
         add(
           "loop-exhausted",

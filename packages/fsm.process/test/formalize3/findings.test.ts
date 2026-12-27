@@ -42,6 +42,21 @@ describe("the findings", () => {
     expect(findingsOf(talkModel(), CLEAN, [])).toEqual([]);
   });
 
+  it("do not ask again what follows an agent's failure, whatever its steps are called since", () => {
+    const m = talkModel();
+    const f = findingsOf(m, CLEAN, [item("agent-failure", "ask", "Talk.steps[Draft].next.failed")]);
+    expect(questionsOf(m, f).questions).toHaveLength(1);
+    m.answers = [
+      {
+        id: "agent-failure:Talk.steps[Old].next.failed",
+        question: "?",
+        answer: "Yes.",
+        applied: "",
+      },
+    ];
+    expect(questionsOf(m, f).questions).toEqual([]);
+  });
+
   it("ask nothing of the writer about the example it learns from", () => {
     expect(writerText(findingsOf(talkModel(), CLEAN))).toBe("");
   });

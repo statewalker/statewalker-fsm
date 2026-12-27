@@ -33,6 +33,41 @@ describe("the talk example", () => {
     expect(again.files).toEqual(talk.files);
   });
 
+  it("plays the counter-example a check must refuse as the answer the run sends back", () => {
+    const rows = JSON.parse(talk.files["processes/Talk/scripted/standins.json"]).Draft;
+    const bad = rows.find((r: { summary?: string }) => /must refuse/.test(r.summary ?? ""));
+    expect(bad.outputs).toEqual({ event: "drafted", level: "advanced" });
+    expect(bad.files["blurb.md"]).toContain("Level: beginner");
+  });
+
+  it("names a check that accepts its counter-example", async () => {
+    const m = talkModel();
+    const draft = m.processes[0].steps.find((s) => s.id === "Draft");
+    if (!draft?.outcomes) throw new Error("no Draft");
+    draft.outcomes[0].counterExample = { level: "beginner" };
+    const c = await compiled(m);
+    expect(c.files["logs/compile.json"] ?? "").toMatch(
+      /EXAMPLE Talk\/Draft: the check accepts the counterExample/,
+    );
+  });
+
+  it("ends a run by a step where the engine's own event cannot carry the end's name", async () => {
+    const m = talkModel();
+    const p = m.processes[0];
+    const draft = p.steps.find((s) => s.id === "Draft");
+    if (!draft) throw new Error("no Draft");
+    draft.next.failed = "declined";
+    const c = await compiled(m);
+    expect(c.problems).toEqual([]);
+    expect(
+      Object.values(c.paths).some(
+        (x) => x.expect === "declined" && x.route?.includes("Draft:failed"),
+      ),
+    ).toBe(true);
+    // the event keeps its name: the engine sends it
+    expect(c.files["processes/Talk/process.fsm.json"]).toContain('"EndDeclined"');
+  });
+
   it("gives a form's case the values its answer reads", async () => {
     const m = talkModel();
     const step = m.processes[0].steps.find((s) => s.kind === "form" && s.id !== "Propose");
@@ -91,7 +126,9 @@ describe("an agent's failure that leads to another step", () => {
     const out = await compiled(m);
     expect(out.problems).toEqual([]);
     const routes = Object.values(out.paths).map((p) => (p.route ?? []).join(" "));
-    expect(routes.some((r) => r.includes(`${agent.id}:failed ${last.id}:`))).toBe(true);
+    // its phase sends every other agent's failure to the end: a step inside sends this one on under its own name
+    const sent = new RegExp(`${agent.id}:failed (${agent.id}Failed:\\S+ )?${last.id}:`);
+    expect(routes.some((r) => sent.test(r))).toBe(true);
   });
 });
 
