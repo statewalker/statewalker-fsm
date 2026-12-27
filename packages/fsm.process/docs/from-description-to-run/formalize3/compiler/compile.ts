@@ -40,6 +40,7 @@ import {
   asGivenRoute,
   cellSample,
   durationMs,
+  laterRoutes,
   mustWritten,
   setChildCanFail,
   setDecides,
@@ -168,11 +169,22 @@ export async function compile(
   const seen = new Set(sim.kept.flatMap((g) => g.went ?? []));
   const strays = sim.strayed.flatMap((x) => {
     const at = `${root.name}/${x.step}:${x.event}`;
-    if (seen.has(at)) return [];
-    const r = strayRoute(root, proposed.routes.find((y) => y.name === x.path)!, x.at, x.event);
+    const from = proposed.routes.find((y) => y.name === x.path)!;
+    // a route made for one side of a condition is followed wherever its values lead
+    if (seen.has(at) && !from.patch) return [];
+    const r = strayRoute(root, from, x.at, x.event);
     if (r) seen.add(at);
     return r ? [r] : [];
   });
+  // and where no path takes the way planned there, one is looked for that comes to the decision later
+  const later = new Set<string>();
+  for (const x of sim.strayed) {
+    const r = proposed.routes.find((y) => y.name === x.path)!;
+    const wanted = `${root.name}/${x.step}:${r.hops[x.at].e.event}`;
+    if (seen.has(wanted) || later.has(wanted) || later.size >= 8) continue;
+    later.add(wanted);
+    strays.push(...laterRoutes(root, r, x.at, x.event));
+  }
   if (strays.length) {
     const more = generatePaths(m, root, decide, strays);
     const again = simulate(engine, m, raw, more.paths);

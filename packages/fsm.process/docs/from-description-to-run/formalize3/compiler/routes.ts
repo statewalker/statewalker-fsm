@@ -412,12 +412,39 @@ function search(
   maxLen = 40,
   allow?: (e: Edge) => boolean,
 ): { hops: Hop[]; node: Node } | undefined {
-  type Item = { node: Node; hops: Hop[]; c: number };
-  const queue: Item[] = [{ node: from, hops: [], c: 0 }];
+  type Item = { node: Node; hops: Hop[]; c: number; n: number };
+  // the cheapest first, then the shortest, then the one found first
+  const before = (a: Item, b: Item) =>
+    (a.c - b.c || a.hops.length - b.hops.length || a.n - b.n) < 0;
+  const heap: Item[] = [];
+  let found = 0;
+  const push = (node: Node, hops: Hop[], c: number) => {
+    const it = { node, hops, c, n: found++ };
+    let i = heap.push(it) - 1;
+    for (let up = (i - 1) >> 1; i > 0 && before(it, heap[up]); up = (i - 1) >> 1) {
+      heap[i] = heap[up];
+      i = up;
+    }
+    heap[i] = it;
+  };
+  const pop = (): Item => {
+    const top = heap[0];
+    const last = heap.pop()!;
+    if (!heap.length) return top;
+    let i = 0;
+    for (let k = 1; k < heap.length; k = 2 * i + 1) {
+      if (k + 1 < heap.length && before(heap[k + 1], heap[k])) k++;
+      if (!before(heap[k], last)) break;
+      heap[i] = heap[k];
+      i = k;
+    }
+    heap[i] = last;
+    return top;
+  };
+  push(from, [], 0);
   const best = new Map<string, number>();
-  while (queue.length) {
-    queue.sort((a, b) => a.c - b.c || a.hops.length - b.hops.length);
-    const it = queue.shift()!;
+  while (heap.length) {
+    const it = pop();
     if (it.hops.length > maxLen) continue;
     const key = `${it.node.step}|${JSON.stringify(it.node.counts)}|${JSON.stringify(it.node.memo ?? {})}|${JSON.stringify(it.node.pins ?? {})}`;
     if ((best.get(key) ?? Infinity) <= it.c && it.hops.length) continue;
@@ -433,7 +460,7 @@ function search(
       const hops = [...it.hops, hop];
       if (goal(e, it.node)) return { hops, node: nx };
       if (!e.to) continue;
-      queue.push({ node: nx, hops, c: it.c + cost(e) });
+      push(nx, hops, it.c + cost(e));
     }
   }
   return undefined;
@@ -529,10 +556,17 @@ const balanced = (t: string) => {
 };
 /** A ternary at the top of an expression: [condition, then, else]. */
 export function ternary(x: string): [string, string, string] | undefined {
-  const q = splitTop(x, "?");
-  if (q.length !== 2) return undefined;
-  const ab = splitTop(q[1], ":");
-  return ab.length === 2 ? [q[0], ab[0], ab[1]] : undefined;
+  const [cond, ...rest] = splitTop(x, "?");
+  if (!rest.length) return undefined;
+  // the `:` that belongs to the first `?`: each condition between them takes one of its own
+  const parts = splitTop(x.slice(x.indexOf(cond) + cond.length).replace(/^\s*\?/, ""), ":");
+  let open = 1;
+  for (let k = 0; k < parts.length; k++) {
+    open += splitTop(parts[k], "?").length - 1;
+    if (--open === 0 && k + 1 < parts.length)
+      return [cond, parts.slice(0, k + 1).join(" : "), parts.slice(k + 1).join(" : ")];
+  }
+  return undefined;
 }
 const LIT = String.raw`("(?:[^"\\]|\\.)*"|true|false|-?\d+(?:\.\d+)?)`;
 const REF = String.raw`(vars|params|answer|outputs)\.(\w+)`;
@@ -617,6 +651,41 @@ export function armWitness(arm: string, neg = false): Record<string, Json> | und
       if (k in out && JSON.stringify(out[k]) !== JSON.stringify(v)) return undefined;
       out[k] = v;
     }
+  }
+  return out;
+}
+/** The ways through an expression's conditions: for each value it can give, the conditions that lead there. */
+function waysOf(x: string): { cond: string; neg: boolean }[][] {
+  const t = ternary(unparen(x));
+  if (!t) return [[]];
+  return [
+    ...waysOf(t[1]).map((w) => [{ cond: t[0], neg: false }, ...w]),
+    ...waysOf(t[2]).map((w) => [{ cond: t[0], neg: true }, ...w]),
+  ];
+}
+/** Values that make all these conditions go as asked; a number is one that every comparison with it accepts. */
+function wayWitness(way: { cond: string; neg: boolean }[]): Record<string, Json> | undefined {
+  const limits: { key: string; op: string; n: number }[] = [];
+  const out: Record<string, Json> = {};
+  for (const { cond, neg } of way) {
+    const w = armWitness(cond, neg);
+    if (!w) return undefined;
+    const m = new RegExp(`^${REF}\\s*(>=|<=|>|<)\\s*(-?\\d+(?:\\.\\d+)?)$`).exec(unparen(cond));
+    const not: Record<string, string> = { ">": "<=", "<": ">=", ">=": "<", "<=": ">" };
+    if (m) limits.push({ key: `${m[1]}.${m[2]}`, op: neg ? not[m[3]] : m[3], n: Number(m[4]) });
+    for (const [k, v] of Object.entries(w)) {
+      if (!(k in out)) out[k] = v;
+      else if (JSON.stringify(out[k]) !== JSON.stringify(v) && !limits.some((l) => l.key === k))
+        return undefined;
+    }
+  }
+  const ok = (v: number, l: (typeof limits)[0]) =>
+    l.op === ">" ? v > l.n : l.op === "<" ? v < l.n : l.op === ">=" ? v >= l.n : v <= l.n;
+  for (const key of new Set(limits.map((l) => l.key))) {
+    const own = limits.filter((l) => l.key === key);
+    const v = own.flatMap((l) => [l.n, l.n + 1, l.n - 1]).find((x) => own.every((l) => ok(x, l)));
+    if (v === undefined) return undefined;
+    out[key] = v;
   }
   return out;
 }
@@ -902,17 +971,15 @@ export function coveringRoutes(p: Process): Route[] {
     const bundles: { ev: string; w: Record<string, Json>; sides: string[] }[] = [];
     for (const st of sets)
       for (const [cell, x] of Object.entries(st.set ?? {})) {
-        const t = ternary(x);
-        if (!t) continue;
-        for (const [side, neg] of [
-          ["then", false],
-          ["else", true],
-        ] as const) {
-          const w = armWitness(t[0], neg);
+        const ways = waysOf(x);
+        if (ways.length < 2) continue;
+        for (const way of ways.slice(0, 6)) {
+          const said = way
+            .map((y) => `${y.neg ? "not " : ""}\`${y.cond.slice(0, 60)}\``)
+            .join(", ");
+          const w = wayWitness(way);
           if (!w) {
-            armNotes.push(
-              `${p.name}/${s.id}: ${cell}'s ternary (${t[0].slice(0, 60)}) has no witness for its ${side} side`,
-            );
+            armNotes.push(`${p.name}/${s.id}: ${cell} has no witness where ${said}`);
             continue;
           }
           const fits = (b: (typeof bundles)[0]) =>
@@ -926,7 +993,7 @@ export function coveringRoutes(p: Process): Route[] {
             bundles.push(b);
           }
           Object.assign(b.w, w);
-          b.sides.push(`\`${cell}\` by the ${side} side of \`${t[0].slice(0, 60)}\``);
+          b.sides.push(`\`${cell}\` where ${said}`);
         }
       }
     for (const b of bundles)
@@ -1091,6 +1158,56 @@ export function strayRoute(p: Process, r: Route, at: number, event: string): Rou
     end: last.end ?? last.event,
     insteadOf: [r.name],
   };
+}
+
+/**
+ * Routes to a decision's event the data did not lead to at once: back to the decision from where it went instead, or
+ * by a step the route left out that writes what the decision reads (a count one more round raises).
+ */
+export function laterRoutes(p: Process, r: Route, at: number, event: string): Route[] {
+  const s = stepOf(p, r.hops[at].e.step)!;
+  const wanted = r.hops[at].e.event;
+  const start: Node = { step: r.hops[0].e.step, counts: {}, visits: {} };
+  const goal = (x: Edge) => x.step === s.id && x.event === wanted;
+  const out: Hop[][] = [];
+  const finish = (hops: Hop[], n?: Node) => {
+    if (!n) return;
+    // the wanted event is what the data must send by itself here: its example asks nothing of an earlier step
+    const own = hops.map((h) => (goal(h.e) ? { ...h, use: {} } : h));
+    const rest = n.step ? search(p, n, (x) => !x.to, false)?.hops : [];
+    if (rest) out.push([...own, ...rest]);
+  };
+  const before = r.hops.slice(0, at);
+  const n = replay(p, start, before);
+  const e = movesOf(p, s).find((x) => x.event === event);
+  const loose = (x: Node): Node => ({ ...x, memo: {}, pins: {}, fixed: [] });
+  const after = n && e?.to ? stepNext(p, loose(n), e) : undefined;
+  if (after && e) {
+    const again = search(p, loose(after), goal, false);
+    if (again)
+      finish([...before, { e, visit: r.hops[at].visit, use: {} }, ...again.hops], again.node);
+  }
+  const reads = new Set(allReads(p, s).map((x) => x.name));
+  const been = new Set(before.map((h) => h.e.step));
+  for (const w of p.steps) {
+    if (been.has(w.id) || out.length >= 3 || !writesOf(p, w).some((c) => reads.has(c))) continue;
+    for (const x of movesOf(p, w).filter((y) => ["answer", "outcome", "write"].includes(y.how))) {
+      const first = search(p, start, (y) => same(y, x), false);
+      const then = first?.node.step ? search(p, loose(first.node), goal, false) : undefined;
+      if (first && then) finish([...first.hops, ...then.hops], then.node);
+      if (out.length >= 3) break;
+    }
+  }
+  return out.map((hops, i) => {
+    const last = hops[hops.length - 1].e;
+    return {
+      name: `${r.name}-later${i ? `-${i + 1}` : ""}`,
+      why: `${r.why}, once the data leads there`,
+      hops,
+      end: last.end ?? last.event,
+      insteadOf: [r.name],
+    };
+  });
 }
 
 /** The shortest way of a process to a step's event, by its graph and its decisions' examples; empty when none is found. */

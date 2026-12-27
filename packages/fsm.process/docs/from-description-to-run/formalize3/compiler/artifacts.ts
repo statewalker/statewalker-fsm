@@ -286,6 +286,19 @@ export type GenPath = {
   shows?: { process: string; target: Target };
 };
 
+/** A field's example on this visit: a text a later round writes is another, a date a later one. */
+function again(
+  x: { example?: Json; type?: string; enum?: Json[]; format?: string },
+  visit: number,
+) {
+  const v = x.example;
+  if (visit < 2 || typeof v !== "string" || x.enum) return v;
+  if (x.format === "date" && /^\d{4}-\d\d-\d\d$/.test(v))
+    return new Date(Date.parse(v) + (visit - 1) * 7 * 86_400_000).toISOString().slice(0, 10);
+  // in words only: an amount, a name or an id may be compared with another value
+  return !x.format && !/[\d\n]/.test(v) && v.split(" ").length > 3 ? `${v} (${visit})` : v;
+}
+
 function baseAnswer(s: Step, visit: number, a?: Json): Json {
   const f = s.form!;
   if (f.kind === "approval") return { decision: "approve" };
@@ -299,7 +312,7 @@ function baseAnswer(s: Step, visit: number, a?: Json): Json {
     !new RegExp(`\\b${x.name}\\b`).test(used);
   for (const x of (f.fields ?? []).filter((x) => !a || !leaves(x)))
     v[x.name] =
-      x.example ??
+      again(x, visit) ??
       sample({ type: x.type, enum: x.enum, format: x.format, minimum: x.minimum }, x.name, visit);
   return v;
 }
@@ -374,16 +387,26 @@ function runtimeIds(p: Process, s: Step, value: Json, env: Json) {
 }
 
 /** A route's patch for one step (`{"vars.x": v, "answer.f": v}`), as plain values per prefix. */
-export function patchOf(p: Process, w: Json | undefined, prefix: string): Json {
+export function patchOf(p: Process, w: Json | undefined, prefix: string, s?: Step): Json {
   const out: Json = {};
   for (const [k, v0] of Object.entries(w ?? {})) {
     const [pre, name] = [k.slice(0, k.indexOf(".")), k.slice(k.indexOf(".") + 1)];
     if (pre !== prefix) continue;
     let v: Json = v0;
     if (v && typeof v === "object" && !Array.isArray(v)) {
-      if ((v as Json).$absent) continue;
-      const schema = cellOf(p, name)?.schema ?? paramOf(p, name)?.schema;
-      if ((v as Json).$present) v = cellSample(p, name);
+      if ((v as Json).$absent) {
+        // a field left out of an answer; a cell has no writer to leave it out
+        if (prefix === "answer") out[name] = undefined;
+        continue;
+      }
+      // a form's field is of its own type, whatever the cell of its name holds
+      const field = prefix === "answer" ? s?.form?.fields?.find((x) => x.name === name) : undefined;
+      const schema: Json = field ?? cellOf(p, name)?.schema ?? paramOf(p, name)?.schema;
+      if ((v as Json).$present)
+        v = field
+          ? (field.example ??
+            sample({ type: field.type, enum: field.enum, format: field.format }, name, 1))
+          : cellSample(p, name);
       else if ((v as Json).$size !== undefined) {
         const n = (v as Json).$size as number;
         if (schema?.type === "string") v = n ? "x".repeat(n) : "";
@@ -458,7 +481,8 @@ export function formAnswers(
   runtimeIds(p, s, value, env);
   if (patch)
     for (const [k, v] of Object.entries(patch))
-      value[k] = otherOf(s.form?.fields?.find((x) => x.name === k)?.enum, v);
+      if (v === undefined) delete value[k];
+      else value[k] = otherOf(s.form?.fields?.find((x) => x.name === k)?.enum, v);
   const spent = e.how === "exhausted" ? e.loop!.exhausted.set : undefined;
   for (const [k, expr] of Object.entries({ ...(a.set ?? {}), ...(spent ?? {}) })) {
     const mm =
@@ -501,13 +525,11 @@ function witness(
   slot: Record<string, Slot>,
   params: Json,
   notes: string[],
-  soft = false,
-  pinned?: Set<string>,
+  /** Cells the route is about: they keep the value it gave them, whatever a decision's example names. */
+  held: Set<string>,
 ) {
   for (const [k, v] of Object.entries(ex ?? {})) {
-    // a last branch's example gives way to a value an earlier decision's example set
-    if (soft && pinned?.has(k)) continue;
-    if (!soft) pinned?.add(k);
+    if (held.has(k)) continue;
     if (paramOf(p, k) && !cellOf(p, k)) {
       params[k] = v;
       continue;
@@ -697,7 +719,7 @@ export function generatePaths(
     const lastAnswer: Record<string, { event: string; visit: number }> = {};
     const shown: { key: string; env: Json; slot?: Slot }[] = [];
     const earlier: Record<string, Json[]> = {};
-    const pinned = new Set<string>();
+    const held = new Set<string>();
     const forms: Json = {};
     const files: Json = {};
     const visits: Record<string, number> = {};
@@ -744,8 +766,7 @@ export function generatePaths(
             slot,
             params,
             notes,
-            false,
-            pinned,
+            held,
           );
         const { answer } = formAnswers(
           root,
@@ -756,12 +777,18 @@ export function generatePaths(
           slot,
           params,
           n,
-          pf ? patchOf(root, pf, "answer") : undefined,
+          pf ? patchOf(root, pf, "answer", s) : undefined,
         );
         if (answer) {
           ps.answer = answer;
           answers.push(answer);
           lastAnswer[id] ??= { event: h.e.event, visit: h.visit };
+          // a later answer of the same person replaces what was held
+          for (const k of Object.keys(slot))
+            if (slot[k].obj === answer.value) {
+              if (pf && `answer.${slot[k].key}` in pf) held.add(k);
+              else held.delete(k);
+            }
           if (r.repeat && answer.value) {
             const prev = listAt(earlier, id);
             for (const k of Object.keys(slot))
@@ -816,8 +843,7 @@ export function generatePaths(
             slot,
             params,
             notes,
-            false,
-            pinned,
+            held,
           );
       } else if (s.kind === "spawn") {
         // asked of the first children whose ends lead the way the route goes
@@ -831,8 +857,7 @@ export function generatePaths(
           ...(target ? { target } : {}),
         };
         if (target) steerItem(m, s, target, env, decide);
-        if (asked && r.child?.given)
-          witness(root, r.child.given, env, slot, params, notes, false, pinned);
+        if (asked && r.child?.given) witness(root, r.child.given, env, slot, params, notes, held);
       }
       if (
         ["write", "branch", "join", "missing", "exhausted"].includes(h.e.how) &&

@@ -1,5 +1,6 @@
 // Faults the evaluations of compiled libraries found: what a chart did that its model did not say.
 import { afterAll, describe, expect, it } from "vitest";
+import { answerValue } from "../../docs/from-description-to-run/formalize3/compiler/artifacts.ts";
 import { completeness } from "../../docs/from-description-to-run/formalize3/compiler/completeness.ts";
 import type { Model, Step } from "../../docs/from-description-to-run/formalize3/compiler/model.ts";
 import { compiled, dropCache, leaf, talkModel } from "./helpers.ts";
@@ -60,9 +61,7 @@ describe("a deadline", () => {
     });
     const late = rules("Chair").find((r) => r.when === 'forms.chair.status == "expired"');
     expect(late?.set).toEqual({ chairVerdict: '"unanswered"' });
-    const path = Object.values(out.paths).find((p) => /deadline|late/.test(JSON.stringify(p)));
     expect(Object.values(out.paths).map((p) => p.vars?.chairVerdict)).toContain("unanswered");
-    expect(path === undefined || path.vars !== undefined).toBe(true);
   });
 
   it("is found to leave unset a cell every answer sets", () => {
@@ -337,5 +336,81 @@ describe("what the model leaves out", () => {
       }, "agent-tools");
     expect(found()).toHaveLength(1);
     expect(found(["Write"])).toEqual([]);
+  });
+});
+
+describe("the generated paths", () => {
+  const seen = (out: { paths: Record<string, { vars?: Record<string, unknown> }> }, cell: string) =>
+    new Set(Object.values(out.paths).map((p) => p.vars?.[cell]));
+
+  it("leave an optional field out, so what holds then is tested", async () => {
+    const { out } = await talkWith((m) => {
+      m.processes[0].cells?.push({ ...text("seats"), schema: { type: "integer" } });
+      const s = stepIn(m, "Propose");
+      s.form?.fields?.push({
+        name: "seats",
+        type: "integer",
+        required: false,
+        description: "The seats wanted.",
+        example: 40,
+      } as never);
+      Object.assign(s.answers?.[0].set ?? {}, {
+        seats: "has(answer.seats) ? answer.seats : 100",
+      });
+    });
+    expect(seen(out, "seats")).toContain(40);
+    expect(seen(out, "seats")).toContain(100);
+  });
+
+  it("take every way of a condition in a condition", async () => {
+    const { out } = await talkWith((m) => {
+      m.processes[0].cells?.push(text("slot"));
+      Object.assign(stepIn(m, "Propose").answers?.[0].set ?? {}, {
+        slot: 'answer.minutes > 60 ? "double" : answer.minutes > 30 ? "single" : "lightning"',
+      });
+    });
+    for (const x of ["double", "single", "lightning"]) expect(seen(out, "slot")).toContain(x);
+  });
+
+  it("reach a branch only a second round leads to", async () => {
+    const { out } = await talkWith((m) => {
+      const [talk] = m.processes;
+      talk.cells?.push({ ...text("tries"), schema: { type: "integer" } });
+      Object.assign(stepIn(m, "Propose").answers?.[0].set ?? {}, { tries: "1" });
+      const edit = stepIn(m, "Edit");
+      Object.assign(edit.answers?.[0].set ?? {}, { tries: "int(vars.tries) + 1" });
+      edit.reads?.push("tries");
+      stepIn(m, "Chair").next.accepted = "Settled";
+      talk.steps.push({
+        id: "Settled",
+        kind: "decision",
+        description: "See whether the talk was edited.",
+        outcome: "Whether it was edited is known.",
+        src: "x",
+        reads: ["tries"],
+        branches: [
+          {
+            event: "reworked",
+            description: "The decision read more than one try.",
+            when: "vars.tries > 1",
+            example: { tries: 2 },
+          },
+          { event: "asProposed", description: "The decision read one try.", when: "true" },
+        ],
+        next: { reworked: "Assemble", asProposed: "Length" },
+      });
+    });
+    const routes = Object.values(out.paths).filter((p) => p.route?.includes("Settled:reworked"));
+    expect(routes.length).toBeGreaterThan(0);
+    expect(routes[0].route).toContain("Edit:edited");
+  });
+
+  it("give a later round's answer its own words", () => {
+    const s = stepIn(talkModel(), "Chair");
+    const f = s.form?.fields?.[1];
+    if (f) Object.assign(f, { example: "Who is the talk for, please?" });
+    const [first, second] = [1, 2].map((n) => answerValue(s, "asked", n)?.question);
+    expect(first).toBe("Who is the talk for, please?");
+    expect(second).not.toBe(first);
   });
 });
