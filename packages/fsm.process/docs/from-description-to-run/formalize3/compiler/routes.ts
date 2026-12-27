@@ -773,7 +773,12 @@ export function coveringRoutes(p: Process): Route[] {
   // every decision branch and form answer not yet taken
   for (const s of p.steps)
     for (const e of movesOf(p, s)) {
-      if (!["branch", "answer", "outcome", "decline", "missing", "childFailed"].includes(e.how))
+      // an agent's failure that leads on to a step (one that ends the run has its path above)
+      const failure = ["failed", "checkFailed"].includes(e.how) && !!e.to;
+      if (
+        !failure &&
+        !["branch", "answer", "outcome", "decline", "missing", "childFailed"].includes(e.how)
+      )
         continue;
       if (routes.some((r) => r.hops.some((h) => same(h.e, e)))) continue;
       const a = search(p, start, (x) => same(x, e), false);

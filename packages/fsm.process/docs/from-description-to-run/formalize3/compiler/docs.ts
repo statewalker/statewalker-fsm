@@ -123,7 +123,7 @@ export function mappingMd(m: Model, paths: GenPath[], source: string): string {
       ? `${who} (${r.kind}${r.starts ? ", starts the run" : ""}${r.assumed ? ", assumed" : ""})`
       : who;
     L.push(
-      `| ${label} | ${[...g.states].map(tick).join(", ") || "-"} | ${g.sends.join(", ") || (r?.kind === "system" ? "- (reached by the agents' commands; fake in fixtures/)" : "-")} |`,
+      `| ${label} | ${[...g.states].map(tick).join(", ") || "-"} | ${g.sends.join(", ") || (r?.kind !== "system" ? "-" : m.processes.some((p) => p.steps.some((s) => s.uses?.includes(who))) ? "- (reached by the agents' commands; fake in fixtures/)" : "- (starts the run; no step reaches it)")} |`,
     );
   }
   // Goals

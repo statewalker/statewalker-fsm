@@ -68,6 +68,33 @@ describe("a cell an agent's outcome sets", () => {
   });
 });
 
+describe("a generated answer", () => {
+  it("fills an optional field only where the answer uses it", async () => {
+    const out = await compiled(talkModel());
+    const chair = Object.values(out.paths)
+      .flatMap((p) => p.answers)
+      .filter((a: { request: string; value?: unknown }) => a.request === "chair" && a.value)
+      .map((a: { value: { verdict: string; question?: string } }) => a.value);
+    expect(chair.length).toBeGreaterThan(1);
+    for (const v of chair) expect(v.question !== undefined).toBe(v.verdict === "ask");
+  });
+});
+
+describe("an agent's failure that leads to another step", () => {
+  it("gets a path", async () => {
+    const m = talkModel();
+    const [talk] = m.processes;
+    const agent = talk.steps.find((s) => s.kind === "agent");
+    const last = talk.steps.find((s) => s.kind === "form" && s.id !== "Propose");
+    if (!agent || !last) throw new Error("no such step");
+    agent.next = { ...agent.next, failed: last.id };
+    const out = await compiled(m);
+    expect(out.problems).toEqual([]);
+    const routes = Object.values(out.paths).map((p) => (p.route ?? []).join(" "));
+    expect(routes.some((r) => r.includes(`${agent.id}:failed ${last.id}:`))).toBe(true);
+  });
+});
+
 describe("a model that names what does not exist", () => {
   it("is refused with the field at fault", () => {
     const model = talkModel();

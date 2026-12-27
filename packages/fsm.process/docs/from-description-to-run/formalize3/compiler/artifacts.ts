@@ -232,12 +232,18 @@ export type GenPath = {
   shows?: { process: string; target: Target };
 };
 
-function baseAnswer(s: Step, visit: number): Json {
+function baseAnswer(s: Step, visit: number, a?: Json): Json {
   const f = s.form!;
   if (f.kind === "approval") return { decision: "approve" };
   if (f.kind === "choice") return { choice: f.options![0].value };
   const v: Json = {};
-  for (const x of f.fields ?? [])
+  // a person fills an optional field where the answer they give uses it
+  const used = JSON.stringify([a?.when, a?.require, a?.set, a?.reason]);
+  const leaves = (x: { name: string; required?: boolean }) =>
+    x.required === false &&
+    !(x.name in (f.defaults ?? {})) &&
+    !new RegExp(`\\b${x.name}\\b`).test(used);
+  for (const x of (f.fields ?? []).filter((x) => !a || !leaves(x)))
     v[x.name] =
       x.example ??
       sample({ type: x.type, enum: x.enum, format: x.format, minimum: x.minimum }, x.name, visit);
@@ -259,15 +265,13 @@ function applyWhen(s: Step, value: Json, when: Json) {
     const n = Number(m[3]);
     value[m[1]] = m[2] === ">" ? n + 1 : m[2] === "<" ? n - 1 : n;
   }
-  if (s.form?.kind === "approval" && value.decision === "reject")
-    value.comment ??= "Please change the part named here.";
 }
 
 /** The answer a generated path gives for one of a form's answers (fields from the schema, the answer's when applied). */
 export function answerValue(s: Step, ev: string, visit: number): Json | undefined {
   const a = (s.answers ?? []).find((x) => x.event === ev && !x.declined);
   if (!a) return undefined;
-  const value = baseAnswer(s, visit);
+  const value = baseAnswer(s, visit, a);
   applyWhen(s, value, a.when);
   for (const r of a.require ?? [])
     if (value[r] === undefined || value[r] === "") value[r] = `${r} ${visit}`;
@@ -366,7 +370,7 @@ export function formAnswers(
     return {};
   }
   const a = answerOf(s, e)!;
-  const value = baseAnswer(s, visit);
+  const value = baseAnswer(s, visit, a);
   // a pre-filled field keeps the value the person was shown
   let edited = opened > 1;
   for (const [f, expr] of Object.entries(s.form?.defaults ?? {})) {
@@ -381,7 +385,11 @@ export function formAnswers(
     }
   }
   applyWhen(s, value, a.when);
-  if (s.form?.kind === "approval" && value.decision === "reject")
+  if (
+    s.form?.kind === "approval" &&
+    value.decision === "reject" &&
+    /\b(comment|reason)\b/.test(JSON.stringify([a.set, a.reason, a.require]))
+  )
     value.comment ??= "Please change the part named here.";
   for (const r of a.require ?? [])
     if (value[r] === undefined || value[r] === "") value[r] = `${r} ${visit}`;

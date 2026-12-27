@@ -548,10 +548,17 @@ function report(m: Model, work: string) {
   L.push("", "## Outside systems and their fakes", "");
   const sys = m.roles.filter((r) => r.kind === "system");
   if (!sys.length) L.push("None: the process uses no outside system.");
-  for (const r of sys)
+  for (const r of sys) {
+    if (!r.fake && !m.processes.some((p) => p.steps.some((s) => s.uses?.includes(r.id)))) {
+      L.push(
+        `- ${r.id}: ${r.description} It starts the run; no step reaches it, so it has no fake.`,
+      );
+      continue;
+    }
     L.push(
       `- ${r.id}: ${r.description}${r.fake?.tool ? ` Fake: \`fixtures/bin/${r.fake.tool}\` (canned answers in \`fixtures/.server/${r.fake.tool}.json\`, calls logged to \`fixtures/.server/log.jsonl\`)` : " No fake: the agents' outputs record what would be sent."}${r.fake?.param ? `; agents reach it through the start parameter \`${r.fake.param}\`` : ""}.`,
     );
+  }
   const notes = (title: string, xs?: Json[]) => {
     L.push("", `## ${title}`, "");
     if (!xs?.length) {

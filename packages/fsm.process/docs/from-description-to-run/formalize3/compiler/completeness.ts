@@ -32,6 +32,7 @@ export type Item = {
 
 const WAIT =
   /\b(next (working )?day|(working )?days? (before|after)|end of the (week|day|month)|(after|within|in) (a|one|two|three|four|five|\d+) (working )?(day|hour|week|minute)s?|wait (a|one|until))\b/i;
+const VERDICT = /verdict|\b(decision|decided|choice|word)\b/i;
 const ANYTIME = /\bat any (point|time|moment|stage)\b|\bany time before\b|\bat any point before\b/i;
 const ROUTE_WORDS =
   /\b(goes to|go to|sent to|routes?|leads? to|on to|goes on|is asked|are asked)\b|→/i;
@@ -322,6 +323,23 @@ export function completeness(m0: Model): Item[] {
           `${field}.outcome`,
           s.outcome.slice(0, 160),
           `${s.id}'s outcome states where the run goes, not a fact a rule can check in a cell`,
+        );
+
+      // a verdict the outcome names, kept in no cell on every answer
+      const told = s.answers ?? [];
+      const kept = told.map((a) => new Set(Object.keys(a.set ?? {})));
+      if (
+        s.kind === "form" &&
+        VERDICT.test(s.outcome) &&
+        new Set(told.filter((a) => !a.declined).map((a) => a.event)).size > 1 &&
+        ![...(kept[0] ?? [])].some((c) => kept.every((k) => k.has(c)))
+      )
+        add(
+          "verdict-unkept",
+          "fix",
+          `${field}.outcome`,
+          s.outcome.slice(0, 160),
+          `${s.id}'s outcome names what ${s.role} decided, but no cell holds it after every answer: \`set\` one (${s.id.charAt(0).toLowerCase()}${s.id.slice(1)}Verdict: "approved", "rejected", "declined") in each answer, the declined one too, and let the outcome name it`,
         );
 
       // one event, one fact

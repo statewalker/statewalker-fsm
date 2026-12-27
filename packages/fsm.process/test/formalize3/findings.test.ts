@@ -87,6 +87,15 @@ describe("the findings", () => {
     expect(writerText(fs)).toBe("");
   });
 
+  it("ask for a cell that holds what a person decided, after every answer", () => {
+    const m = talkModel();
+    const step = m.processes[0].steps.find((s) => s.id === "Committee");
+    const declined = step?.answers?.find((a) => a.declined);
+    if (!declined) throw new Error("no declined answer");
+    delete declined.set;
+    expect(completeness(m).map((i) => i.id)).toContain("verdict-unkept:Talk/Committee.outcome");
+  });
+
   it("ask for a fake only of a system some step reaches, and what a role does only when no end names it", () => {
     const m = talkModel();
     const rules = () => completeness(m).map((i) => i.id);
