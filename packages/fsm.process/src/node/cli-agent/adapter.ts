@@ -5,6 +5,7 @@
 // output), its changes are written back through the call's files, and the call's signal kills it.
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import {
   type AgentAdapter,
@@ -35,8 +36,10 @@ import {
   type CommandTemplate,
   PRESETS,
   type PresetName,
+  type SessionArgs,
   textParser,
 } from "./presets.ts";
+import { type CliSession, openSession } from "./session.ts";
 import { controlDir, materialise } from "./workdir.ts";
 
 export type { CommandTemplate };
@@ -56,6 +59,10 @@ export type CliAdapterOptions = {
   killGrace?: number;
   /** Where the temporary directories go (the OS's temporary directory). */
   tmpDir?: string;
+  /** How the command keeps a conversation over calls (`agent.session`); a preset's when absent. */
+  session?: SessionArgs;
+  /** Where conversations are kept (`fsm-agent-sessions` in the OS's temporary directory). */
+  sessionsDir?: string;
   /** Whether this runtime may spawn processes (by default: Node's permission model allows it). */
   canSpawn?: () => boolean;
   /** The model of each tier, over the preset's (`agent.tier`; createAgents' `tiers` win). */
@@ -147,6 +154,7 @@ export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapte
   const stdin = opts.stdin ?? preset?.stdin ?? false;
   const parser = opts.parser ?? preset?.parser ?? textParser;
   const presetEnv = (preset as { env?: Record<string, string> } | undefined)?.env;
+  const sessionArgs = opts.session ?? (preset as { session?: SessionArgs } | undefined)?.session;
   const killGrace = opts.killGrace ?? 3000;
   const canSpawn = opts.canSpawn ?? defaultCanSpawn;
   const parent = opts.tmpDir ?? tmpdir();
@@ -164,11 +172,41 @@ export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapte
     run: (call, { signal }) => eventStream((emit, sig) => runCall(call, emit, sig), signal),
   };
 
+  /** The conversation a call goes on in, when its agent block names one. */
+  async function sessionOf(call: AgentCall, fresh = false): Promise<CliSession | undefined> {
+    const name = call.agent.session;
+    if (name === undefined) return undefined;
+    if (!sessionArgs) {
+      throw new Error("agent.session: this agent command cannot keep a conversation over calls");
+    }
+    const root = opts.sessionsDir ?? join(parent, "fsm-agent-sessions");
+    return openSession(root, call.source, String(name), sessionArgs, fresh);
+  }
+
   async function runCall(
     call: AgentCall,
     emit: (event: AgentEvent) => void,
     signal: AbortSignal,
   ): Promise<AgentResult> {
+    const session = await sessionOf(call);
+    const first = await runOnce(call, emit, signal, session);
+    if (!("gone" in first)) return first;
+    // the conversation is no longer where the CLI keeps them: a new one, from the call's prompt alone
+    emit({
+      type: "text",
+      text: `the conversation "${call.agent.session}" is gone: a new one opens`,
+    });
+    const again = await runOnce(call, emit, signal, await sessionOf(call, true));
+    if ("gone" in again) throw new Error(again.gone);
+    return again;
+  }
+
+  async function runOnce(
+    call: AgentCall,
+    emit: (event: AgentEvent) => void,
+    signal: AbortSignal,
+    session: CliSession | undefined,
+  ): Promise<AgentResult | { gone: string }> {
     // The latest submission that matches the outputs' schema, else the last one (whose problems
     // the state then reports): an invalid submission never replaces a valid one.
     let submitted: Record<string, unknown> | undefined;
@@ -197,8 +235,8 @@ export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapte
       for (const done of cleanups.reverse()) await done().catch(() => {});
     };
     try {
-      const dir = await materialise(call.files, parent);
-      cleanups.push(() => dir.dispose());
+      const dir = await materialise(call.files, parent, session?.work);
+      if (!session) cleanups.push(() => dir.dispose());
       const mcp = await serveMcp(tools, {
         onCall: (c) =>
           emit({
@@ -216,7 +254,15 @@ export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapte
       const mcpConfig = encodeMcpConfig(mcp.url, mcp.token);
       const model = typeof call.agent.model === "string" ? call.agent.model : undefined;
       const effort = typeof call.agent.effort === "string" ? call.agent.effort : undefined;
-      const argv = expandTemplate(cmd, {
+      const items = typeof cmd === "string" ? cmd.split(/\s+/).filter(Boolean) : cmd;
+      const command =
+        session && sessionArgs
+          ? [
+              ...items.filter((x) => typeof x !== "string" || !sessionArgs.without?.includes(x)),
+              ...(session.resumed ? sessionArgs.resume : sessionArgs.open),
+            ]
+          : cmd;
+      const argv = expandTemplate(command, {
         prompt,
         promptFile: await control.write("prompt", prompt),
         system: call.system,
@@ -230,6 +276,7 @@ export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapte
         outputsSchemaFile: await control.write("outputsSchema", schema),
         allowedTools: [...tools.map((t) => mcpToolName(t.name)), ...call.ownTools].join(","),
         ownTools: call.ownTools.join(","),
+        sessionId: session?.id,
       });
       signal.throwIfAborted();
 
@@ -266,11 +313,13 @@ export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapte
       if (exit.error) throw exit.error;
       if (exit.code !== 0) {
         const tail = exit.stderr.trim();
+        if (session?.resumed && sessionArgs?.gone?.(tail)) return { gone: tail };
         throw new Error(
           `the agent exited with code ${exit.code ?? exit.signal}${tail ? `: ${tail}` : ""}`,
         );
       }
       await dir.syncBack();
+      const usage = session ? await session.close(final.usage) : final.usage;
       // A valid `submit_outputs` call, else the CLI's own output when valid, else what there is.
       const finalValid =
         final.outputs !== undefined && !checkSchema(call.outputs, final.outputs).length;
@@ -279,7 +328,7 @@ export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapte
       return {
         outputs: isObject(outputs) ? outputs : {},
         ...(final.summary ? { summary: final.summary } : {}),
-        ...(final.usage ? { usage: final.usage } : {}),
+        ...(usage ? { usage } : {}),
       };
     } finally {
       await cleanup();

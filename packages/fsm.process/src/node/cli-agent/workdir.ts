@@ -45,9 +45,20 @@ async function walk(root: string, dir = root, out: string[] = []): Promise<strin
   return out;
 }
 
-/** Copies `files` into a new temporary directory (under `parent`, the OS's by default). */
-export async function materialise(files: RunFiles, parent = tmpdir()): Promise<WorkDir> {
-  const path = await mkdtemp(join(parent, "fsm-agent-"));
+/**
+ * Copies `files` into a new temporary directory (under `parent`, the OS's by default), or into the
+ * directory `at`, emptied first: a CLI finds a conversation again only from the directory it had.
+ */
+export async function materialise(
+  files: RunFiles,
+  parent = tmpdir(),
+  at?: string,
+): Promise<WorkDir> {
+  if (at) {
+    await rm(at, { recursive: true, force: true });
+    await mkdir(at, { recursive: true });
+  }
+  const path = at ?? (await mkdtemp(join(parent, "fsm-agent-")));
   /** The digest of every file as it was copied in. */
   const before = new Map<string, string>();
   try {

@@ -34,6 +34,7 @@ export const PLACEHOLDERS = [
   "outputsSchemaFile",
   "allowedTools",
   "ownTools",
+  "sessionId",
 ] as const;
 export type Placeholder = (typeof PLACEHOLDERS)[number];
 

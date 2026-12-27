@@ -2,7 +2,7 @@
 // Every run lives in the home folder (`--home`, `.fsm-process` by default); `start` and `answer`
 // advance a run until it waits or ends, then stop; `run` is a local single-user host.
 import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import type { Readable } from "node:stream";
 import { parseArgs } from "node:util";
@@ -177,11 +177,12 @@ function positiveMs(text: string | undefined, what: string): number | undefined 
 
 /**
  * The agent states of the CLI's host: scripted stand-ins, and the agent `--agent` names; `tiers`
- * (`--tier t=m`) map model tiers over the adapter's own.
+ * (`--tier t=m`) map model tiers over the adapter's own; `sessionsDir` keeps the conversations.
  */
 export function cliAgents(
   agent: string | undefined,
   tiers: TierModels = {},
+  sessionsDir?: string,
 ): (loader: ProcessLoader, host: HostAgents) => AgentStates {
   const name = agent ?? "scripted";
   const withTiers = Object.keys(tiers).length ? { tiers } : {};
@@ -193,7 +194,7 @@ export function cliAgents(
     }
     const adapter =
       name in PRESETS
-        ? cliAdapter(name as PresetName)
+        ? cliAdapter({ preset: name as PresetName, ...(sessionsDir ? { sessionsDir } : {}) })
         : cliAdapter({ cmd: name, stdin: !name.includes("{promptFile}") });
     const key = name in PRESETS ? name : "cli";
     return createAgents({
@@ -259,7 +260,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
         actor,
         policy: singleUserPolicy(actor),
         resumeRuns,
-        agents: cliAgents(values.agent, tiers),
+        agents: cliAgents(values.agent, tiers, join(home, "sessions")),
         ...(ttl !== undefined ? { lease: { ttl } } : {}),
       });
     switch (command) {

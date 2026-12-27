@@ -33,6 +33,21 @@ export type Preset = {
   env?: Record<string, string>;
   /** The preset's model for each tier it serves (`agent.tier`); a host's `tiers` win. */
   tiers?: TierModels;
+  session?: SessionArgs;
+};
+
+/** How a command keeps a conversation from one call to the next (`agent.session`). */
+export type SessionArgs = {
+  /** The arguments of the call that opens the conversation `{sessionId}`. */
+  open: string[];
+  /** The arguments of a call that goes on in it. */
+  resume: string[];
+  /** Arguments of the command that forbid it: left out of a call with a session. */
+  without?: string[];
+  /** Whether the CLI reports this usage key for the whole conversation, not for the call alone. */
+  cumulative?: (key: string) => boolean;
+  /** Whether what a failed resume wrote on stderr says the conversation is not there. */
+  gone?: (stderr: string) => boolean;
 };
 
 /**
@@ -296,6 +311,14 @@ export const PRESETS = {
     parser: claudeParser,
     env: { MCP_TOOL_TIMEOUT: String(TOOL_TIMEOUT_SECONDS * 1000) },
     tiers: CLAUDE_TIERS,
+    session: {
+      open: ["--session-id", placeholder("sessionId")],
+      resume: ["--resume", placeholder("sessionId")],
+      without: ["--no-session-persistence"],
+      // `total_cost_usd` and `modelUsage` count from the conversation's start; `usage` is the call's
+      cumulative: (key) => key === "costUsd" || key.includes("/"),
+      gone: (stderr) => /no conversation found/i.test(stderr),
+    },
   },
   /**
    * Codex non-interactive: the prompt on stdin (`-`), writes allowed in its directory only, the

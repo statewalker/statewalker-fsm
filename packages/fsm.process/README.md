@@ -1762,7 +1762,7 @@ const agents = createAgents({
   argument each: `{prompt}`, `{promptFile}`, `{system}`, `{systemFile}`, `{model}`, `{effort}`, `{dir}`,
   `{mcpUrl}`, `{mcpConfigFile}` (Claude's format), `{outputsSchema}`, `{outputsSchemaFile}`,
   `{allowedTools}` (`mcp__fsm__<tool>` for the served tools, then `ownTools`, comma-separated),
-  `{ownTools}` (the state's own tools alone, comma-separated, empty for none). A
+  `{ownTools}` (the state's own tools alone, comma-separated, empty for none), `{sessionId}` (below). A
   nested array is a group, dropped when one of its placeholders has no value. Without a
   `{system}` placeholder, the system prompt opens the prompt.
 - **The prompt** goes by file (`{promptFile}`) or on stdin (`stdin: true`). It ends with how to
@@ -1780,6 +1780,14 @@ const agents = createAgents({
 - **Tiers and effort**: the adapter's `tiers` are the preset's, with `tiers` in its options over
   them (createAgents' `tiers` win over both). It takes an effort when its command has an
   `{effort}` placeholder (both presets do).
+- **A conversation over calls:** agent states whose `agent.session` is the same name go on in one
+  conversation of the CLI, within one instance of one run: a state that fixes what a check found
+  still has all the writer read and thought. The `claude` preset does it (`--session-id`, then
+  `--resume`); another command gives `cliAdapter({ session: { open, resume } })` arguments with
+  `{sessionId}`, else the call fails. The calls share a working directory under `sessionsDir` (the
+  CLI: `<home>/sessions`), and each call's usage is its own, though a resumed `claude` reports the
+  cost of the whole conversation. When the CLI no longer has the conversation, a new one opens: a
+  prompt must stand on its own.
 - **Ending**: a non-zero exit fails the call with the tail of stderr. The call's signal kills the
   agent's process group (SIGTERM, then SIGKILL after `killGrace`, 3 s); processes it leaves
   running when it exits are sent SIGTERM.

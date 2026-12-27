@@ -40,6 +40,7 @@ describe("the CLI agent contract", () => {
       "outputsSchemaFile",
       "allowedTools",
       "ownTools",
+      "sessionId",
     ]);
   });
 
