@@ -1,0 +1,60 @@
+{
+  "scenario": "s6-to-tickets-skill",
+  "iteration": "f4",
+  "scores": {
+    "C1": 3,
+    "C2": 3,
+    "C3": 3,
+    "C4": 3,
+    "C5": 2,
+    "C6": 3,
+    "C7": 3,
+    "C8": 3
+  },
+  "total": 23,
+  "C9": "pass",
+  "findings": [
+    {
+      "target": "engine",
+      "severity": "high",
+      "text": "A failed publication loses its own record. In publish-issues-check-failed the variable `published` holds ticket 1 as issue 101, yet problem.md says 'This attempt has no record of a published ticket.' and then 'start again with the published tickets above', although none are listed. The end's description promises 'what was and was not published'. The same text tells a local-files run that its tickets 'stay on the tracker'. Only the trackerDown route is right, because only that outcome returns `created`.",
+      "fix": "formalize3/writer/GUIDE.md (step kinds, agent; and 'Rules the checks hold you to'): a step with outside effects hands its partial record to `failed` and `checkFailed` as well, and the text written there reads every record it can have. formalize3/compiler/completeness.ts: add a FIX when `checkFailed` of a step that `uses` a system leads to a write that does not read the step's result cells. For this model, model.json TellProblem.files[0].content (line 1345): list `published` when `created` is absent, and word the local case by `params.tracker`."
+    },
+    {
+      "target": "engine",
+      "severity": "high",
+      "text": "The generated paths do not check the main result. `published` and `tickets` are in no path's `vars`, because compiler/simulate.ts:456-463 skips every list of objects. Mutation tested: with ticket 1 stored as issue 777 under parent 999 (path published) and with other local file names (publish-files-revised), both paths still PASS.",
+      "fix": "formalize3/compiler/simulate.ts:456-463: write lists of objects into `vars` too, at least for the cells in the reached end's outputs, compared as JSON; extend the skill's scripts/trace.mjs if its `vars` comparison does not take objects."
+    },
+    {
+      "target": "engine",
+      "severity": "high",
+      "text": "The PublishIssues check accepts a false parent. It tests `vars.parentIssue == \"\" || p.parent == vars.parentIssue`, so with no parent issue any parent passes. The stand-in returns parent \"42\" in the no-reference runs (published, quiz-changes-asked: parentIssue is \"\" and published[].parent is \"42\") and nothing reports it. A made-up parent would be recorded as fact, next to the rule never to modify a parent issue.",
+      "fix": "model.json line 1179: when parentIssue is empty require `!has(p.parent) || trim(p.parent) == \"\"`, and give the example without a parent. formalize3/writer/GUIDE.md (outcomes, `check`): a check with `cell == \"\" || …` also says what the empty case requires, with an example for each case. formalize3/compiler/completeness.ts: report a check that skips itself on an empty cell."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "The feedback loop is only proved as a route. The three Draft stand-in rows of quiz-changes-asked are identical, and the drafted rule does not require a changed breakdown. Mutation tested: with `feedback` and `tickets` removed from Draft's inputs the path still PASSes (validate gives warnings D2 and D5 only). The form checks 'drafted' and 'change' are accidental: they are values of `event` and `verdict` that occur in 'Redrafted' and 'To change'.",
+      "fix": "formalize3/compiler/artifacts.ts:153 (outcomeRow): vary the data of a later visit and echo the feedback the agent was given, as is done for children. formalize3/compiler/chart.ts: extend the 'sent back must change its document' rule to list cells after a person's send-back. formalize3/compiler/simulate.ts:289-301: leave out `event` and enum values from the generated form checks."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "The quiz takes contradictory answers. An answer with granularity 'too coarse', edgesCorrect false, mergeOrSplit 'split 1' and verdict 'approve' ends `published` (evaluator's variant of paths/published.json). The user's objections are dropped and the tickets go to the tracker.",
+      "fix": "formalize3/writer/GUIDE.md (form, answers): an approving answer states what its sibling fields must hold, else the form is asked again. model.json Quiz.approved: require granularity == right and edgesCorrect, or a confirming message."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "PublishFiles does not read `alreadyPublished`, though problem.md tells the user to start again with it, and its check sees only the returned paths, not the files (a stated departure). The stand-in writes no ticket file, so no scripted path shows a local ticket.",
+      "fix": "formalize3/model.schema.json and compiler/chart.ts: let a write step take a `forEach` over a cell and a path in a repository parameter, so ticket files are composed by code. Until then, add `alreadyPublished` to PublishFiles.reads."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "check.sh prints no AMBIGUOUS line although no path checks the result the process exists for: `ambiguous` compares paths with each other only.",
+      "fix": ".claude/skills/fsm-process-from-description/scripts/check.sh and trace.mjs: list each output of the reached end that no path of that end checks (paths-needed counts crossings between states, not the end's outputs)."
+    }
+  ]
+}

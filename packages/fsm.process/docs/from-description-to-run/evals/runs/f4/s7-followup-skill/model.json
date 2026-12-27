@@ -1,0 +1,3532 @@
+{
+  "title": "Follow-up",
+  "roles": [
+    {
+      "id": "human",
+      "kind": "person",
+      "starts": true,
+      "description": "The person who names the follow-up issues and takes what waits on a human.",
+      "src": "Start from what the human names"
+    },
+    {
+      "id": "session",
+      "kind": "agent",
+      "tier": "big",
+      "effort": "high",
+      "description": "The session driving the issues: collects them, runs the gate, judges, releases and hands off.",
+      "src": "this skill is how one session drives many issues through it at once"
+    },
+    {
+      "id": "lane",
+      "kind": "agent",
+      "tier": "big",
+      "effort": "high",
+      "description": "The subagent working one repository's issues strictly in sequence.",
+      "src": "is one subagent working one repository's issues strictly in sequence"
+    },
+    {
+      "id": "reviewer",
+      "kind": "agent",
+      "tier": "big",
+      "effort": "high",
+      "description": "The fresh reviewer who tries to break one pull request.",
+      "src": "in the background with [REVIEWER-BRIEF.md](REVIEWER-BRIEF.md)"
+    },
+    {
+      "id": "tracker",
+      "kind": "system",
+      "description": "GitHub: the repositories, their issues, pull requests and CI runs, reached with gh and git; the workspace holds the process documents and the checkouts.",
+      "src": "the per-project issues a research ticket, a spec or a review filed",
+      "failure": {
+        "description": "GitHub refuses or is down: the work goes to the human as waiting.",
+        "src": "(assumed) the source names no other way on than waiting on human"
+      },
+      "fake": {
+        "tool": "gh",
+        "param": "workspace",
+        "at": "workspace",
+        "git": [
+          "workspace/core",
+          "workspace/app"
+        ],
+        "files": {
+          "workspace/docs/process/README.md": "# Process\n\nLand lower layers first. A release is the repository's version pull request, merged after the gate; its publish job puts the packages on npm.\n",
+          "workspace/docs/process/merging.md": "# Merging\n\nEvery pull request passes the gate: one fresh reviewer, findings judged by the rubric.\n\nSeverity: critical, high, below the gate. Classes: (b) published APIs, (c) storage formats, (d) newly granted authority, (e) the release path.\n\nRecord, as a pull request comment:\n\n| finding | class | severity | outcome |\n|---|---|---|---|\n\n<!-- gate: pass=<n> head=<sha> decision=<merge or wait> -->\n",
+          "workspace/docs/process/prevention.md": "# Prevention\n\nWrite the failing test first, through the production path; then the fix.\n",
+          "workspace/docs/process/handoffs.md": "# Handoffs\n\n## When to write a note\n\nOnly when the issues cannot hold what is left. Notes live in docs/followups/handoffs/.\n",
+          "workspace/docs/agents/issue-tracker.md": "# Issue tracker\n\nClaim: a comment `Claimed by <session>`; live for 24 hours.\n\n## Checkpoints\n\nA `Progress:` comment with the table, and `Waiting on human:` lines.\n",
+          "workspace/docs/projects.md": "# Projects\n\n| repository | layer |\n|---|---|\n| acme/core | 1 |\n| acme/app | 2 |\n",
+          "workspace/LANE-BRIEF.md": "# Lane brief\n\nWork your issues strictly in order: claim, failing test, fix, pull request, green CI, hand back repository, pull request, head SHA and ticket. You cannot launch a reviewer.\n",
+          "workspace/REVIEWER-BRIEF.md": "# Reviewer brief\n\nReview in your own scratch clone. Try to break the change. Return findings as text, each with its class, severity and reproduction.\n",
+          "workspace/core/package.json": "{\"name\": \"@acme/core\", \"version\": \"1.3.0\", \"type\": \"module\", \"scripts\": {\"test\": \"node --test\"}}\n",
+          "workspace/core/PUBLISHING.md": "# Publishing\n\nThe version pull request is titled `version packages`. Merging it runs the `publish` job. A first publish is done by a human with `npm publish --access public`, then the trusted publisher is added.\n",
+          "workspace/core/src/parse.js": "export const parseAmount = (text) => Number(text);\nexport const parseList = (text) => text.split(',');\n",
+          "workspace/app/package.json": "{\"name\": \"@acme/app\", \"version\": \"2.0.0\", \"type\": \"module\", \"scripts\": {\"test\": \"node --test\"}}\n",
+          "workspace/app/PUBLISHING.md": "# Publishing\n\nThe version pull request is titled `version packages`. Merging it runs the `publish` job.\n",
+          "workspace/app/src/total.js": "export const total = (items) => items.reduce((a, b) => a + b);\n"
+        },
+        "responses": [
+          {
+            "match": "^issue view 50 .*acme/meta",
+            "stdout": "{\"number\":50,\"title\":\"Research: amounts\",\"state\":\"OPEN\",\"labels\":[{\"name\":\"ready-for-human\"}],\"body\":\"Research ticket.\",\"comments\":[{\"body\":\"Follow-ups: acme/core#12, acme/core#14, acme/app#31\"},{\"body\":\"{{kept.root}}\"}]}\n",
+            "when": "rootLabelled"
+          },
+          {
+            "match": "^issue view 50 .*acme/meta",
+            "stdout": "{\"number\":50,\"title\":\"Research: amounts\",\"state\":\"OPEN\",\"labels\":[],\"body\":\"Research ticket.\",\"comments\":[{\"body\":\"Follow-ups: acme/core#12, acme/core#14, acme/app#31\"},{\"body\":\"{{kept.root}}\"}]}\n"
+          },
+          {
+            "match": "^issue comment 50 .*acme/meta",
+            "stdout": "https://github.com/acme/meta/issues/50#issuecomment-501\n",
+            "keep": "root"
+          },
+          {
+            "match": "^issue edit 50 .*acme/meta.*ready-for-human",
+            "stdout": "https://github.com/acme/meta/issues/50\n",
+            "sets": "rootLabelled"
+          },
+          {
+            "match": "^issue view 12 .*acme/core",
+            "stdout": "{\"number\":12,\"title\":\"parseAmount accepts blank text as 0\",\"state\":\"CLOSED\",\"labels\":[{\"name\":\"bug\"}],\"comments\":[{\"body\":\"{{kept.core12}}\"}]}\n",
+            "when": "core12Closed"
+          },
+          {
+            "match": "^issue view 12 .*acme/core",
+            "stdout": "{\"number\":12,\"title\":\"parseAmount accepts blank text as 0\",\"state\":\"OPEN\",\"labels\":[{\"name\":\"bug\"}],\"body\":\"parseAmount('') returns 0; it must throw.\",\"comments\":[{\"body\":\"{{kept.core12}}\"}]}\n"
+          },
+          {
+            "match": "^issue view 14 .*acme/core",
+            "stdout": "{\"number\":14,\"title\":\"parseList should trim its items\",\"state\":\"CLOSED\",\"labels\":[{\"name\":\"feature\"}],\"comments\":[{\"body\":\"{{kept.core14}}\"}]}\n",
+            "when": "core14Closed"
+          },
+          {
+            "match": "^issue view 14 .*acme/core",
+            "stdout": "{\"number\":14,\"title\":\"parseList should trim its items\",\"state\":\"OPEN\",\"labels\":[{\"name\":\"feature\"}],\"body\":\"parseList('a, b') must give ['a','b'].\",\"comments\":[{\"body\":\"{{kept.core14}}\"}]}\n"
+          },
+          {
+            "match": "^issue view 31 .*acme/app",
+            "stdout": "{\"number\":31,\"title\":\"total of an empty list throws\",\"state\":\"CLOSED\",\"labels\":[{\"name\":\"bug\"}],\"comments\":[{\"body\":\"{{kept.app31}}\"}]}\n",
+            "when": "app31Closed"
+          },
+          {
+            "match": "^issue view 31 .*acme/app",
+            "stdout": "{\"number\":31,\"title\":\"total of an empty list throws\",\"state\":\"OPEN\",\"labels\":[{\"name\":\"bug\"}],\"body\":\"total([]) must give 0.\",\"comments\":[{\"body\":\"{{kept.app31}}\"}]}\n"
+          },
+          {
+            "match": "^issue comment (12|14) .*acme/core",
+            "stdout": "https://github.com/acme/core/issues/{{1}}#issuecomment-1\n",
+            "keep": "core{{1}}"
+          },
+          {
+            "match": "^issue comment 31 .*acme/app",
+            "stdout": "https://github.com/acme/app/issues/31#issuecomment-1\n",
+            "keep": "app31"
+          },
+          {
+            "match": "^issue close 12 .*acme/core",
+            "stdout": "Closed issue acme/core#12\n",
+            "sets": "core12Closed"
+          },
+          {
+            "match": "^issue close 14 .*acme/core",
+            "stdout": "Closed issue acme/core#14\n",
+            "sets": "core14Closed"
+          },
+          {
+            "match": "^issue close 31 .*acme/app",
+            "stdout": "Closed issue acme/app#31\n",
+            "sets": "app31Closed"
+          },
+          {
+            "match": "^issue list .*acme/core",
+            "stdout": "12\tOPEN\tparseAmount accepts blank text as 0\tbug\n14\tOPEN\tparseList should trim its items\tfeature\n"
+          },
+          {
+            "match": "^issue list .*acme/app",
+            "stdout": "31\tOPEN\ttotal of an empty list throws\tbug\n"
+          },
+          {
+            "match": "^issue create .*acme/core",
+            "stdout": "https://github.com/acme/core/issues/60\n",
+            "keep": "coreNew"
+          },
+          {
+            "match": "^issue create .*acme/app",
+            "stdout": "https://github.com/acme/app/issues/70\n",
+            "keep": "appNew"
+          },
+          {
+            "match": "^pr create .*acme/core",
+            "stdout": "https://github.com/acme/core/pull/21\n",
+            "once": true,
+            "keep": "corePr21"
+          },
+          {
+            "match": "^pr create .*acme/core",
+            "stdout": "https://github.com/acme/core/pull/22\n",
+            "keep": "corePr22"
+          },
+          {
+            "match": "^pr create .*acme/app",
+            "stdout": "https://github.com/acme/app/pull/41\n",
+            "keep": "appPr41"
+          },
+          {
+            "match": "^pr list .*acme/core",
+            "stdout": "23\tversion packages\tchangeset-release/main\tOPEN\n"
+          },
+          {
+            "match": "^pr list .*acme/app",
+            "stdout": "42\tversion packages\tchangeset-release/main\tOPEN\n"
+          },
+          {
+            "match": "^pr checks (21|22|23) .*acme/core",
+            "stdout": "test\tpass\t1m\n"
+          },
+          {
+            "match": "^pr checks (41|42) .*acme/app",
+            "stdout": "test\tpass\t1m\n"
+          },
+          {
+            "match": "^pr diff 23 .*acme/core",
+            "stdout": "-  \"version\": \"1.3.0\"\n+  \"version\": \"1.4.0\"\n"
+          },
+          {
+            "match": "^pr diff 42 .*acme/app",
+            "stdout": "-  \"version\": \"2.0.0\"\n+  \"version\": \"2.0.1\"\n"
+          },
+          {
+            "match": "^pr comment (21|22|23) .*acme/core",
+            "stdout": "https://github.com/acme/core/pull/{{1}}#issuecomment-9\n",
+            "keep": "corePrNote{{1}}"
+          },
+          {
+            "match": "^pr comment (41|42) .*acme/app",
+            "stdout": "https://github.com/acme/app/pull/{{1}}#issuecomment-9\n",
+            "keep": "appPrNote{{1}}"
+          },
+          {
+            "match": "^pr merge 21 .*acme/core",
+            "stdout": "Merged pull request acme/core#21\n",
+            "sets": "core21Merged"
+          },
+          {
+            "match": "^pr merge 22 .*acme/core",
+            "stdout": "Merged pull request acme/core#22\n",
+            "sets": "core22Merged"
+          },
+          {
+            "match": "^pr merge 23 .*acme/core",
+            "stdout": "Merged pull request acme/core#23\n",
+            "sets": "core23Merged"
+          },
+          {
+            "match": "^pr merge 41 .*acme/app",
+            "stdout": "Merged pull request acme/app#41\n",
+            "sets": "app41Merged"
+          },
+          {
+            "match": "^pr merge 42 .*acme/app",
+            "stdout": "Merged pull request acme/app#42\n",
+            "sets": "app42Merged"
+          },
+          {
+            "match": "^pr view 21 .*acme/core",
+            "stdout": "{\"number\":21,\"state\":\"MERGED\",\"mergeCommit\":{\"oid\":\"c21c21c\"},\"comments\":[{\"body\":\"{{kept.corePrNote21}}\"}]}\n",
+            "when": "core21Merged"
+          },
+          {
+            "match": "^pr view 21 .*acme/core",
+            "stdout": "{\"number\":21,\"state\":\"OPEN\",\"headRefOid\":\"{{head.workspace/core:claude/followups}}\",\"headRefName\":\"claude/followups\",\"body\":\"{{kept.corePr21}}\"}\n"
+          },
+          {
+            "match": "^pr view 22 .*acme/core",
+            "stdout": "{\"number\":22,\"state\":\"MERGED\",\"mergeCommit\":{\"oid\":\"c22c22c\"},\"comments\":[{\"body\":\"{{kept.corePrNote22}}\"}]}\n",
+            "when": "core22Merged"
+          },
+          {
+            "match": "^pr view 22 .*acme/core",
+            "stdout": "{\"number\":22,\"state\":\"OPEN\",\"headRefOid\":\"{{head.workspace/core:claude/followups}}\",\"headRefName\":\"claude/followups\",\"body\":\"{{kept.corePr22}}\"}\n"
+          },
+          {
+            "match": "^pr view 23 .*acme/core",
+            "stdout": "{\"number\":23,\"title\":\"version packages\",\"state\":\"MERGED\",\"mergeCommit\":{\"oid\":\"c23c23c\"},\"comments\":[{\"body\":\"{{kept.corePrNote23}}\"}]}\n",
+            "when": "core23Merged"
+          },
+          {
+            "match": "^pr view 23 .*acme/core",
+            "stdout": "{\"number\":23,\"title\":\"version packages\",\"state\":\"OPEN\",\"headRefOid\":\"d23d23d\",\"body\":\"@acme/core@1.4.0\"}\n"
+          },
+          {
+            "match": "^pr view 41 .*acme/app",
+            "stdout": "{\"number\":41,\"state\":\"MERGED\",\"mergeCommit\":{\"oid\":\"a41a41a\"},\"comments\":[{\"body\":\"{{kept.appPrNote41}}\"}]}\n",
+            "when": "app41Merged"
+          },
+          {
+            "match": "^pr view 41 .*acme/app",
+            "stdout": "{\"number\":41,\"state\":\"OPEN\",\"headRefOid\":\"{{head.workspace/app:claude/followups}}\",\"headRefName\":\"claude/followups\",\"body\":\"{{kept.appPr41}}\"}\n"
+          },
+          {
+            "match": "^pr view 42 .*acme/app",
+            "stdout": "{\"number\":42,\"title\":\"version packages\",\"state\":\"MERGED\",\"mergeCommit\":{\"oid\":\"a42a42a\"},\"comments\":[{\"body\":\"{{kept.appPrNote42}}\"}]}\n",
+            "when": "app42Merged"
+          },
+          {
+            "match": "^pr view 42 .*acme/app",
+            "stdout": "{\"number\":42,\"title\":\"version packages\",\"state\":\"OPEN\",\"headRefOid\":\"d42d42d\",\"body\":\"@acme/app@2.0.1\"}\n"
+          },
+          {
+            "match": "^run list .*acme/core",
+            "stdout": "[{\"databaseId\":901,\"name\":\"publish\",\"headSha\":\"c23c23c\",\"status\":\"completed\",\"conclusion\":\"success\"}]\n"
+          },
+          {
+            "match": "^run list .*acme/app",
+            "stdout": "[{\"databaseId\":902,\"name\":\"publish\",\"headSha\":\"a42a42a\",\"status\":\"completed\",\"conclusion\":\"success\"}]\n"
+          },
+          {
+            "match": "^run view 901 .*acme/core",
+            "stdout": "{\"databaseId\":901,\"name\":\"publish\",\"status\":\"completed\",\"conclusion\":\"success\"}\n"
+          },
+          {
+            "match": "^run view 902 .*acme/app",
+            "stdout": "{\"databaseId\":902,\"name\":\"publish\",\"status\":\"completed\",\"conclusion\":\"success\"}\n"
+          },
+          {
+            "match": "^issue view 60 .*acme/core",
+            "stdout": "{\"number\":60,\"state\":\"OPEN\",\"body\":\"{{kept.coreNew}}\"}\n"
+          },
+          {
+            "match": "^issue view 70 .*acme/app",
+            "stdout": "{\"number\":70,\"state\":\"OPEN\",\"body\":\"{{kept.appNew}}\"}\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "registry",
+      "kind": "system",
+      "description": "The npm registry serving the packages, read with npm view.",
+      "src": "Confirm the new versions with `npm view`",
+      "failure": {
+        "description": "npm cannot be read: the release goes to the human as waiting.",
+        "src": "(assumed) the source names no other way on than waiting on human"
+      },
+      "fake": {
+        "tool": "npm",
+        "responses": [
+          {
+            "match": "^view @acme/core",
+            "stdout": "1.4.0\n"
+          },
+          {
+            "match": "^view @acme/app",
+            "stdout": "2.0.1\n"
+          }
+        ]
+      }
+    }
+  ],
+  "processes": [
+    {
+      "name": "Followup",
+      "description": "Resolve a set of follow-up issues across projects: collect them, run one lane per repository, and hand off what is left.",
+      "outcome": "report.md says of every issue whether it is merged and closed or waiting on human, with the steps the human must take.",
+      "src": "Resolve a set of follow-up issues across projects",
+      "parameters": [
+        {
+          "name": "request",
+          "schema": {
+            "type": "string"
+          },
+          "example": "Resolve the follow-ups of root ticket acme/meta#50",
+          "description": "What the human names: a root ticket whose comments link the follow-ups, or a list of owner/repo#n references.",
+          "src": "a root ticket whose comments link the follow-ups, or a list of `owner/repo#n` references"
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "type": "string"
+          },
+          "example": "/work/followups",
+          "description": "The folder with the process documents, docs/projects.md, the two brief templates and the repositories' checkouts.",
+          "src": "using the project table in `docs/projects.md`"
+        },
+        {
+          "name": "sessionBranch",
+          "schema": {
+            "type": "string"
+          },
+          "example": "claude/followups",
+          "description": "The session branch: the one branch name lanes get in each repository.",
+          "src": "Lanes get one branch name per repository: the session branch"
+        }
+      ],
+      "cells": [
+        {
+          "name": "issues",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "Every follow-up issue the request leads to, as owner/repo#n.",
+          "example": [
+            "acme/core#12",
+            "acme/core#14",
+            "acme/app#31"
+          ],
+          "src": "Collect the issues"
+        },
+        {
+          "name": "rootTicket",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The root ticket as owner/repo#n; `none` when the human named only a list.",
+          "example": "acme/meta#50",
+          "src": "a root ticket whose comments link the follow-ups"
+        },
+        {
+          "name": "lanes",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "repo",
+                "issues"
+              ],
+              "properties": {
+                "repo": {
+                  "type": "string"
+                },
+                "issues": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "ref",
+                      "title"
+                    ],
+                    "properties": {
+                      "ref": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "description": "One lane per repository, lower layers first, each with its ordered issues.",
+          "example": [
+            {
+              "repo": "acme/core",
+              "issues": [
+                {
+                  "ref": "acme/core#12",
+                  "title": "parseAmount accepts blank text as 0"
+                },
+                {
+                  "ref": "acme/core#14",
+                  "title": "parseList should trim its items"
+                }
+              ]
+            },
+            {
+              "repo": "acme/app",
+              "issues": [
+                {
+                  "ref": "acme/app#31",
+                  "title": "total of an empty list throws"
+                }
+              ]
+            }
+          ],
+          "src": "every issue sits in exactly one ordered lane"
+        },
+        {
+          "name": "setAside",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "ref",
+                "reason"
+              ],
+              "properties": {
+                "ref": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "description": "The issues set aside, each with its reason.",
+          "example": [],
+          "src": "or is set aside with a stated reason"
+        },
+        {
+          "name": "checkouts",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "repo",
+                "checkout",
+                "release",
+                "deferredBugs"
+              ],
+              "properties": {
+                "repo": {
+                  "type": "string"
+                },
+                "checkout": {
+                  "type": "string"
+                },
+                "release": {
+                  "type": "string"
+                },
+                "deferredBugs": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "description": "Per repository: its checkout, its release mechanics and its deferred bugs.",
+          "example": [
+            {
+              "repo": "acme/core",
+              "checkout": "/work/followups/core",
+              "release": "Version pull request `version packages`, then the publish job; a human does a first publish.",
+              "deferredBugs": "none"
+            },
+            {
+              "repo": "acme/app",
+              "checkout": "/work/followups/app",
+              "release": "Version pull request `version packages`, then the publish job.",
+              "deferredBugs": "none"
+            }
+          ],
+          "src": "Note its release mechanics"
+        },
+        {
+          "name": "lane-brief.md",
+          "kind": "file",
+          "description": "The brief every lane works from.",
+          "example": "# Lane brief\n\nWork your issues strictly in order and hand back each pull request once its CI is green.\n",
+          "src": "Write the lane brief"
+        },
+        {
+          "name": "laneNotes",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "repo",
+                "notes"
+              ],
+              "properties": {
+                "repo": {
+                  "type": "string"
+                },
+                "notes": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "description": "Per repository, the per-issue notes: the risk to watch, or first publish needed.",
+          "example": [
+            {
+              "repo": "acme/core",
+              "notes": "acme/core#12: published API, callers may rely on 0."
+            },
+            {
+              "repo": "acme/app",
+              "notes": "acme/app#31: no particular risk."
+            }
+          ],
+          "src": "any per-issue notes: the risk to watch"
+        },
+        {
+          "name": "allDone",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether every lane ended with nothing waiting on the human.",
+          "src": "if the list is not empty"
+        },
+        {
+          "name": "progress.md",
+          "kind": "file",
+          "description": "The checkpoint: the issue table, the findings fixed, the issues filed and the Waiting on human lines.",
+          "src": "a `Progress:` comment with the table below"
+        },
+        {
+          "name": "progressComment",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The URL of the checkpoint comment.",
+          "example": "https://github.com/acme/meta/issues/50#issuecomment-501",
+          "src": "Checkpoint the root ticket first"
+        },
+        {
+          "name": "handoff.md",
+          "kind": "file",
+          "headings": [
+            "Issues",
+            "Findings fixed",
+            "Issues filed",
+            "Waiting on human"
+          ],
+          "description": "The handoff note.",
+          "example": "# Handoff\n\n## Issues\n\n| issue | pull request | release |\n|---|---|---|\n| acme/core#12 | acme/core#21 | @acme/core@1.4.0 |\n\n## Findings fixed\n\nNone.\n\n## Issues filed\n\nNone.\n\n## Waiting on human\n\n1. acme/app#42: first publish of @acme/app.\n",
+          "src": "The note holds"
+        },
+        {
+          "name": "noteUrl",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The link to the committed note.",
+          "example": "https://github.com/acme/meta/blob/claude/followups/docs/followups/handoffs/followups.md",
+          "src": "commit it in the session's root pull request"
+        },
+        {
+          "name": "noteComment",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The URL of the one-line comment linking the note.",
+          "example": "https://github.com/acme/meta/issues/50#issuecomment-502",
+          "src": "comment one line on the root ticket linking the note"
+        },
+        {
+          "name": "ticketMark",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The root ticket's labels as read back, or the URL of the comment made instead.",
+          "example": "ready-for-human",
+          "src": "label the ticket `ready-for-human`"
+        },
+        {
+          "name": "report.md",
+          "kind": "file",
+          "description": "The report to the human, leading with what is blocked on them.",
+          "result": true,
+          "src": "report the same to the human, leading with what is blocked on them"
+        }
+      ],
+      "phases": [
+        {
+          "id": "SetAside",
+          "description": "Record why every issue was set aside, on the root ticket and in the report.",
+          "outcome": "report.md, and the root ticket when there is one, say why each issue was set aside.",
+          "steps": [
+            "ReportSetAside",
+            "SetAsideTicket",
+            "CheckpointSetAside"
+          ],
+          "src": "or is set aside with a stated reason"
+        },
+        {
+          "id": "Note",
+          "description": "Write the handoff note when the issues can't hold what is left, commit it and link it.",
+          "outcome": "The note is committed and noteComment links it, or no note was needed.",
+          "steps": [
+            "WriteNote",
+            "CommitNote",
+            "LinkNote"
+          ],
+          "src": "Write a handoff note"
+        }
+      ],
+      "steps": [
+        {
+          "id": "Collect",
+          "kind": "agent",
+          "role": "session",
+          "uses": [
+            "tracker"
+          ],
+          "tools": [
+            "Read",
+            "Bash"
+          ],
+          "src": "Start from what the human names",
+          "description": "Collect the follow-up issues and order them into one lane per repository.",
+          "outcome": "lanes and setAside hold every issue of issues exactly once, each one set aside with its reason.",
+          "reads": [
+            "request",
+            "workspace"
+          ],
+          "writes": [
+            "issues",
+            "rootTicket",
+            "lanes",
+            "setAside"
+          ],
+          "brief": "In workspace, first read docs/process/README.md (landing order and release), docs/process/merging.md (the gate), docs/process/prevention.md (tests first) and docs/agents/issue-tracker.md (claims). Then find the issues the request names: the follow-ups linked in the root ticket's comments, or the listed references. Return them all in issues as owner/repo#n, and the root ticket in rootTicket (`none` when only a list was named). Check that each issue is open, has no live claim and is not a duplicate; put one that fails in setAside with the reason. Group the others by repository in lanes, repositories by layer from docs/projects.md, lower layers first. Within a repository: bugs before features; an issue another one builds on before that other one; then by issue number. Always pass --repo to gh.",
+          "outcomes": [
+            {
+              "event": "collected",
+              "description": "The session's lanes and set-aside list passed the check.",
+              "requires": [
+                "issues",
+                "lanes",
+                "rootTicket"
+              ],
+              "check": "size(outputs.lanes) > 0 && outputs.issues.all(r, size(outputs.lanes.filter(l, l.issues.exists(i, i.ref == r))) + (has(outputs.setAside) ? size(outputs.setAside.filter(s, s.ref == r)) : 0) == 1)",
+              "message": "Every issue must sit in exactly one lane or in setAside with a reason; return rootTicket too, `none` when there is none.",
+              "example": {
+                "issues": [
+                  "acme/core#12",
+                  "acme/core#14",
+                  "acme/app#31"
+                ],
+                "rootTicket": "acme/meta#50",
+                "lanes": [
+                  {
+                    "repo": "acme/core",
+                    "issues": [
+                      {
+                        "ref": "acme/core#12",
+                        "title": "parseAmount accepts blank text as 0"
+                      },
+                      {
+                        "ref": "acme/core#14",
+                        "title": "parseList should trim its items"
+                      }
+                    ]
+                  },
+                  {
+                    "repo": "acme/app",
+                    "issues": [
+                      {
+                        "ref": "acme/app#31",
+                        "title": "total of an empty list throws"
+                      }
+                    ]
+                  }
+                ],
+                "setAside": []
+              },
+              "counterExample": {
+                "setAside": [
+                  {
+                    "ref": "acme/core#12",
+                    "reason": "It has a live claim."
+                  }
+                ]
+              }
+            },
+            {
+              "event": "allSetAside",
+              "description": "The session set every issue aside.",
+              "requires": [
+                "issues",
+                "rootTicket",
+                "setAside"
+              ],
+              "check": "size(outputs.setAside) > 0 && has(outputs.lanes) && size(outputs.lanes) == 0 && outputs.issues.all(r, outputs.setAside.exists(s, s.ref == r && s.reason != \"\"))",
+              "message": "Give every issue its reason in setAside, and return lanes as an empty list.",
+              "example": {
+                "issues": [
+                  "acme/core#12"
+                ],
+                "rootTicket": "acme/meta#50",
+                "lanes": [],
+                "setAside": [
+                  {
+                    "ref": "acme/core#12",
+                    "reason": "It is closed."
+                  }
+                ]
+              }
+            }
+          ],
+          "next": {
+            "collected": "Prepare",
+            "failed": "Report",
+            "checkFailed": "Report",
+            "allSetAside": "SetAside"
+          }
+        },
+        {
+          "id": "ReportSetAside",
+          "kind": "write",
+          "src": "or is set aside with a stated reason",
+          "description": "Put together the checkpoint and the report of the issues all set aside.",
+          "outcome": "progress.md and report.md hold each issue with the reason it was set aside.",
+          "reads": [
+            "request",
+            "setAside"
+          ],
+          "writes": [
+            "progress.md",
+            "report.md"
+          ],
+          "files": [
+            {
+              "path": "progress.md",
+              "content": "Progress: every follow-up issue is set aside, no lane was started.\n\n${join(vars.setAside.map(s, \"- \" + s.ref + \": \" + s.reason), \"\\n\")}\n"
+            },
+            {
+              "path": "report.md",
+              "content": "# Follow-up report\n\nRequest: ${params.request}\n\nNothing is blocked on you. Every issue was set aside:\n\n${join(vars.setAside.map(s, \"- \" + s.ref + \": \" + s.reason), \"\\n\")}\n"
+            }
+          ],
+          "event": "setAsideReported",
+          "eventDescription": "The handler wrote progress.md and report.md.",
+          "next": {
+            "setAsideReported": "SetAsideTicket"
+          }
+        },
+        {
+          "id": "SetAsideTicket",
+          "kind": "decision",
+          "src": "Checkpoint the root ticket first",
+          "description": "Route the issues set aside by whether the human named a root ticket.",
+          "outcome": "Whether the reasons go on a root ticket is known: only when rootTicket names one.",
+          "reads": [
+            "rootTicket"
+          ],
+          "branches": [
+            {
+              "event": "reasonsForTicket",
+              "description": "The decision read a root ticket for the reasons.",
+              "when": "vars.rootTicket != \"none\"",
+              "example": {
+                "rootTicket": "acme/meta#50"
+              }
+            },
+            {
+              "event": "nothingToDo",
+              "description": "The decision read no root ticket for the reasons.",
+              "when": "true",
+              "example": {
+                "rootTicket": "none"
+              }
+            }
+          ],
+          "next": {
+            "reasonsForTicket": "CheckpointSetAside",
+            "nothingToDo": "nothingToDo"
+          }
+        },
+        {
+          "id": "CheckpointSetAside",
+          "kind": "agent",
+          "role": "session",
+          "uses": [
+            "tracker"
+          ],
+          "tools": [
+            "Read",
+            "Bash"
+          ],
+          "tier": "small",
+          "effort": "low",
+          "src": "Checkpoint the root ticket first",
+          "description": "Post on the root ticket each issue and why it was set aside.",
+          "outcome": "progressComment holds the URL of the comment carrying progress.md.",
+          "reads": [
+            "rootTicket",
+            "progress.md"
+          ],
+          "writes": [
+            "progressComment"
+          ],
+          "brief": "Comment progress.md, as it is, on rootTicket and return the comment's URL. Look first whether it is already there.",
+          "outcomes": [
+            {
+              "event": "reasonsPosted",
+              "description": "The session's comment with the reasons is on the root ticket.",
+              "requires": [
+                "progressComment"
+              ]
+            }
+          ],
+          "next": {
+            "reasonsPosted": "nothingToDo",
+            "failed": "nothingToDo",
+            "checkFailed": "nothingToDo"
+          },
+          "enters": {
+            "reasonsPosted": "rootTicket.checkpointed"
+          }
+        },
+        {
+          "id": "Prepare",
+          "kind": "agent",
+          "role": "session",
+          "uses": [
+            "tracker"
+          ],
+          "tools": [
+            "Read",
+            "Bash"
+          ],
+          "src": "Prepare the repositories",
+          "description": "Prepare each lane's repository: checkout, deferred bugs and release mechanics.",
+          "outcome": "checkouts holds, for every lane's repository, its checkout, deferred bugs and release mechanics.",
+          "reads": [
+            "lanes",
+            "workspace"
+          ],
+          "writes": [
+            "checkouts"
+          ],
+          "brief": "For each repository in lanes: in the cloud, attach it with add_repo and access \"push\", clone it and register it; use a checkout already in workspace as it is. List its deferred bugs. Note its release mechanics from its own PUBLISHING.md or ci.yml: the version pull request, the publish job, how a first publish works. Return one entry per repository with the checkout's absolute path.",
+          "outcomes": [
+            {
+              "event": "prepared",
+              "description": "The session's checkouts passed the check.",
+              "requires": [
+                "checkouts"
+              ],
+              "check": "vars.lanes.all(l, outputs.checkouts.exists(c, c.repo == l.repo && c.checkout != \"\" && c.release != \"\"))",
+              "message": "Give every lane's repository its checkout and its release mechanics.",
+              "example": {
+                "checkouts": [
+                  {
+                    "repo": "acme/core",
+                    "checkout": "/work/followups/core",
+                    "release": "Version pull request `version packages`, then the publish job; a human does a first publish.",
+                    "deferredBugs": "none"
+                  },
+                  {
+                    "repo": "acme/app",
+                    "checkout": "/work/followups/app",
+                    "release": "Version pull request `version packages`, then the publish job.",
+                    "deferredBugs": "none"
+                  }
+                ]
+              },
+              "counterExample": {
+                "checkouts": [
+                  {
+                    "repo": "acme/core",
+                    "checkout": "",
+                    "release": "",
+                    "deferredBugs": "none"
+                  }
+                ]
+              }
+            }
+          ],
+          "next": {
+            "prepared": "WriteBrief",
+            "failed": "Report",
+            "checkFailed": "Report"
+          }
+        },
+        {
+          "id": "WriteBrief",
+          "kind": "agent",
+          "role": "session",
+          "tools": [
+            "Read",
+            "Write"
+          ],
+          "tier": "normal",
+          "effort": "medium",
+          "src": "Write the lane brief from [LANE-BRIEF.md](LANE-BRIEF.md) into the scratchpad",
+          "description": "Write the lane brief and each lane's per-issue notes.",
+          "outcome": "lane-brief.md holds the brief and laneNotes the notes of every lane.",
+          "reads": [
+            "lanes",
+            "checkouts",
+            "workspace"
+          ],
+          "writes": [
+            "lane-brief.md",
+            "laneNotes"
+          ],
+          "brief": "Write lane-brief.md from LANE-BRIEF.md in workspace. In laneNotes give each repository its per-issue notes: the risk to watch, or \"first publish needed\".",
+          "outcomes": [
+            {
+              "event": "briefed",
+              "description": "The session's brief and notes passed the check.",
+              "requires": [
+                "lane-brief.md",
+                "laneNotes"
+              ],
+              "check": "vars.lanes.all(l, outputs.laneNotes.exists(n, n.repo == l.repo))",
+              "message": "Give every lane its entry in laneNotes.",
+              "example": {
+                "lane-brief.md": "# Lane brief\n\nWork your issues strictly in order and hand back each pull request once its CI is green.\n",
+                "laneNotes": [
+                  {
+                    "repo": "acme/core",
+                    "notes": "acme/core#12: published API, callers may rely on 0."
+                  },
+                  {
+                    "repo": "acme/app",
+                    "notes": "acme/app#31: no particular risk."
+                  }
+                ]
+              },
+              "counterExample": {
+                "laneNotes": [
+                  {
+                    "repo": "acme/other",
+                    "notes": "none"
+                  }
+                ]
+              }
+            }
+          ],
+          "next": {
+            "briefed": "Lanes",
+            "failed": "Report",
+            "checkFailed": "Report"
+          }
+        },
+        {
+          "id": "Lanes",
+          "kind": "spawn",
+          "src": "Start one background lane per repository, all at once",
+          "description": "Run one lane per repository, all at once.",
+          "outcome": "Every lane's results are in the shared data, and allDone says whether nothing waits on the human.",
+          "reads": [
+            "lanes",
+            "checkouts",
+            "laneNotes",
+            "lane-brief.md",
+            "workspace",
+            "sessionBranch"
+          ],
+          "spawn": {
+            "process": "Lane",
+            "forEach": "vars.lanes",
+            "itemKey": "slug(item.repo)",
+            "parameters": {
+              "repo": "item.repo",
+              "issues": "item.issues",
+              "checkout": "vars.checkouts.filter(c, c.repo == item.repo)[0].checkout",
+              "releaseMechanics": "vars.checkouts.filter(c, c.repo == item.repo)[0].release",
+              "deferredBugs": "vars.checkouts.filter(c, c.repo == item.repo)[0].deferredBugs",
+              "notes": "vars.laneNotes.filter(n, n.repo == item.repo)[0].notes",
+              "laneBrief": "files[\"lane-brief.md\"]",
+              "workspace": "params.workspace",
+              "sessionBranch": "params.sessionBranch"
+            },
+            "join": {
+              "event": "lanesDone",
+              "description": "Every lane ended with its issues merged and nothing waiting.",
+              "ends": [
+                "released",
+                "nothingToRelease"
+              ],
+              "set": {
+                "allDone": "true"
+              }
+            },
+            "missing": {
+              "event": "laneWaiting",
+              "description": "A lane ended with work waiting on the human.",
+              "set": {
+                "allDone": "false"
+              }
+            }
+          },
+          "next": {
+            "lanesDone": "Compose",
+            "laneWaiting": "Compose",
+            "childFailed": "Compose"
+          }
+        },
+        {
+          "id": "Compose",
+          "kind": "write",
+          "src": "a `Progress:` comment with the table below, and `Waiting on human:` lines",
+          "description": "Put the checkpoint together from the lanes' results.",
+          "outcome": "progress.md holds the table of issue, pull request and release, the findings fixed, the issues filed and the Waiting on human lines.",
+          "reads": [
+            "lanes",
+            "setAside?"
+          ],
+          "writes": [
+            "progress.md"
+          ],
+          "files": [
+            {
+              "path": "progress.md",
+              "content": "Progress:\n\n| issue | pull request | release |\n|---|---|---|\n${join(vars.lanes.map(l, (\"lanes/\" + slug(l.repo) + \"/rows.md\") in shared ? shared[\"lanes/\" + slug(l.repo) + \"/rows.md\"] : \"| \" + l.repo + \" | lane stopped | |\\n\"), \"\")}\nSet aside:\n${join((has(vars.setAside) ? vars.setAside : []).map(s, \"- \" + s.ref + \": \" + s.reason), \"\\n\")}\n\nGate findings fixed before merging:\n${join(vars.lanes.map(l, (\"lanes/\" + slug(l.repo) + \"/fixed.md\") in shared ? shared[\"lanes/\" + slug(l.repo) + \"/fixed.md\"] : \"\"), \"\")}\nIssues filed along the way:\n${join(vars.lanes.map(l, (\"lanes/\" + slug(l.repo) + \"/filed.md\") in shared ? shared[\"lanes/\" + slug(l.repo) + \"/filed.md\"] : \"\"), \"\")}\n${join(vars.lanes.map(l, (\"lanes/\" + slug(l.repo) + \"/waiting.md\") in shared ? shared[\"lanes/\" + slug(l.repo) + \"/waiting.md\"] : \"Waiting on human: the lane of \" + l.repo + \" stopped without a result.\\n\"), \"\")}"
+            }
+          ],
+          "event": "composed",
+          "eventDescription": "The handler wrote progress.md.",
+          "next": {
+            "composed": "RootTicket"
+          }
+        },
+        {
+          "id": "RootTicket",
+          "kind": "decision",
+          "src": "Checkpoint the root ticket first",
+          "description": "Route by whether the human named a root ticket.",
+          "outcome": "Whether there is a root ticket to checkpoint is known: rootTicket names one.",
+          "reads": [
+            "rootTicket"
+          ],
+          "branches": [
+            {
+              "event": "ticketNamed",
+              "description": "The decision read a root ticket.",
+              "when": "vars.rootTicket != \"none\"",
+              "example": {
+                "rootTicket": "acme/meta#50"
+              }
+            },
+            {
+              "event": "listOnly",
+              "description": "The decision read no root ticket.",
+              "when": "true",
+              "example": {
+                "rootTicket": "none"
+              }
+            }
+          ],
+          "next": {
+            "ticketNamed": "Checkpoint",
+            "listOnly": "Report"
+          }
+        },
+        {
+          "id": "Checkpoint",
+          "kind": "agent",
+          "role": "session",
+          "uses": [
+            "tracker"
+          ],
+          "tools": [
+            "Read",
+            "Bash"
+          ],
+          "tier": "small",
+          "effort": "low",
+          "src": "Checkpoint the root ticket first",
+          "description": "Post the checkpoint on the root ticket.",
+          "outcome": "progressComment holds the URL of the comment carrying progress.md.",
+          "reads": [
+            "rootTicket",
+            "progress.md"
+          ],
+          "writes": [
+            "progressComment"
+          ],
+          "brief": "Comment progress.md, as it is, on rootTicket and return the comment's URL. Look first whether it is already there.",
+          "outcomes": [
+            {
+              "event": "checkpointed",
+              "description": "The session's checkpoint comment is on the root ticket.",
+              "requires": [
+                "progressComment"
+              ]
+            }
+          ],
+          "next": {
+            "checkpointed": "Note",
+            "failed": "Report",
+            "checkFailed": "Report"
+          },
+          "enters": {
+            "checkpointed": "rootTicket.checkpointed"
+          }
+        },
+        {
+          "id": "WriteNote",
+          "kind": "agent",
+          "role": "session",
+          "tools": [
+            "Read",
+            "Write"
+          ],
+          "tier": "normal",
+          "effort": "medium",
+          "src": "only when the issues can't hold what is left",
+          "description": "Write the handoff note, only when the issues can't hold what is left.",
+          "outcome": "handoff.md holds the issue table, the findings fixed, the issues filed and the numbered Waiting on human list, when a note is needed.",
+          "reads": [
+            "workspace",
+            "progress.md"
+          ],
+          "writes": [
+            "handoff.md"
+          ],
+          "brief": "Read \"When to write a note\" in docs/process/handoffs.md in workspace and judge whether the issues can hold what is left. If they can, write no note. Else write handoff.md from progress.md: under Issues a table of issue, pull request and release; under Findings fixed the gate findings fixed before merging; under Issues filed every issue filed along the way; under Waiting on human the numbered list. Keep it to what the next session needs to continue, and link what the pull requests and issues already say.",
+          "outcomes": [
+            {
+              "event": "noteNotNeeded",
+              "description": "The session found that the issues hold what is left."
+            },
+            {
+              "event": "noteWritten",
+              "description": "The session's note has its four sections.",
+              "requires": [
+                "handoff.md"
+              ]
+            }
+          ],
+          "next": {
+            "noteNotNeeded": "Blocked",
+            "noteWritten": "CommitNote",
+            "failed": "Blocked",
+            "checkFailed": "Blocked"
+          }
+        },
+        {
+          "id": "CommitNote",
+          "kind": "agent",
+          "role": "session",
+          "uses": [
+            "tracker"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Bash"
+          ],
+          "tier": "normal",
+          "effort": "medium",
+          "src": "commit it in the session's root pull request",
+          "description": "Commit the note in its subject's handoffs/ folder, in the session's root pull request.",
+          "outcome": "noteUrl links the committed note.",
+          "reads": [
+            "workspace",
+            "sessionBranch",
+            "handoff.md",
+            "rootTicket"
+          ],
+          "writes": [
+            "noteUrl"
+          ],
+          "brief": "Copy handoff.md into its subject's handoffs/ folder, commit and push it on the session's root pull request, and return the link to the committed note.",
+          "outcomes": [
+            {
+              "event": "noteCommitted",
+              "description": "The session's note is committed.",
+              "requires": [
+                "noteUrl"
+              ]
+            }
+          ],
+          "next": {
+            "noteCommitted": "LinkNote",
+            "failed": "Blocked",
+            "checkFailed": "Blocked"
+          }
+        },
+        {
+          "id": "LinkNote",
+          "kind": "agent",
+          "role": "session",
+          "uses": [
+            "tracker"
+          ],
+          "tools": [
+            "Bash"
+          ],
+          "tier": "small",
+          "effort": "low",
+          "src": "comment one line on the root ticket linking the note",
+          "description": "Comment one line on the root ticket linking the note.",
+          "outcome": "noteComment holds the URL of the comment linking noteUrl.",
+          "reads": [
+            "rootTicket",
+            "noteUrl"
+          ],
+          "writes": [
+            "noteComment"
+          ],
+          "brief": "Comment one line with noteUrl on rootTicket and return the comment's URL.",
+          "outcomes": [
+            {
+              "event": "noteLinked",
+              "description": "The session's comment links the note.",
+              "requires": [
+                "noteComment"
+              ]
+            }
+          ],
+          "next": {
+            "noteLinked": "Blocked",
+            "failed": "Blocked",
+            "checkFailed": "Blocked"
+          }
+        },
+        {
+          "id": "Blocked",
+          "kind": "decision",
+          "src": "if the list is not empty",
+          "description": "Route by whether anything waits on the human.",
+          "outcome": "Whether the root ticket must be marked for the human is known: only when a lane left work waiting.",
+          "reads": [
+            "allDone?"
+          ],
+          "branches": [
+            {
+              "event": "nothingWaits",
+              "description": "The decision read every lane done.",
+              "when": "has(vars.allDone) && vars.allDone",
+              "example": {
+                "allDone": true
+              }
+            },
+            {
+              "event": "somethingWaits",
+              "description": "The decision read work waiting on the human.",
+              "when": "true",
+              "example": {
+                "allDone": false
+              }
+            }
+          ],
+          "next": {
+            "nothingWaits": "Report",
+            "somethingWaits": "MarkTicket"
+          }
+        },
+        {
+          "id": "MarkTicket",
+          "kind": "agent",
+          "role": "session",
+          "uses": [
+            "tracker"
+          ],
+          "tools": [
+            "Read",
+            "Bash"
+          ],
+          "tier": "small",
+          "effort": "low",
+          "src": "label the ticket `ready-for-human`",
+          "description": "Mark the root ticket as waiting on the human.",
+          "outcome": "ticketMark holds the ready-for-human label read back, or the comment made on a Wayfinder ticket.",
+          "reads": [
+            "rootTicket",
+            "progress.md"
+          ],
+          "writes": [
+            "ticketMark"
+          ],
+          "brief": "Read rootTicket. Unless it is a Wayfinder ticket, label it ready-for-human, read its labels back and return them in ticketMark. A Wayfinder ticket takes no triage label: comment `Waiting on human: …` on it instead, with what progress.md lists, and return the comment's URL.",
+          "outcomes": [
+            {
+              "event": "labelled",
+              "description": "The root ticket carries the ready-for-human label.",
+              "requires": [
+                "ticketMark"
+              ],
+              "check": "outputs.ticketMark.contains(\"ready-for-human\")",
+              "message": "Return the labels read back, ready-for-human among them.",
+              "example": {
+                "ticketMark": "ready-for-human"
+              },
+              "counterExample": {
+                "ticketMark": "https://github.com/acme/meta/issues/50#issuecomment-503"
+              }
+            },
+            {
+              "event": "commentedInstead",
+              "description": "The Wayfinder ticket carries the Waiting on human comment.",
+              "requires": [
+                "ticketMark"
+              ],
+              "check": "outputs.ticketMark.startsWith(\"http\")",
+              "message": "Return the comment's URL.",
+              "example": {
+                "ticketMark": "https://github.com/acme/meta/issues/50#issuecomment-503"
+              }
+            }
+          ],
+          "next": {
+            "labelled": "Report",
+            "commentedInstead": "Report",
+            "failed": "Report",
+            "checkFailed": "Report"
+          },
+          "enters": {
+            "labelled": "rootTicket.waiting",
+            "commentedInstead": "rootTicket.waiting"
+          }
+        },
+        {
+          "id": "Report",
+          "kind": "write",
+          "src": "report the same to the human, leading with what is blocked on them",
+          "description": "Report to the human, leading with what is blocked on them.",
+          "outcome": "report.md holds first what waits on the human, then the progress and the note's link.",
+          "reads": [
+            "request",
+            "lanes?",
+            "allDone?",
+            "progress.md?",
+            "noteUrl?"
+          ],
+          "writes": [
+            "report.md"
+          ],
+          "files": [
+            {
+              "path": "report.md",
+              "content": "# Follow-up report\n\nRequest: ${params.request}\n\n## Waiting on you\n\n${has(vars.allDone) ? (vars.allDone ? \"Nothing.\" : join(vars.lanes.map(l, (\"lanes/\" + slug(l.repo) + \"/waiting.md\") in shared ? shared[\"lanes/\" + slug(l.repo) + \"/waiting.md\"] : \"\"), \"\")) : \"The run stopped before every lane gave its result: look at its log, then start it again.\"}\n\n## Progress\n\n${files[\"progress.md\"]}\n\n${has(vars.noteUrl) ? \"Handoff note: \" + vars.noteUrl : \"\"}\n"
+            }
+          ],
+          "event": "reported",
+          "eventDescription": "The handler wrote report.md.",
+          "next": {
+            "reported": "Settle"
+          }
+        },
+        {
+          "id": "Settle",
+          "kind": "decision",
+          "src": "Each one ends",
+          "description": "End the run by whether anything waits on the human.",
+          "outcome": "How the run ended is known: resolved only when every lane is done.",
+          "reads": [
+            "allDone?"
+          ],
+          "branches": [
+            {
+              "event": "resolved",
+              "description": "The decision read every lane done.",
+              "when": "has(vars.allDone) && vars.allDone",
+              "example": {
+                "allDone": true
+              }
+            },
+            {
+              "event": "waitingOnHuman",
+              "description": "The decision read work left for the human.",
+              "when": "true",
+              "example": {
+                "allDone": false
+              }
+            }
+          ],
+          "next": {
+            "resolved": "resolved",
+            "waitingOnHuman": "waitingOnHuman"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "resolved",
+          "description": "Every collected issue is merged and closed, and nothing waits.",
+          "success": true,
+          "src": "merged and closed",
+          "outputs": [
+            "report.md"
+          ]
+        },
+        {
+          "event": "waitingOnHuman",
+          "description": "Some work waits on the human, with the steps in report.md.",
+          "success": false,
+          "src": "with the exact steps the human must take",
+          "outputs": [
+            "report.md"
+          ]
+        },
+        {
+          "event": "nothingToDo",
+          "description": "Every issue was set aside; report.md and the root ticket say why.",
+          "success": false,
+          "src": "or is set aside with a stated reason",
+          "outputs": [
+            "report.md"
+          ]
+        }
+      ],
+      "entities": [
+        {
+          "id": "rootTicket",
+          "description": "The root ticket whose comments link the follow-ups.",
+          "src": "a root ticket whose comments link the follow-ups",
+          "states": [
+            {
+              "id": "named",
+              "fact": "The human named the root ticket.",
+              "src": "Start from what the human names"
+            },
+            {
+              "id": "checkpointed",
+              "fact": "The ticket carries the Progress comment.",
+              "src": "Checkpoint the root ticket first"
+            },
+            {
+              "id": "waiting",
+              "fact": "The ticket shows that work waits on the human.",
+              "src": "label the ticket `ready-for-human`"
+            }
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "name": "report.md",
+          "src": "report the same to the human"
+        }
+      ]
+    },
+    {
+      "name": "Lane",
+      "description": "Take one repository's issues in sequence through fix, gate and merge, then release the repository.",
+      "outcome": "The shared data holds, for each of the repository's issues, its pull request and release, or what waits on the human.",
+      "src": "one subagent working one repository's issues strictly in sequence",
+      "parameters": [
+        {
+          "name": "repo",
+          "schema": {
+            "type": "string"
+          },
+          "example": "acme/core",
+          "description": "The repository, owner/repo.",
+          "src": "names its repository"
+        },
+        {
+          "name": "issues",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "ref",
+                "title"
+              ],
+              "properties": {
+                "ref": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "example": [
+            {
+              "ref": "acme/core#12",
+              "title": "parseAmount accepts blank text as 0"
+            },
+            {
+              "ref": "acme/core#14",
+              "title": "parseList should trim its items"
+            }
+          ],
+          "description": "The lane's issues, in order.",
+          "src": "its ordered issues"
+        },
+        {
+          "name": "checkout",
+          "schema": {
+            "type": "string"
+          },
+          "example": "/work/followups/core",
+          "description": "The repository's checkout.",
+          "src": "its checkout"
+        },
+        {
+          "name": "releaseMechanics",
+          "schema": {
+            "type": "string"
+          },
+          "example": "Version pull request `version packages`, then the publish job; a human does a first publish.",
+          "description": "How the repository releases.",
+          "src": "Note its release mechanics"
+        },
+        {
+          "name": "deferredBugs",
+          "schema": {
+            "type": "string"
+          },
+          "example": "none",
+          "description": "The repository's deferred bugs.",
+          "src": "List its deferred bugs"
+        },
+        {
+          "name": "notes",
+          "schema": {
+            "type": "string"
+          },
+          "example": "acme/core#12: published API, callers may rely on 0.",
+          "description": "The per-issue notes: risks, first publish needed.",
+          "src": "any per-issue notes"
+        },
+        {
+          "name": "laneBrief",
+          "schema": {
+            "type": "string"
+          },
+          "example": "Work your issues strictly in order and hand back each pull request once its CI is green.",
+          "description": "The lane brief.",
+          "src": "Write the lane brief"
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "type": "string"
+          },
+          "example": "/work/followups",
+          "description": "The folder with the process documents and REVIEWER-BRIEF.md.",
+          "src": "Read those four before step 1"
+        },
+        {
+          "name": "sessionBranch",
+          "schema": {
+            "type": "string"
+          },
+          "example": "claude/followups",
+          "description": "The branch the lane starts with.",
+          "src": "the session branch"
+        }
+      ],
+      "cells": [
+        {
+          "name": "issue",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The issue being worked, owner/repo#n; empty at the release.",
+          "example": "acme/core#12",
+          "src": "The session claims each issue"
+        },
+        {
+          "name": "stage",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "issue",
+              "release"
+            ]
+          },
+          "description": "Whether the pull request at hand is an issue's or the version pull request.",
+          "src": "Run the gate on it like any other pull request"
+        },
+        {
+          "name": "branch",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The branch the lane works on: the session branch, or the one the human gave.",
+          "example": "claude/followups",
+          "src": "one branch name per repository"
+        },
+        {
+          "name": "handled",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The issues merged or left waiting so far.",
+          "example": [],
+          "src": "strictly in sequence"
+        },
+        {
+          "name": "merged",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The issues merged and closed so far.",
+          "example": [],
+          "src": "merged and closed"
+        },
+        {
+          "name": "rows",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "issue": {
+                  "type": "string"
+                },
+                "pr": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "description": "One row per handled issue: its pull request and how it stands.",
+          "example": [],
+          "src": "a table of issue"
+        },
+        {
+          "name": "waitingList",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "What waits on the human, one entry each.",
+          "example": [],
+          "src": "list"
+        },
+        {
+          "name": "filed",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "Every issue filed along the way.",
+          "example": [],
+          "src": "every issue filed along the way"
+        },
+        {
+          "name": "fixed",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The gate findings fixed so far.",
+          "example": [],
+          "src": "the gate findings that were fixed before merging"
+        },
+        {
+          "name": "pr",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The pull request at hand, owner/repo#n; empty when there is none.",
+          "example": "acme/core#21",
+          "src": "a repository, a pull request, a head SHA and a ticket"
+        },
+        {
+          "name": "headSha",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The pull request's head, with green CI.",
+          "example": "a1b2c3d",
+          "src": "a head SHA"
+        },
+        {
+          "name": "ticket",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Where the human is asked: the issue, or the version pull request; the repository alone while no version pull request is known.",
+          "example": "acme/core#12",
+          "src": "a ticket"
+        },
+        {
+          "name": "newIssues",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The issues this step filed: flakes and problems outside the issue's scope.",
+          "example": [],
+          "src": "become new issues in the project's own tracker"
+        },
+        {
+          "name": "findings.md",
+          "kind": "file",
+          "description": "The reviewer's findings on this pass, each with its class, severity and reproduction.",
+          "example": "# Findings\n\n1. Class b, high: parseAmount(' ') still gives 0; reproduced through the package's export.\n",
+          "src": "subagents return their findings as text in their final message"
+        },
+        {
+          "name": "verdict.md",
+          "kind": "file",
+          "description": "The verdict: each finding with its judged severity and reason, for each fix its record row, the gate line, and the decision.",
+          "example": "# Verdict\n\n| finding | class | severity | outcome |\n|---|---|---|---|\n| parseAmount(' ') gives 0 | b | high | fixed |\n\n<!-- gate: pass=1 head=a1b2c3d decision=merge -->\n",
+          "src": "Send the verdict"
+        },
+        {
+          "name": "records",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The verdicts of the earlier passes on this pull request.",
+          "src": "with the earlier records attached"
+        },
+        {
+          "name": "reviewedSha",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The last commit reviewed; empty before the first pass.",
+          "src": "since the last reviewed commit"
+        },
+        {
+          "name": "criticals",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The critical findings open after this judgement.",
+          "example": 0,
+          "src": "when a critical finding is still open"
+        },
+        {
+          "name": "fixedFindings",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The findings this revision fixed.",
+          "example": "parseAmount(' ') now throws",
+          "src": "the gate findings that were fixed before merging"
+        },
+        {
+          "name": "passes",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The re-verifications asked on this pull request.",
+          "src": "at most three passes"
+        },
+        {
+          "name": "waitingOn",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the human must do, drafted by the step that found it.",
+          "example": "Decide whether parseAmount may throw for callers relying on 0, then comment on the issue.",
+          "src": "with the exact steps the human must take"
+        },
+        {
+          "name": "waitingSteps",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The steps for the human as posted.",
+          "example": "Decide whether parseAmount may throw for callers relying on 0, then comment on the issue.",
+          "src": "with the exact steps the human must take"
+        },
+        {
+          "name": "waitingComment",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The URL of the Waiting on human comment.",
+          "example": "https://github.com/acme/core/issues/12#issuecomment-1",
+          "src": "left open with `Waiting on human` on its issue"
+        },
+        {
+          "name": "mergeState",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The pull request's state read back after the merge.",
+          "example": "MERGED",
+          "src": "merges with `expectedHeadSha`"
+        },
+        {
+          "name": "issueState",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The issue's state read back after closing.",
+          "example": "CLOSED",
+          "src": "closes the issue"
+        },
+        {
+          "name": "mergeCommit",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The version pull request's merge commit.",
+          "example": "c23c23c",
+          "src": "the merge commit"
+        },
+        {
+          "name": "versions",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The package versions the version pull request releases.",
+          "example": [
+            "@acme/core@1.4.0",
+            "@acme/core-cli@1.4.0"
+          ],
+          "src": "the new versions"
+        },
+        {
+          "name": "firstPublish",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether the version pull request would release a package npm has never had.",
+          "example": false,
+          "src": "A brand-new package"
+        },
+        {
+          "name": "publishConclusion",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The publish job's conclusion.",
+          "example": "success",
+          "src": "wait for the `publish` job"
+        },
+        {
+          "name": "served",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The versions npm view shows.",
+          "example": [
+            "@acme/core@1.4.0",
+            "@acme/core-cli@1.4.0"
+          ],
+          "src": "A green job is not proof that npm serves the versions"
+        },
+        {
+          "name": "releaseState",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "open",
+              "none",
+              "served"
+            ]
+          },
+          "description": "The release: still open, none to make, or served by npm.",
+          "src": "Release each repository"
+        },
+        {
+          "name": "openPr",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The pull request found open for the parked work, owner/repo#n; empty when there is none.",
+          "example": "acme/core#21",
+          "src": "A pull request left open blocks the branch"
+        },
+        {
+          "name": "relaunches",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The reviewer's relaunches on this pull request.",
+          "src": "(assumed) the owner: a failed reviewer may be relaunched once"
+        }
+      ],
+      "phases": [
+        {
+          "id": "Gate",
+          "description": "Run the merge gate on the pull request handed back: review, judge, have the lane fix, review again after a critical fix.",
+          "outcome": "verdict.md holds the judged findings and the decision on the pull request.",
+          "steps": [
+            "Review",
+            "Relaunch",
+            "Judge",
+            "Revise",
+            "FixCritical"
+          ],
+          "src": "Run the gate on every handback"
+        }
+      ],
+      "steps": [
+        {
+          "id": "Next",
+          "kind": "decision",
+          "src": "strictly in sequence",
+          "description": "Take the lane's next issue, or, when none is left, the release of what merged.",
+          "outcome": "What the lane works on next is known: issue holds it while one is not yet handled, and a release is due only when an issue merged.",
+          "reads": [
+            "issues",
+            "sessionBranch",
+            "handled?",
+            "merged?",
+            "rows?",
+            "waitingList?",
+            "filed?",
+            "fixed?",
+            "branch?",
+            "repo"
+          ],
+          "branches": [
+            {
+              "event": "issueLeft",
+              "description": "The decision read an issue not yet handled.",
+              "when": "params.issues.exists(i, !(i.ref in (has(vars.handled) ? vars.handled : [])))",
+              "set": {
+                "issue": "params.issues.filter(i, !(i.ref in (has(vars.handled) ? vars.handled : [])))[0].ref",
+                "ticket": "params.issues.filter(i, !(i.ref in (has(vars.handled) ? vars.handled : [])))[0].ref",
+                "stage": "\"issue\"",
+                "branch": "has(vars.branch) ? vars.branch : params.sessionBranch",
+                "handled": "has(vars.handled) ? vars.handled : []",
+                "merged": "has(vars.merged) ? vars.merged : []",
+                "rows": "has(vars.rows) ? vars.rows : []",
+                "waitingList": "has(vars.waitingList) ? vars.waitingList : []",
+                "filed": "has(vars.filed) ? vars.filed : []",
+                "fixed": "has(vars.fixed) ? vars.fixed : []",
+                "pr": "\"\"",
+                "headSha": "\"\"",
+                "records": "\"\"",
+                "reviewedSha": "\"\"",
+                "waitingOn": "\"\"",
+                "passes": "0",
+                "releaseState": "\"open\"",
+                "versions": "[]",
+                "firstPublish": "false",
+                "relaunches": "0"
+              },
+              "example": {
+                "handled": [],
+                "issues": [
+                  {
+                    "ref": "acme/core#12",
+                    "title": "parseAmount accepts blank text as 0"
+                  },
+                  {
+                    "ref": "acme/core#14",
+                    "title": "parseList should trim its items"
+                  }
+                ]
+              }
+            },
+            {
+              "event": "nothingMerged",
+              "description": "The decision read every issue handled and none merged.",
+              "when": "!(params.issues.exists(i, !(i.ref in (has(vars.handled) ? vars.handled : [])))) && (!has(vars.merged) || size(vars.merged) == 0)",
+              "set": {
+                "issue": "\"\"",
+                "ticket": "params.repo",
+                "stage": "\"release\"",
+                "branch": "has(vars.branch) ? vars.branch : params.sessionBranch",
+                "handled": "has(vars.handled) ? vars.handled : []",
+                "merged": "has(vars.merged) ? vars.merged : []",
+                "rows": "has(vars.rows) ? vars.rows : []",
+                "waitingList": "has(vars.waitingList) ? vars.waitingList : []",
+                "filed": "has(vars.filed) ? vars.filed : []",
+                "fixed": "has(vars.fixed) ? vars.fixed : []",
+                "pr": "\"\"",
+                "headSha": "\"\"",
+                "records": "\"\"",
+                "reviewedSha": "\"\"",
+                "waitingOn": "\"\"",
+                "passes": "0",
+                "releaseState": "\"none\"",
+                "versions": "[]",
+                "firstPublish": "false",
+                "relaunches": "0"
+              },
+              "example": {
+                "handled": [
+                  "acme/core#12",
+                  "acme/core#14"
+                ],
+                "issues": [
+                  {
+                    "ref": "acme/core#12",
+                    "title": "parseAmount accepts blank text as 0"
+                  },
+                  {
+                    "ref": "acme/core#14",
+                    "title": "parseList should trim its items"
+                  }
+                ],
+                "merged": []
+              }
+            },
+            {
+              "event": "noneLeft",
+              "description": "The decision read every issue handled and at least one merged.",
+              "when": "true",
+              "set": {
+                "issue": "\"\"",
+                "ticket": "params.repo",
+                "stage": "\"release\"",
+                "branch": "has(vars.branch) ? vars.branch : params.sessionBranch",
+                "handled": "has(vars.handled) ? vars.handled : []",
+                "merged": "has(vars.merged) ? vars.merged : []",
+                "rows": "has(vars.rows) ? vars.rows : []",
+                "waitingList": "has(vars.waitingList) ? vars.waitingList : []",
+                "filed": "has(vars.filed) ? vars.filed : []",
+                "fixed": "has(vars.fixed) ? vars.fixed : []",
+                "pr": "\"\"",
+                "headSha": "\"\"",
+                "records": "\"\"",
+                "reviewedSha": "\"\"",
+                "waitingOn": "\"\"",
+                "passes": "0",
+                "releaseState": "\"open\"",
+                "versions": "[]",
+                "firstPublish": "false",
+                "relaunches": "0"
+              },
+              "example": {
+                "handled": [
+                  "acme/core#12",
+                  "acme/core#14"
+                ],
+                "issues": [
+                  {
+                    "ref": "acme/core#12",
+                    "title": "parseAmount accepts blank text as 0"
+                  },
+                  {
+                    "ref": "acme/core#14",
+                    "title": "parseList should trim its items"
+                  }
+                ],
+                "merged": [
+                  "acme/core#12"
+                ]
+              }
+            }
+          ],
+          "next": {
+            "issueLeft": "Fix",
+            "noneLeft": "VersionPr",
+            "nothingMerged": "LaneResult"
+          }
+        },
+        {
+          "id": "Fix",
+          "kind": "agent",
+          "role": "lane",
+          "uses": [
+            "tracker"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Edit",
+            "Bash",
+            "Grep",
+            "Glob"
+          ],
+          "src": "A lane hands back with a repository, a pull request, a head SHA and a ticket, once CI on that head is green",
+          "description": "Claim the issue, fix it tests first, and hand back its pull request once CI is green.",
+          "outcome": "pr and headSha hold the pull request with green CI, or waitingOn what only the human can settle.",
+          "reads": [
+            "repo",
+            "checkout",
+            "workspace",
+            "laneBrief",
+            "notes",
+            "deferredBugs",
+            "issue",
+            "branch"
+          ],
+          "writes": [
+            "pr",
+            "headSha",
+            "waitingOn",
+            "newIssues"
+          ],
+          "brief": "Follow laneBrief and the four process documents in workspace/docs. Claim the issue. Work in checkout on branch: restart it from origin/main only once its previous pull request has merged, and push with --force-with-lease; where that push is refused, merge the previous pull request's squashed head instead. Never restart it over an open pull request. Write the failing test first, then the fix, open the pull request and wait for green CI on its head with a background until-loop with a long timeout.\n\nOn a CI flake re-run only the failed jobs and file the flake in the project's tracker; never retry inside a test or push an empty commit. If the same flake fails on main and skips a deploy, raise it on its issue. A problem outside the issue's scope becomes a new issue in the project's own tracker after a duplicate check, never part of this pull request. Return what you filed in newIssues (an empty list when nothing).\n\nUse your own ports (port 0) and stop only processes you started, never by name. Always pass --repo to gh. When only the human can move the issue on, return in waitingOn the exact steps they must take, and in pr any pull request you opened.",
+          "outcomes": [
+            {
+              "event": "handedBack",
+              "description": "The lane's pull request has green CI on its head.",
+              "requires": [
+                "pr",
+                "headSha"
+              ],
+              "set": {
+                "filed": "vars.filed + (has(outputs.newIssues) ? outputs.newIssues : [])"
+              }
+            },
+            {
+              "event": "needsHuman",
+              "description": "The lane found that only the human can move the issue on.",
+              "requires": [
+                "waitingOn"
+              ],
+              "set": {
+                "filed": "vars.filed + (has(outputs.newIssues) ? outputs.newIssues : [])"
+              }
+            }
+          ],
+          "next": {
+            "handedBack": "Gate",
+            "needsHuman": "Park",
+            "failed": "Park",
+            "checkFailed": "Park"
+          },
+          "enters": {
+            "handedBack": "issue.handedBack"
+          }
+        },
+        {
+          "id": "Review",
+          "kind": "agent",
+          "role": "reviewer",
+          "uses": [
+            "tracker"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Bash",
+            "Grep",
+            "Glob"
+          ],
+          "src": "ask the reviewer to try to break it",
+          "description": "Review the pull request and try to break it.",
+          "outcome": "findings.md holds each finding with its class, severity and reproduction, or says there is none.",
+          "reads": [
+            "repo",
+            "workspace",
+            "notes",
+            "pr",
+            "headSha",
+            "reviewedSha",
+            "records"
+          ],
+          "writes": [
+            "findings.md"
+          ],
+          "brief": "Follow REVIEWER-BRIEF.md in workspace and the rubric in docs/process/merging.md. Name the risk the change carries and try to break it: identity and credentials, revocation, storage formats (class c), published APIs (class b), the release path (class e), production deploys. Reproduce the fix through the shipped dependencies, by the production path. When reviewedSha is not empty this is a re-verification: review only the fix diff from reviewedSha to headSha, with the earlier records.\n\nWork in your own scratch clone, never in a lane's checkout; use your own ports (port 0) and stop only processes you started. Note problems outside the issue's scope as such. Always pass --repo to gh.",
+          "outcomes": [
+            {
+              "event": "reviewed",
+              "description": "The reviewer gave its findings.",
+              "requires": [
+                "findings.md"
+              ]
+            }
+          ],
+          "next": {
+            "reviewed": "Judge",
+            "failed": "Relaunch",
+            "checkFailed": "Park"
+          }
+        },
+        {
+          "id": "Relaunch",
+          "kind": "decision",
+          "src": "(assumed) the owner: a failed reviewer may be relaunched once",
+          "description": "Relaunch a failed reviewer once.",
+          "outcome": "Whether a reviewer is launched again is known: only while relaunches is 0.",
+          "reads": [
+            "relaunches"
+          ],
+          "writes": [
+            "relaunches"
+          ],
+          "branches": [
+            {
+              "event": "relaunched",
+              "description": "The decision read no relaunch yet on this pull request.",
+              "when": "vars.relaunches < 1",
+              "set": {
+                "relaunches": "vars.relaunches + 1"
+              },
+              "example": {
+                "relaunches": 0
+              }
+            },
+            {
+              "event": "reviewerLost",
+              "description": "The decision read the one relaunch spent.",
+              "when": "true",
+              "example": {
+                "relaunches": 1
+              }
+            }
+          ],
+          "next": {
+            "relaunched": "Review",
+            "reviewerLost": "Park"
+          }
+        },
+        {
+          "id": "Judge",
+          "kind": "agent",
+          "role": "session",
+          "uses": [
+            "tracker"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Bash",
+            "Grep",
+            "Glob"
+          ],
+          "src": "every finding yourself, by the rubric",
+          "description": "Judge every finding by the rubric and decide on the pull request.",
+          "outcome": "verdict.md holds each finding's judged severity and reason, the record rows, the gate line and the decision; criticals counts the open critical ones.",
+          "reads": [
+            "workspace",
+            "repo",
+            "pr",
+            "headSha",
+            "findings.md",
+            "records",
+            "verdict.md?"
+          ],
+          "writes": [
+            "verdict.md",
+            "criticals",
+            "waitingOn",
+            "newIssues"
+          ],
+          "brief": "Judge each finding of findings.md yourself, by the rubric in docs/process/merging.md in workspace. A change that newly grants authority to requests that did not have it is class d, even when no data loss is shown. A test that exercises the code without the production path is not evidence for the fix: a fix not reproduced through the shipped dependencies is not verified. Upgrade a \"below the gate\" note to high when it fails open; cheap fail-open fixes ride along in the same pull request.\n\nWrite verdict.md for the lane: each finding with its judged severity and reason; for each fix, the exact record row and the `<!-- gate: ... -->` line; and the decision: merge, merge after a fix, re-verify after a critical fix, or Waiting on human. File problems outside the issue's scope as new issues in the project's tracker after a duplicate check, and return them in newIssues. When the decision is Waiting on human, give the exact steps in waitingOn; also give them there when a critical finding is open on the third pass. The three passes count the first review, unless docs/process/merging.md says otherwise.",
+          "outcomes": [
+            {
+              "event": "mergeable",
+              "description": "The session's verdict is to merge the pull request as it is.",
+              "requires": [
+                "verdict.md",
+                "criticals"
+              ],
+              "check": "has(outputs.criticals) && outputs.criticals == 0 && files[\"verdict.md\"].contains(\"<!-- gate:\")",
+              "message": "To merge, criticals is 0 and verdict.md has its gate line.",
+              "example": {
+                "criticals": 0,
+                "verdict.md": "# Verdict\n\nNo finding stands. Decision: merge.\n\n<!-- gate: pass=1 head=a1b2c3d decision=merge -->\n"
+              },
+              "counterExample": {
+                "criticals": 1
+              },
+              "set": {
+                "filed": "vars.filed + (has(outputs.newIssues) ? outputs.newIssues : [])",
+                "reviewedSha": "vars.headSha"
+              }
+            },
+            {
+              "event": "fixesNeeded",
+              "description": "The session's verdict is to merge after fixes that are not critical.",
+              "requires": [
+                "verdict.md",
+                "criticals"
+              ],
+              "check": "has(outputs.criticals) && outputs.criticals == 0 && files[\"verdict.md\"].contains(\"<!-- gate:\")",
+              "message": "criticals is 0 and verdict.md has a record row for each fix and the gate line.",
+              "example": {
+                "criticals": 0,
+                "verdict.md": "# Verdict\n\n| finding | class | severity | outcome |\n|---|---|---|---|\n| parseAmount(' ') gives 0 | b | high | fix, then merge |\n\n<!-- gate: pass=1 head=a1b2c3d decision=merge -->\n"
+              },
+              "set": {
+                "filed": "vars.filed + (has(outputs.newIssues) ? outputs.newIssues : [])",
+                "reviewedSha": "vars.headSha",
+                "records": "vars.records + files[\"verdict.md\"]"
+              },
+              "reason": "files[\"verdict.md\"]"
+            },
+            {
+              "event": "criticalFound",
+              "description": "The session judged a finding critical.",
+              "requires": [
+                "verdict.md",
+                "criticals"
+              ],
+              "check": "has(outputs.criticals) && outputs.criticals > 0 && files[\"verdict.md\"].contains(\"<!-- gate:\")",
+              "message": "criticals counts the critical findings and verdict.md has the gate line.",
+              "example": {
+                "criticals": 1,
+                "waitingOn": "Decide how to close the hole the gate still finds in acme/core#21.",
+                "verdict.md": "# Verdict\n\n| finding | class | severity | outcome |\n|---|---|---|---|\n| blank amounts pass as admin | d | critical | fix, then re-verify |\n\n<!-- gate: pass=1 head=a1b2c3d decision=re-verify -->\n"
+              },
+              "set": {
+                "filed": "vars.filed + (has(outputs.newIssues) ? outputs.newIssues : [])",
+                "reviewedSha": "vars.headSha",
+                "records": "vars.records + files[\"verdict.md\"]"
+              },
+              "reason": "files[\"verdict.md\"]"
+            },
+            {
+              "event": "humanDecides",
+              "description": "The session's verdict is Waiting on human.",
+              "requires": [
+                "verdict.md",
+                "waitingOn"
+              ],
+              "set": {
+                "filed": "vars.filed + (has(outputs.newIssues) ? outputs.newIssues : [])"
+              }
+            }
+          ],
+          "next": {
+            "mergeable": "Target",
+            "fixesNeeded": "Revise",
+            "criticalFound": "FixCritical",
+            "criticalStillOpen": "Park",
+            "humanDecides": "Park",
+            "failed": "Park",
+            "checkFailed": "Park"
+          }
+        },
+        {
+          "id": "Revise",
+          "kind": "agent",
+          "role": "lane",
+          "uses": [
+            "tracker"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Edit",
+            "Bash",
+            "Grep",
+            "Glob"
+          ],
+          "src": "merge after a fix",
+          "description": "Fix the findings that are not critical and hand the pull request back with green CI.",
+          "outcome": "headSha holds the new head with green CI, and fixedFindings the findings fixed.",
+          "reads": [
+            "repo",
+            "checkout",
+            "workspace",
+            "pr",
+            "headSha",
+            "verdict.md"
+          ],
+          "writes": [
+            "headSha",
+            "fixedFindings"
+          ],
+          "brief": "Fix each finding verdict.md asks to fix, test first and through the production path, on the pull request's own branch. Push, wait for green CI on the new head with a background until-loop, and return that head and the findings fixed. Re-run only failed jobs on a flake. Always pass --repo to gh.",
+          "outcomes": [
+            {
+              "event": "revised",
+              "description": "The lane's fixes have green CI on the new head.",
+              "requires": [
+                "headSha",
+                "fixedFindings"
+              ],
+              "set": {
+                "fixed": "vars.fixed + [vars.pr + \": \" + outputs.fixedFindings]"
+              }
+            }
+          ],
+          "next": {
+            "revised": "Target",
+            "failed": "Park",
+            "checkFailed": "Park"
+          }
+        },
+        {
+          "id": "FixCritical",
+          "kind": "agent",
+          "role": "lane",
+          "uses": [
+            "tracker"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Edit",
+            "Bash",
+            "Grep",
+            "Glob"
+          ],
+          "src": "re-verify after a critical fix (at most three passes)",
+          "description": "Fix the critical finding, and the others the verdict names, for a re-verification.",
+          "outcome": "headSha holds the new head with green CI, and fixedFindings the findings fixed.",
+          "reads": [
+            "repo",
+            "checkout",
+            "workspace",
+            "pr",
+            "headSha",
+            "verdict.md"
+          ],
+          "writes": [
+            "headSha",
+            "fixedFindings"
+          ],
+          "brief": "Fix each finding verdict.md asks to fix, test first and through the production path, on the pull request's own branch. Push, wait for green CI on the new head with a background until-loop, and return that head and the findings fixed. Re-run only failed jobs on a flake. Always pass --repo to gh.",
+          "outcomes": [
+            {
+              "event": "criticalFixed",
+              "description": "The lane's fix of the critical finding has green CI on the new head.",
+              "requires": [
+                "headSha",
+                "fixedFindings"
+              ],
+              "set": {
+                "fixed": "vars.fixed + [vars.pr + \": \" + outputs.fixedFindings]"
+              }
+            }
+          ],
+          "next": {
+            "criticalFixed": "Review",
+            "failed": "Park",
+            "checkFailed": "Park"
+          }
+        },
+        {
+          "id": "Target",
+          "kind": "decision",
+          "src": "Leave the version pull request that would release it open",
+          "description": "Route the pull request that passed the gate by what it is.",
+          "outcome": "Who merges the pull request is known, and whether it stays open for a first publish.",
+          "reads": [
+            "stage",
+            "firstPublish?"
+          ],
+          "branches": [
+            {
+              "event": "issuePassed",
+              "description": "The decision read an issue's pull request.",
+              "when": "vars.stage == \"issue\"",
+              "example": {
+                "stage": "issue"
+              }
+            },
+            {
+              "event": "newPackage",
+              "description": "The decision read a version pull request with a brand-new package.",
+              "when": "has(vars.firstPublish) && vars.firstPublish",
+              "example": {
+                "stage": "release",
+                "firstPublish": true
+              }
+            },
+            {
+              "event": "releasePassed",
+              "description": "The decision read a version pull request of packages npm already has.",
+              "when": "true",
+              "example": {
+                "stage": "release",
+                "firstPublish": false
+              }
+            }
+          ],
+          "next": {
+            "issuePassed": "Merge",
+            "newPackage": "Park",
+            "releasePassed": "MergeVersion"
+          }
+        },
+        {
+          "id": "Merge",
+          "kind": "agent",
+          "role": "lane",
+          "uses": [
+            "tracker",
+            "registry"
+          ],
+          "tools": [
+            "Read",
+            "Bash"
+          ],
+          "tier": "normal",
+          "effort": "medium",
+          "src": "the lane posts the record, merges with `expectedHeadSha`, closes the issue",
+          "description": "Post the gate record, merge the pull request at its approved head and close the issue.",
+          "outcome": "mergeState and issueState, read back, show the pull request merged and the issue closed.",
+          "reads": [
+            "repo",
+            "pr",
+            "headSha",
+            "issue",
+            "verdict.md"
+          ],
+          "writes": [
+            "mergeState",
+            "issueState",
+            "waitingOn"
+          ],
+          "brief": "Post verdict.md's record rows and gate line on pr, then merge it with headSha as expectedHeadSha (gh pr merge --squash --match-head-commit). Close the issue. Read both back and return their states. Always pass --repo to gh. When the change depends on a lower layer's version that is not released yet, first wait until npm view shows that version, with a background until-loop with a long timeout; when that release waits on the human or does not come, merge nothing and say in waitingOn which version is missing and the steps to take.",
+          "outcomes": [
+            {
+              "event": "issueMerged",
+              "description": "The lane's pull request is merged and its issue closed.",
+              "requires": [
+                "mergeState",
+                "issueState"
+              ],
+              "check": "outputs.mergeState == \"MERGED\" && outputs.issueState == \"CLOSED\"",
+              "message": "The pull request must read back MERGED and the issue CLOSED.",
+              "example": {
+                "mergeState": "MERGED",
+                "issueState": "CLOSED"
+              },
+              "counterExample": {
+                "mergeState": "OPEN"
+              },
+              "set": {
+                "handled": "vars.handled + [vars.issue]",
+                "merged": "vars.merged + [vars.issue]",
+                "rows": "vars.rows + [{\"issue\": vars.issue, \"pr\": vars.pr, \"status\": \"merged\"}]"
+              }
+            },
+            {
+              "event": "lowerLayerMissing",
+              "description": "The change depends on a lower layer's version that npm does not serve.",
+              "requires": [
+                "waitingOn"
+              ],
+              "check": "!has(outputs.mergeState) || outputs.mergeState != \"MERGED\"",
+              "message": "A merged pull request is not waiting for a lower layer.",
+              "example": {
+                "mergeState": "OPEN",
+                "waitingOn": "This needs @acme/base@1.1.0, which is not released: release it, then merge this pull request."
+              }
+            }
+          ],
+          "next": {
+            "issueMerged": "Next",
+            "failed": "Park",
+            "checkFailed": "Park",
+            "lowerLayerMissing": "Park"
+          },
+          "enters": {
+            "issueMerged": "issue.merged"
+          }
+        },
+        {
+          "id": "Park",
+          "kind": "agent",
+          "role": "session",
+          "uses": [
+            "tracker"
+          ],
+          "tools": [
+            "Read",
+            "Bash"
+          ],
+          "tier": "normal",
+          "effort": "medium",
+          "src": "left open with `Waiting on human` on its issue",
+          "description": "Leave the work open and comment Waiting on human with the exact steps.",
+          "outcome": "waitingSteps holds the exact steps posted, and waitingComment the comment's URL.",
+          "reads": [
+            "repo",
+            "ticket",
+            "pr",
+            "stage",
+            "waitingOn"
+          ],
+          "writes": [
+            "waitingSteps",
+            "waitingComment",
+            "openPr"
+          ],
+          "brief": "Comment `Waiting on human: …` on ticket with the exact steps in waitingOn, and leave pr open. When waitingOn is empty, the step before could not finish: read ticket and pr, and write the exact steps the human must take. When ticket names only a repository, comment on its open version pull request, else on the last issue merged there. Return the steps as posted and the comment's URL. Always pass --repo to gh. Return in openPr the pull request that stays open for this work, looking for one when pr is empty; an empty text when there is none. Never merge it.",
+          "outcomes": [
+            {
+              "event": "parked",
+              "description": "The ticket carries the Waiting on human comment.",
+              "requires": [
+                "waitingSteps",
+                "waitingComment"
+              ],
+              "set": {
+                "waitingList": "vars.waitingList + [vars.ticket + \": \" + outputs.waitingSteps]",
+                "handled": "vars.stage == \"issue\" ? vars.handled + [vars.issue] : vars.handled",
+                "rows": "vars.stage == \"issue\" ? vars.rows + [{\"issue\": vars.issue, \"pr\": (has(outputs.openPr) ? outputs.openPr : vars.pr), \"status\": \"waiting on human\"}] : vars.rows",
+                "pr": "(has(outputs.openPr) ? outputs.openPr : vars.pr)"
+              }
+            }
+          ],
+          "next": {
+            "parked": "Rest",
+            "failed": "LaneResult",
+            "checkFailed": "LaneResult"
+          },
+          "enters": {
+            "parked": "issue.waiting"
+          }
+        },
+        {
+          "id": "Rest",
+          "kind": "decision",
+          "src": "A pull request left open blocks the branch",
+          "description": "Route the lane by what the parked work leaves it.",
+          "outcome": "Whether the lane needs another branch is known: only when a pull request stays open and issues are left.",
+          "reads": [
+            "stage",
+            "pr",
+            "issues",
+            "handled"
+          ],
+          "branches": [
+            {
+              "event": "releaseWaits",
+              "description": "The decision read the release as the parked work.",
+              "when": "vars.stage == \"release\"",
+              "example": {
+                "stage": "release"
+              }
+            },
+            {
+              "event": "branchBlocked",
+              "description": "The decision read an open pull request with issues left.",
+              "when": "vars.pr != \"\" && params.issues.exists(i, !(i.ref in vars.handled))",
+              "example": {
+                "stage": "issue",
+                "pr": "acme/core#21",
+                "handled": [
+                  "acme/core#12"
+                ],
+                "issues": [
+                  {
+                    "ref": "acme/core#12",
+                    "title": "parseAmount accepts blank text as 0"
+                  },
+                  {
+                    "ref": "acme/core#14",
+                    "title": "parseList should trim its items"
+                  }
+                ]
+              }
+            },
+            {
+              "event": "branchNotNeeded",
+              "description": "The decision read no need of another branch.",
+              "when": "true",
+              "example": {
+                "stage": "issue",
+                "pr": "",
+                "handled": [
+                  "acme/core#12"
+                ],
+                "issues": [
+                  {
+                    "ref": "acme/core#12",
+                    "title": "parseAmount accepts blank text as 0"
+                  },
+                  {
+                    "ref": "acme/core#14",
+                    "title": "parseList should trim its items"
+                  }
+                ]
+              }
+            }
+          ],
+          "next": {
+            "releaseWaits": "LaneResult",
+            "branchBlocked": "AskBranch",
+            "branchNotNeeded": "Next"
+          }
+        },
+        {
+          "id": "AskBranch",
+          "kind": "form",
+          "role": "human",
+          "src": "Ask the human for another branch name before starting the rest of that lane",
+          "description": "Give another branch name for the rest of the lane.",
+          "outcome": "branch holds the new name, or waitingList each remaining issue, which waits for one.",
+          "reads": [
+            "repo",
+            "branch",
+            "pr",
+            "waitingSteps",
+            "issues",
+            "handled",
+            "rows"
+          ],
+          "writes": [
+            "branch",
+            "waitingList",
+            "handled",
+            "rows"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "${vars.pr} stays open in ${params.repo} and blocks the branch ${vars.branch}:\n\n${vars.waitingSteps}\n\nWhich other branch may the lane use for its remaining issues?",
+            "fields": [
+              {
+                "name": "branch",
+                "type": "string",
+                "description": "A branch name other than the blocked one.",
+                "example": "claude/followups-2"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "branchGiven",
+              "description": "The human gave another branch name.",
+              "when": "trim(answer.branch) != vars.branch",
+              "require": [
+                "branch"
+              ],
+              "message": "Give a branch name other than the blocked one.",
+              "set": {
+                "branch": "trim(answer.branch)"
+              }
+            },
+            {
+              "event": "noBranch",
+              "declined": true,
+              "description": "The human gave no other branch name.",
+              "set": {
+                "waitingList": "vars.waitingList + params.issues.filter(i, !(i.ref in vars.handled)).map(i, i.ref + \": not started, give another branch name for it\")",
+                "rows": "vars.rows + params.issues.filter(i, !(i.ref in vars.handled)).map(i, {\"issue\": i.ref, \"pr\": \"\", \"status\": \"waiting on human\"})",
+                "handled": "params.issues.map(i, i.ref)"
+              }
+            }
+          ],
+          "next": {
+            "branchGiven": "Next",
+            "noBranch": "Next"
+          }
+        },
+        {
+          "id": "VersionPr",
+          "kind": "agent",
+          "role": "lane",
+          "uses": [
+            "tracker",
+            "registry"
+          ],
+          "tools": [
+            "Read",
+            "Bash"
+          ],
+          "tier": "normal",
+          "effort": "medium",
+          "src": "A lane's last step hands back its repository's version pull request",
+          "description": "Hand back the repository's version pull request.",
+          "outcome": "pr, headSha, versions and firstPublish describe the version pull request, when there is one; for a first publish waitingOn holds `first publish of <package>` with the repository's own steps.",
+          "reads": [
+            "repo",
+            "checkout",
+            "releaseMechanics",
+            "notes",
+            "merged"
+          ],
+          "writes": [
+            "pr",
+            "headSha",
+            "versions",
+            "firstPublish",
+            "waitingOn"
+          ],
+          "brief": "Find the repository's open version pull request (\"version packages\") as releaseMechanics says, wait for green CI on its head, and return it, its head and the package versions it releases as name@version. Set firstPublish to true when npm view shows that one of its packages was never published; then write in waitingOn `first publish of <package>` and the repository's own steps from its PUBLISHING.md: a human must publish the first version and add the npm trusted publisher, and the version pull request stays open until then, because its publish would 404. When the merged issues left nothing to release, say so. Always pass --repo to gh.",
+          "outcomes": [
+            {
+              "event": "versionHandedBack",
+              "description": "The lane's version pull request, of packages npm already has, has green CI on its head.",
+              "requires": [
+                "pr",
+                "headSha",
+                "versions"
+              ],
+              "check": "has(outputs.firstPublish) && !outputs.firstPublish && size(outputs.versions) > 0",
+              "message": "Return the versions; when one is a first publish, send firstPublishFound.",
+              "example": {
+                "pr": "acme/core#23",
+                "headSha": "d23d23d",
+                "versions": [
+                  "@acme/core@1.4.0",
+                  "@acme/core-cli@1.4.0"
+                ],
+                "firstPublish": false
+              },
+              "counterExample": {
+                "firstPublish": true
+              },
+              "set": {
+                "ticket": "outputs.pr"
+              }
+            },
+            {
+              "event": "firstPublishFound",
+              "description": "The lane's version pull request, with green CI on its head, would release a brand-new package.",
+              "requires": [
+                "pr",
+                "headSha",
+                "versions",
+                "waitingOn"
+              ],
+              "check": "has(outputs.firstPublish) && outputs.firstPublish && outputs.waitingOn.contains(\"first publish of \")",
+              "message": "firstPublish is true and waitingOn starts with `first publish of <package>`.",
+              "example": {
+                "pr": "acme/core#23",
+                "headSha": "d23d23d",
+                "versions": [
+                  "@acme/core@1.4.0",
+                  "@acme/core-cli@1.0.0"
+                ],
+                "firstPublish": true,
+                "waitingOn": "first publish of @acme/core-cli: run npm publish --access public, add its trusted publisher, then merge acme/core#23."
+              },
+              "set": {
+                "ticket": "outputs.pr"
+              }
+            },
+            {
+              "event": "noRelease",
+              "description": "The lane found nothing to release.",
+              "set": {
+                "releaseState": "\"none\""
+              }
+            }
+          ],
+          "next": {
+            "versionHandedBack": "Gate",
+            "noRelease": "LaneResult",
+            "failed": "Park",
+            "checkFailed": "Park",
+            "firstPublishFound": "Gate"
+          }
+        },
+        {
+          "id": "MergeVersion",
+          "kind": "agent",
+          "role": "session",
+          "uses": [
+            "tracker",
+            "registry"
+          ],
+          "tools": [
+            "Read",
+            "Bash"
+          ],
+          "tier": "normal",
+          "effort": "medium",
+          "src": "merge it, then wait for the `publish` job on the merge commit",
+          "description": "Post the gate record and merge the version pull request.",
+          "outcome": "mergeState, read back, shows it merged, and mergeCommit names the merge commit.",
+          "reads": [
+            "repo",
+            "pr",
+            "headSha",
+            "verdict.md"
+          ],
+          "writes": [
+            "mergeState",
+            "mergeCommit",
+            "waitingOn"
+          ],
+          "brief": "Post verdict.md's record rows and gate line on pr, merge it with headSha as expectedHeadSha (gh pr merge --squash --match-head-commit), read it back and return its state and merge commit. Always pass --repo to gh. When the change depends on a lower layer's version that is not released yet, first wait until npm view shows that version, with a background until-loop with a long timeout; when that release waits on the human or does not come, merge nothing and say in waitingOn which version is missing and the steps to take.",
+          "outcomes": [
+            {
+              "event": "versionMerged",
+              "description": "The version pull request is merged.",
+              "requires": [
+                "mergeState",
+                "mergeCommit"
+              ],
+              "check": "outputs.mergeState == \"MERGED\"",
+              "message": "The pull request must read back MERGED.",
+              "example": {
+                "mergeState": "MERGED",
+                "mergeCommit": "c23c23c"
+              },
+              "counterExample": {
+                "mergeState": "OPEN"
+              }
+            },
+            {
+              "event": "lowerLayerMissing",
+              "description": "The change depends on a lower layer's version that npm does not serve.",
+              "requires": [
+                "waitingOn"
+              ],
+              "check": "!has(outputs.mergeState) || outputs.mergeState != \"MERGED\"",
+              "message": "A merged pull request is not waiting for a lower layer.",
+              "example": {
+                "mergeState": "OPEN",
+                "waitingOn": "This needs @acme/base@1.1.0, which is not released: release it, then merge this pull request."
+              }
+            }
+          ],
+          "next": {
+            "versionMerged": "WatchPublish",
+            "failed": "Park",
+            "checkFailed": "Park",
+            "lowerLayerMissing": "Park"
+          },
+          "enters": {
+            "versionMerged": "release.merged"
+          }
+        },
+        {
+          "id": "WatchPublish",
+          "kind": "agent",
+          "role": "session",
+          "uses": [
+            "tracker",
+            "registry"
+          ],
+          "tools": [
+            "Read",
+            "Bash"
+          ],
+          "tier": "normal",
+          "effort": "medium",
+          "src": "wait for the `publish` job on the merge commit, using a background until-loop",
+          "description": "Wait for the publish job on the merge commit, then confirm with npm view that npm serves the new versions.",
+          "outcome": "served holds every new version as npm view shows it, or waitingOn the steps the human must take.",
+          "reads": [
+            "repo",
+            "mergeCommit",
+            "versions",
+            "releaseMechanics",
+            "filed"
+          ],
+          "writes": [
+            "publishConclusion",
+            "served",
+            "waitingOn",
+            "newIssues"
+          ],
+          "brief": "Wait for the publish job on mergeCommit with a background until-loop with a long timeout: a poller in the foreground hits the 10-minute limit. When a failure looks transient, re-run only the failed job, once. When it fails with a 404 for a package that already exists, npm has no trusted publisher for this repository, and the job holds back that package's dependents too: put in waitingOn the `npm trust github …` commands and \"re-run the failed publish job\"; no code change is needed. When it fails for another reason, put in waitingOn what failed and the steps to take. When it is green, that is not proof that npm serves the versions: run npm view for each package of versions and return in served those shown at that version, as name@version; give npm a few minutes to propagate; when one is still missing, name it in waitingOn with the steps to take. Always pass --repo to gh. A real defect found this way is not fixed here: file it as a new issue in the project's tracker after a duplicate check, and return it in newIssues.",
+          "outcomes": [
+            {
+              "event": "versionsServed",
+              "description": "npm serves every new version.",
+              "requires": [
+                "publishConclusion",
+                "served"
+              ],
+              "check": "outputs.publishConclusion == \"success\" && vars.versions.all(v, v in outputs.served)",
+              "message": "The publish job must have concluded success and every version of versions must be in served.",
+              "example": {
+                "served": [
+                  "@acme/core@1.4.0",
+                  "@acme/core-cli@1.4.0"
+                ],
+                "publishConclusion": "success"
+              },
+              "counterExample": {
+                "served": [
+                  "@acme/core@1.3.0"
+                ]
+              },
+              "set": {
+                "releaseState": "\"served\""
+              }
+            },
+            {
+              "event": "publisherMissing",
+              "description": "The publish job got a 404 for a package that already exists.",
+              "requires": [
+                "publishConclusion",
+                "waitingOn"
+              ],
+              "check": "outputs.publishConclusion != \"success\" && outputs.waitingOn.contains(\"npm trust github\") && outputs.waitingOn.contains(\"re-run the failed publish job\")",
+              "message": "waitingOn needs the `npm trust github` commands and \"re-run the failed publish job\".",
+              "example": {
+                "publishConclusion": "failure",
+                "waitingOn": "Run npm trust github @acme/core --repo acme/core --file ci.yml, then re-run the failed publish job."
+              },
+              "counterExample": {
+                "waitingOn": "Fix the code."
+              }
+            },
+            {
+              "event": "publishFailed",
+              "description": "The publish job failed for another reason than a 404.",
+              "requires": [
+                "publishConclusion",
+                "waitingOn"
+              ],
+              "check": "outputs.publishConclusion != \"success\"",
+              "message": "Return the failed job's conclusion.",
+              "example": {
+                "publishConclusion": "failure",
+                "waitingOn": "The publish job of acme/core fails in its build step: read run 901, repair it and re-run it."
+              },
+              "set": {
+                "filed": "vars.filed + (has(outputs.newIssues) ? outputs.newIssues : [])"
+              }
+            },
+            {
+              "event": "versionsMissing",
+              "description": "npm does not serve a new version.",
+              "requires": [
+                "publishConclusion",
+                "waitingOn"
+              ],
+              "example": {
+                "waitingOn": "npm does not show @acme/core@1.4.0 though the publish job is green: check the package on npm.",
+                "publishConclusion": "success"
+              },
+              "check": "outputs.publishConclusion == \"success\"",
+              "message": "When the publish job is not green, say that it failed.",
+              "set": {
+                "filed": "vars.filed + (has(outputs.newIssues) ? outputs.newIssues : [])"
+              }
+            }
+          ],
+          "next": {
+            "versionsServed": "LaneResult",
+            "publisherMissing": "Park",
+            "publishFailed": "Park",
+            "versionsMissing": "Park",
+            "failed": "Park",
+            "checkFailed": "Park"
+          },
+          "enters": {
+            "versionsServed": "release.served"
+          }
+        },
+        {
+          "id": "LaneResult",
+          "kind": "write",
+          "src": "The lane then stops for that repository and hands back",
+          "description": "Put the lane's results in the run's shared data.",
+          "outcome": "The shared data holds the lane's rows, findings fixed, issues filed and Waiting on human lines.",
+          "reads": [
+            "repo",
+            "issues",
+            "rows",
+            "merged",
+            "handled",
+            "waitingList",
+            "filed",
+            "fixed",
+            "releaseState",
+            "versions?"
+          ],
+          "files": [
+            {
+              "path": "lanes/${slug(params.repo)}/rows.md",
+              "shared": true,
+              "content": "${join(vars.rows.map(r, \"| \" + r.issue + \" | \" + (r.pr == \"\" ? \"none\" : r.pr) + \" (\" + r.status + \") | \" + (r.status == \"merged\" && vars.releaseState == \"served\" ? join(vars.versions, \", \") : (r.status == \"merged\" && vars.releaseState == \"none\" ? \"nothing to release\" : \"not released\")) + \" |\\n\"), \"\")}${join(params.issues.filter(i, !(i.ref in vars.handled)).map(i, \"| \" + i.ref + \" | not finished | not released |\\n\"), \"\")}"
+            },
+            {
+              "path": "lanes/${slug(params.repo)}/fixed.md",
+              "shared": true,
+              "content": "${join(vars.fixed.map(f, \"- \" + f + \"\\n\"), \"\")}"
+            },
+            {
+              "path": "lanes/${slug(params.repo)}/filed.md",
+              "shared": true,
+              "content": "${join(vars.filed.map(f, \"- \" + f + \"\\n\"), \"\")}"
+            },
+            {
+              "path": "lanes/${slug(params.repo)}/waiting.md",
+              "shared": true,
+              "content": "${join(vars.waitingList.map(w, \"Waiting on human: \" + w + \"\\n\"), \"\")}${join(params.issues.filter(i, !(i.ref in vars.handled)).map(i, \"Waiting on human: \" + i.ref + \" is not finished\\n\"), \"\")}${vars.releaseState == \"open\" ? \"Waiting on human: the release of \" + params.repo + \" is not finished\\n\" : \"\"}"
+            }
+          ],
+          "event": "resultShared",
+          "eventDescription": "The handler wrote the lane's results to the shared data.",
+          "next": {
+            "resultShared": "LaneEnd"
+          }
+        },
+        {
+          "id": "LaneEnd",
+          "kind": "decision",
+          "src": "Done for a pull request when it is merged with its record posted",
+          "description": "End the lane by what is left of it.",
+          "outcome": "How the lane ended is known: done only when every issue is merged and its release settled.",
+          "reads": [
+            "issues",
+            "merged",
+            "waitingList",
+            "releaseState"
+          ],
+          "branches": [
+            {
+              "event": "released",
+              "description": "The decision read every issue merged and npm serving the release.",
+              "when": "size(vars.waitingList) == 0 && size(vars.merged) == size(params.issues) && vars.releaseState == \"served\"",
+              "example": {
+                "waitingList": [],
+                "merged": [
+                  "acme/core#12",
+                  "acme/core#14"
+                ],
+                "releaseState": "served",
+                "issues": [
+                  {
+                    "ref": "acme/core#12",
+                    "title": "parseAmount accepts blank text as 0"
+                  },
+                  {
+                    "ref": "acme/core#14",
+                    "title": "parseList should trim its items"
+                  }
+                ]
+              }
+            },
+            {
+              "event": "nothingToRelease",
+              "description": "The decision read every issue merged and no release to make.",
+              "when": "size(vars.waitingList) == 0 && size(vars.merged) == size(params.issues) && vars.releaseState == \"none\"",
+              "example": {
+                "waitingList": [],
+                "merged": [
+                  "acme/core#12",
+                  "acme/core#14"
+                ],
+                "releaseState": "none",
+                "issues": [
+                  {
+                    "ref": "acme/core#12",
+                    "title": "parseAmount accepts blank text as 0"
+                  },
+                  {
+                    "ref": "acme/core#14",
+                    "title": "parseList should trim its items"
+                  }
+                ]
+              }
+            },
+            {
+              "event": "waiting",
+              "description": "The decision read work left for the human.",
+              "when": "true",
+              "example": {
+                "waitingList": [
+                  "acme/core#12: decide"
+                ],
+                "merged": [
+                  "acme/core#14"
+                ],
+                "releaseState": "served",
+                "issues": [
+                  {
+                    "ref": "acme/core#12",
+                    "title": "parseAmount accepts blank text as 0"
+                  },
+                  {
+                    "ref": "acme/core#14",
+                    "title": "parseList should trim its items"
+                  }
+                ]
+              }
+            }
+          ],
+          "next": {
+            "released": "released",
+            "nothingToRelease": "nothingToRelease",
+            "waiting": "waiting"
+          }
+        }
+      ],
+      "loops": [
+        {
+          "id": "passes",
+          "step": "Judge",
+          "event": "criticalFound",
+          "bound": 2,
+          "src": "at most three passes",
+          "exhausted": {
+            "event": "criticalStillOpen",
+            "description": "The check found a critical finding still open after three passes.",
+            "src": "when a critical finding is still open after three passes"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "released",
+          "description": "Every issue is merged and closed, and npm serves the release.",
+          "success": true,
+          "src": "merged and closed",
+          "outputs": []
+        },
+        {
+          "event": "nothingToRelease",
+          "description": "Every issue is merged and closed, and there was nothing to release.",
+          "success": true,
+          "src": "merged and closed",
+          "outputs": []
+        },
+        {
+          "event": "waiting",
+          "description": "Some of the lane's work waits on the human.",
+          "success": false,
+          "src": "The lane then stops for that repository and hands back",
+          "outputs": []
+        }
+      ],
+      "entities": [
+        {
+          "id": "issue",
+          "description": "A follow-up issue.",
+          "src": "the per-project issues a research ticket, a spec or a review filed",
+          "states": [
+            {
+              "id": "open",
+              "fact": "The issue is open in its lane.",
+              "src": "it is open"
+            },
+            {
+              "id": "handedBack",
+              "fact": "The issue's pull request has green CI and is handed back.",
+              "src": "A lane hands back"
+            },
+            {
+              "id": "merged",
+              "fact": "The pull request is merged and the issue closed.",
+              "src": "merged and closed"
+            },
+            {
+              "id": "waiting",
+              "fact": "The Waiting on human comment is posted.",
+              "src": "left open with `Waiting on human` on its issue"
+            }
+          ]
+        },
+        {
+          "id": "release",
+          "description": "The repository's release.",
+          "src": "Release each repository",
+          "states": [
+            {
+              "id": "unreleased",
+              "fact": "The merged fixes are not on npm.",
+              "src": "Release each repository"
+            },
+            {
+              "id": "merged",
+              "fact": "The version pull request is merged.",
+              "src": "merge it, then wait"
+            },
+            {
+              "id": "served",
+              "fact": "npm view shows the new versions.",
+              "src": "Confirm the new versions with `npm view`"
+            }
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "name": "lanes/${slug(params.repo)}/rows.md",
+          "src": "a table of issue"
+        },
+        {
+          "name": "lanes/${slug(params.repo)}/fixed.md",
+          "src": "the gate findings that were fixed before merging"
+        },
+        {
+          "name": "lanes/${slug(params.repo)}/filed.md",
+          "src": "every issue filed along the way"
+        },
+        {
+          "name": "lanes/${slug(params.repo)}/waiting.md",
+          "src": "with the exact steps the human must take"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "passCount",
+      "question": "Do the three passes of the gate count the first review?",
+      "options": [
+        "Yes: the first review and at most two re-verifications",
+        "No: the first review and at most three re-verifications"
+      ],
+      "default": "Yes: the first review and at most two re-verifications",
+      "src": "at most three passes"
+    },
+    {
+      "id": "layerOrder",
+      "question": "Lower layers merge and release first, yet every lane starts at once. Must a higher layer's lane wait for the lower ones' release?",
+      "options": [
+        "No: the lanes run side by side and the order only ranks them",
+        "Yes: a layer's lanes start once the lower layer is released"
+      ],
+      "default": "No: the lanes run side by side and the order only ranks them",
+      "src": "so lower layers merge and release first"
+    },
+    {
+      "id": "noRootTicket",
+      "question": "When the human names only a list of issues, where do the checkpoint and the handoff go?",
+      "options": [
+        "Only into the report to the human",
+        "On a new root ticket the session files"
+      ],
+      "default": "Only into the report to the human",
+      "src": "Checkpoint the root ticket first"
+    },
+    {
+      "id": "noBranchName",
+      "question": "What happens to the rest of a lane when the human gives no other branch name?",
+      "options": [
+        "The lane ends and its remaining issues and release wait on the human",
+        "The lane skips the remaining issues but still releases what merged"
+      ],
+      "default": "The lane ends and its remaining issues and release wait on the human",
+      "src": "Ask the human for another branch name before starting the rest of that lane"
+    },
+    {
+      "id": "publishTrouble",
+      "question": "What happens when the publish job fails for another reason than a 404, or is green but npm does not show the versions?",
+      "options": [
+        "It waits on the human with what failed",
+        "The session files an issue and a lane fixes it"
+      ],
+      "default": "It waits on the human with what failed",
+      "src": "A green job is not proof that npm serves the versions"
+    },
+    {
+      "id": "laneStuck",
+      "question": "What happens when a lane or a reviewer cannot finish its work on an issue?",
+      "options": [
+        "The issue waits on the human and the lane goes on",
+        "The whole run stops"
+      ],
+      "default": "The issue waits on the human and the lane goes on",
+      "src": "with the exact steps the human must take"
+    },
+    {
+      "id": "allSetAside",
+      "question": "How does the run end when every issue is set aside?",
+      "options": [
+        "At once, with the reasons, touching no ticket",
+        "With a checkpoint on the root ticket"
+      ],
+      "default": "At once, with the reasons, touching no ticket",
+      "src": "or is set aside with a stated reason"
+    }
+  ],
+  "departures": [
+    {
+      "what": "A lane is not split into batches of about seven issues; each issue is an agent call of its own, and the release comes once, after the last issue.",
+      "why": "The split keeps one agent's context small; a call per issue does so for any number of issues.",
+      "src": "Split a lane of more than about seven issues into sequential batches"
+    },
+    {
+      "what": "The reviewer and the pollers are not started in the background by the session: the review is a step of its own, and the lane waits for it.",
+      "why": "The engine runs the steps; each lane has its own gate, so lanes do not wait for one another's reviews.",
+      "src": "Launch"
+    }
+  ],
+  "outOfScope": [
+    {
+      "what": "The skill's name, description and disable-model-invocation header.",
+      "why": "It configures the source's own runtime.",
+      "src": "disable-model-invocation: true"
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "The four process documents, docs/projects.md, LANE-BRIEF.md and REVIEWER-BRIEF.md are read from the workspace folder.",
+      "why": "The source links them without giving their text.",
+      "src": "Read those four before step 1"
+    },
+    {
+      "what": "Out-of-scope problems a reviewer finds are filed by the session when it judges the findings.",
+      "why": "Reviewers return their findings as text.",
+      "src": "found by a lane or a reviewer"
+    },
+    {
+      "what": "A lane whose last issue is parked still releases what it merged.",
+      "why": "The version pull request has its own branch, which the open pull request does not block.",
+      "src": "A lane's last step hands back"
+    }
+  ],
+  "answers": [
+    {
+      "id": "passCount",
+      "question": "Do the three passes of the gate count the first review?",
+      "answer": "Yes: the first review and at most two re-verifications. The text says 'at most three passes' without saying whether the first counts; counting every reviewer pass is the plain and more conservative reading. If docs/process/merging.md says otherwise, it governs.",
+      "kind": "assume",
+      "applied": "Lane: the loop passes on Judge.criticalFound, bound 2; the brief of Judge."
+    },
+    {
+      "id": "layerOrder",
+      "question": "Lower layers merge and release first, yet every lane starts at once. Must a higher layer's lane wait for the lower ones' release?",
+      "answer": "No: lanes run side by side. Text: 'Start one background lane per repository, all at once.' The layer order ('so lower layers merge and release first') ranks what is ready: gate and release lower layers first. Practice, not text: where a higher layer's change actually depends on a lower layer's unreleased version, that merge or release waits for it, but the lane still starts.",
+      "kind": "fact",
+      "applied": "Followup.Lanes starts every lane at once; Lane.Merge and Lane.MergeVersion wait for a lower layer's version the change depends on, else lowerLayerMissing goes to Park."
+    },
+    {
+      "id": "noRootTicket",
+      "question": "When the human names only a list of issues, where do the checkpoint and the handoff go?",
+      "answer": "Only into the report to the human; do not file a new root ticket. Each issue still carries its own state and any 'Waiting on human' steps, and a handoff note is written only when the issues can't hold what is left.",
+      "kind": "assume",
+      "applied": "Followup.RootTicket: listOnly goes to Report."
+    },
+    {
+      "id": "noBranchName",
+      "question": "What happens to the rest of a lane when the human gives no other branch name?",
+      "answer": "The lane skips the remaining issues but still releases what merged. The remaining issues wait on the human. This is a choice: the open pull request blocks only the lane's branch and 'the rest of that lane', while the version pull request holds only merged work, so releasing it serves 'merged and closed'. The other release rules, such as first publish, still apply.",
+      "kind": "fact",
+      "applied": "Lane.AskBranch: noBranch puts the remaining issues in waitingList and goes by Next to VersionPr when an issue merged, else to LaneResult."
+    },
+    {
+      "id": "publishTrouble",
+      "question": "What happens when the publish job fails for another reason than a 404, or is green but npm does not show the versions?",
+      "answer": "It waits on the human, with what failed and the exact steps. Practice, not text: first re-run the failed job once if the failure looks transient (per 'CI flakes'), and give npm a few minutes to propagate before calling a version missing. A real defect found this way is filed as a new issue, not fixed within this run.",
+      "kind": "fact",
+      "applied": "Lane.WatchPublish: publishFailed and versionsMissing go to Park; its brief re-runs once, waits for npm and files a real defect."
+    },
+    {
+      "id": "laneStuck",
+      "question": "What happens when a lane or a reviewer cannot finish its work on an issue?",
+      "answer": "The issue waits on the human, with the exact steps, and the lane goes on. Text: each issue ends 'merged and closed, or waiting on human'. Exception from the text: if it leaves a pull request open, the branch is blocked, so the lane stops for that repository until the human gives another branch name; other lanes continue. Practice: a failed reviewer may be relaunched once, and a pull request is never merged without a completed gate.",
+      "kind": "fact",
+      "applied": "Lane: failed steps go to Park, then Rest goes on, or to AskBranch when openPr stays open; Relaunch launches a failed reviewer once more."
+    },
+    {
+      "id": "allSetAside",
+      "question": "How does the run end when every issue is set aside?",
+      "answer": "With a checkpoint on the root ticket, listing each issue and why it was set aside, plus a report to the human. This is a choice: step 6 says 'Checkpoint the root ticket first', and the reasons should be recorded where the next session will look. No lanes or handoff note are needed. With no root ticket, report to the human only.",
+      "kind": "fact",
+      "applied": "Followup.Collect: allSetAside goes to the phase SetAside, which writes report.md, checkpoints the root ticket when there is one, and ends nothingToDo."
+    }
+  ]
+}

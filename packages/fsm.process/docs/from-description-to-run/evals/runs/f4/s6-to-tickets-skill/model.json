@@ -1,0 +1,1536 @@
+{
+  "title": "To Tickets",
+  "roles": [
+    {
+      "id": "user",
+      "kind": "person",
+      "starts": true,
+      "description": "The person who wants the work broken into tickets, and approves the breakdown.",
+      "src": "Quiz the user"
+    },
+    {
+      "id": "ticket agent",
+      "kind": "agent",
+      "tier": "normal",
+      "effort": "medium",
+      "description": "Gathers the context, explores the codebase, drafts the tickets and publishes them.",
+      "src": "Break a plan, spec, or conversation into a set of **tickets**"
+    },
+    {
+      "id": "tracker",
+      "kind": "system",
+      "description": "The real issue tracker (GitHub in the fixtures), reached with its CLI as the tracker doc says.",
+      "src": "A real issue tracker (GitHub, Linear, …)",
+      "failure": {
+        "event": "trackerDown",
+        "description": "The tracker refused the calls; the run stops and says what was and was not published, with the identifiers of the issues already created.",
+        "src": "(owner) Stop and say what was and was not published, giving the identifiers of issues already created"
+      },
+      "fake": {
+        "tool": "gh",
+        "responses": [
+          {
+            "match": "^auth status",
+            "stdout": "github.com\n  ✓ Logged in to github.com account ticket-bot\n"
+          },
+          {
+            "match": "^repo view",
+            "stdout": "{\"nameWithOwner\":\"acme/shop\"}\n"
+          },
+          {
+            "match": "^label list",
+            "stdout": "ready-for-agent\tFully specified, an agent can take it\t#0E8A16\nneeds-triage\tNot looked at yet\t#FBCA04\n"
+          },
+          {
+            "match": "^issue view (?=.*\\b42\\b)(?=.*--json)",
+            "stdout": "{\"number\":42,\"title\":\"Gift messages on orders\",\"state\":\"OPEN\",\"url\":\"https://github.com/acme/shop/issues/42\",\"labels\":[],\"body\":\"A customer can add a gift message to an order at checkout. The warehouse sees the message on the packing slip.\",\"comments\":[{\"author\":{\"login\":\"dana\"},\"body\":\"Keep it to 200 characters: the slip has no room for more.\"}]}\n"
+          },
+          {
+            "match": "^issue view (?=.*\\b42\\b)",
+            "stdout": "title:\tGift messages on orders\nstate:\tOPEN\nauthor:\tdana\nlabels:\t\ncomments:\t1\nnumber:\t42\nurl:\thttps://github.com/acme/shop/issues/42\n--\nA customer can add a gift message to an order at checkout. The warehouse sees the message on the packing slip.\n--\nauthor:\tdana\n--\nKeep it to 200 characters: the slip has no room for more.\n--\n"
+          },
+          {
+            "match": "^issue create ",
+            "once": true,
+            "unless": "created101",
+            "sets": "created101",
+            "keep": "issue101",
+            "stdout": "https://github.com/acme/shop/issues/101\n"
+          },
+          {
+            "match": "^issue create ",
+            "once": true,
+            "unless": "created102",
+            "sets": "created102",
+            "keep": "issue102",
+            "stdout": "https://github.com/acme/shop/issues/102\n"
+          },
+          {
+            "match": "^issue create ",
+            "once": true,
+            "unless": "created103",
+            "sets": "created103",
+            "keep": "issue103",
+            "stdout": "https://github.com/acme/shop/issues/103\n"
+          },
+          {
+            "match": "^issue create ",
+            "once": true,
+            "unless": "created104",
+            "sets": "created104",
+            "keep": "issue104",
+            "stdout": "https://github.com/acme/shop/issues/104\n"
+          },
+          {
+            "match": "^issue view (?=.*\\b101\\b)",
+            "when": "created101",
+            "stdout": "number:\t101\nstate:\tOPEN\nlabels:\tready-for-agent\nurl:\thttps://github.com/acme/shop/issues/101\n--\n{{kept.issue101}}\n"
+          },
+          {
+            "match": "^issue view (?=.*\\b102\\b)",
+            "when": "created102",
+            "stdout": "number:\t102\nstate:\tOPEN\nlabels:\tready-for-agent\nurl:\thttps://github.com/acme/shop/issues/102\n--\n{{kept.issue102}}\n"
+          },
+          {
+            "match": "^issue view (?=.*\\b103\\b)",
+            "when": "created103",
+            "stdout": "number:\t103\nstate:\tOPEN\nlabels:\tready-for-agent\nurl:\thttps://github.com/acme/shop/issues/103\n--\n{{kept.issue103}}\n"
+          },
+          {
+            "match": "^issue view (?=.*\\b104\\b)",
+            "when": "created104",
+            "stdout": "number:\t104\nstate:\tOPEN\nlabels:\tready-for-agent\nurl:\thttps://github.com/acme/shop/issues/104\n--\n{{kept.issue104}}\n"
+          },
+          {
+            "match": "^issue list",
+            "when": "created102",
+            "stdout": "102\tOPEN\t(created in this run)\tready-for-agent\n101\tOPEN\t(created in this run)\tready-for-agent\n42\tOPEN\tGift messages on orders\t\n"
+          },
+          {
+            "match": "^issue list",
+            "unless": "created102",
+            "stdout": "42\tOPEN\tGift messages on orders\t\n"
+          },
+          {
+            "match": "^api (?=.*POST).*repos/acme/shop/issues/42/sub_issues",
+            "sets": "subIssues",
+            "stdout": "{\"number\":42,\"title\":\"Gift messages on orders\",\"state\":\"open\"}\n"
+          },
+          {
+            "match": "^api .*repos/acme/shop/issues/42/sub_issues",
+            "when": "subIssues",
+            "stdout": "[{\"id\":900101,\"number\":101},{\"id\":900102,\"number\":102}]\n"
+          },
+          {
+            "match": "^api .*repos/acme/shop/issues/42/sub_issues",
+            "unless": "subIssues",
+            "stdout": "[]\n"
+          },
+          {
+            "match": "^api (?=.*POST).*repos/acme/shop/issues/102/dependencies/blocked_by",
+            "sets": "blocked102",
+            "stdout": "{\"number\":102,\"state\":\"open\"}\n"
+          },
+          {
+            "match": "^api (?=.*POST).*repos/acme/shop/issues/(10[134])/dependencies/blocked_by",
+            "stdout": "{\"number\":{{1}},\"state\":\"open\"}\n"
+          },
+          {
+            "match": "^api .*repos/acme/shop/issues/102/dependencies/blocked_by",
+            "when": "blocked102",
+            "stdout": "[{\"id\":900101,\"number\":101}]\n"
+          },
+          {
+            "match": "^api .*repos/acme/shop/issues/10[1-4]/dependencies/blocked_by",
+            "stdout": "[]\n"
+          },
+          {
+            "match": "^api (?=.*(--jq|-q) \\.id\\b).*repos/acme/shop/issues/(10[1-4])\\b",
+            "stdout": "900{{2}}\n"
+          },
+          {
+            "match": "^api repos/acme/shop/issues/(10[1-4])$",
+            "stdout": "{\"id\":900{{1}},\"number\":{{1}},\"state\":\"open\",\"labels\":[{\"name\":\"ready-for-agent\"}]}\n"
+          }
+        ]
+      }
+    },
+    {
+      "id": "codebase",
+      "kind": "system",
+      "description": "The checkout of the project's repository: its code, glossary, ADRs, tracker doc, and the .scratch folder of local tickets.",
+      "src": "Explore the codebase (optional)",
+      "failure": {
+        "description": "An exploration that fails is skipped, being optional; any other step that cannot use the repository stops the run, and problem.md says so.",
+        "src": "Explore the codebase (optional)"
+      },
+      "fake": {
+        "param": "repo",
+        "at": "shop",
+        "git": "shop",
+        "files": {
+          "shop/CONTEXT.md": "# Glossary\n\n- **Order**: what a customer has paid for. Never \"purchase\".\n- **Packing slip**: the sheet the warehouse prints for an order.\n- **Checkout**: the page where a cart becomes an order.\n",
+          "shop/docs/adr/0001-orders-are-append-only.md": "# Orders are append-only\n\nAn order's row is never updated once paid. Anything a customer adds to an order is given at checkout.\n",
+          "shop/docs/agents/issue-tracker.md": "# Issue tracker\n\nIssues live in GitHub, repository `acme/shop`. Use the `gh` CLI.\n\n- Read: `gh issue view <n> -R acme/shop --comments`\n- List: `gh issue list -R acme/shop`\n- Create: `gh issue create -R acme/shop --title <t> --body-file <f> --label <l>` (prints the issue's URL)\n- An issue's database id: `gh api repos/acme/shop/issues/<n> --jq .id`\n- Block natively: `gh api -X POST repos/acme/shop/issues/<n>/dependencies/blocked_by -F issue_id=<database id of the blocker>`\n- Make a sub-issue: `gh api -X POST repos/acme/shop/issues/<parent n>/sub_issues -F sub_issue_id=<database id of the child>`\n- Read either back with the same path and no `-X POST`.\n\nWhere the project is set to local files, tickets are files under `.scratch/<feature-slug>/issues/`.\n",
+          "shop/src/checkout.js": "import { saveOrder } from './orders.js'\n\nexport function checkout(cart, customer) {\n  return saveOrder({ customer, lines: cart.lines })\n}\n",
+          "shop/src/orders.js": "const orders = []\n\nexport function saveOrder(order) {\n  orders.push({ id: orders.length + 1, ...order })\n  return orders.at(-1)\n}\n",
+          "shop/src/packing-slip.js": "export function packingSlip(order) {\n  return order.lines.map((l) => `${l.count} x ${l.name}`).join('\\n')\n}\n"
+        }
+      }
+    }
+  ],
+  "processes": [
+    {
+      "name": "ToTickets",
+      "description": "Break a plan, spec or conversation into tracer-bullet tickets, each with its blocking edges, and publish them to the configured tracker.",
+      "outcome": "published lists the approved tickets on the tracker with their blocking edges; else the end says why there are none, and problem.md says which tickets a failed publication may have left on the tracker.",
+      "src": "Break a plan, spec, or the current conversation into a set of tracer-bullet tickets",
+      "parameters": [
+        {
+          "name": "request",
+          "schema": {
+            "type": "string"
+          },
+          "example": "Break the gift message feature into tickets: customers add a message to an order at checkout, and the warehouse sees it on the packing slip.",
+          "description": "The plan, spec or conversation to break down, as it stands in the conversation.",
+          "src": "Work from whatever is already in the conversation context"
+        },
+        {
+          "name": "reference",
+          "schema": {
+            "type": "string"
+          },
+          "example": "42",
+          "description": "A spec path, an issue number or a URL passed as an argument; empty when none was passed.",
+          "src": "If the user passes a reference (a spec path, an issue number or URL) as an argument"
+        },
+        {
+          "name": "tracker",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "real",
+              "local",
+              "none"
+            ]
+          },
+          "example": "real",
+          "description": "The configured tracker: a real issue tracker, local files, or none when it was not provided.",
+          "src": "The issue tracker and triage label vocabulary should have been provided to you"
+        },
+        {
+          "name": "trackerDoc",
+          "schema": {
+            "type": "string"
+          },
+          "default": "docs/agents/issue-tracker.md",
+          "description": "The path in the repository of the document that gives the tracker's operations.",
+          "src": "tracker doc's operation"
+        },
+        {
+          "name": "triageLabels",
+          "schema": {
+            "type": "string"
+          },
+          "example": "ready-for-agent: fully specified, an agent can take it; needs-triage: not looked at yet",
+          "description": "The triage label vocabulary; empty when it was not provided.",
+          "src": "triage label vocabulary should have been provided"
+        },
+        {
+          "name": "readyLabel",
+          "schema": {
+            "type": "string"
+          },
+          "default": "ready-for-agent",
+          "description": "The triage label given to each published issue; another one when the user instructs so.",
+          "src": "Apply the `ready-for-agent` triage label unless instructed otherwise"
+        },
+        {
+          "name": "repo",
+          "schema": {
+            "type": "string"
+          },
+          "example": "shop",
+          "description": "The checkout of the codebase the work is in.",
+          "src": "understand the current state of the code"
+        },
+        {
+          "name": "codebaseNotes",
+          "schema": {
+            "type": "string"
+          },
+          "default": "",
+          "description": "What an earlier exploration of the codebase in the conversation found; empty when it was not explored yet.",
+          "src": "If you have not already explored the codebase"
+        },
+        {
+          "name": "alreadyPublished",
+          "schema": {
+            "type": "string"
+          },
+          "default": "",
+          "description": "The tickets an earlier, stopped attempt already published, with their identifiers, as its problem.md lists them; empty on a first attempt.",
+          "src": "(owner) a later attempt publishes only the rest without duplicates"
+        }
+      ],
+      "cells": [
+        {
+          "name": "setup.md",
+          "kind": "file",
+          "description": "What the user is told when the tracker or the label vocabulary was not provided.",
+          "src": "If not, tell the user to run `/setup-matt-pocock-skills`"
+        },
+        {
+          "name": "fetched.md",
+          "kind": "file",
+          "headings": [
+            "Body",
+            "Comments"
+          ],
+          "example": "# Gift messages on orders\n\n## Body\n\nA customer can add a gift message to an order at checkout. The warehouse sees the message on the packing slip.\n\n## Comments\n\n- dana: Keep it to 200 characters: the slip has no room for more.\n",
+          "description": "The full body and comments of the reference.",
+          "src": "fetch it and read its full body and comments"
+        },
+        {
+          "name": "parentIssue",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "example": "42",
+          "description": "The identifier of the existing issue the work came from; empty when the source was no issue.",
+          "src": "If the source was an existing issue"
+        },
+        {
+          "name": "currentReference",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "example": "42",
+          "description": "The reference to fetch: the one passed as an argument, or the one the user gave instead.",
+          "src": "If the user passes a reference"
+        },
+        {
+          "name": "whereLooked",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "example": "No issue 42 in acme/shop, and no file of that name in the repository.",
+          "description": "Where the agent looked for a reference it could not find.",
+          "src": "(owner) Ask the user for another reference, saying where it was looked for"
+        },
+        {
+          "name": "referenceChoice",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "another reference",
+              "conversation alone",
+              "declined"
+            ]
+          },
+          "description": "What the user decided once the reference was not found; declined when the user turned the form down.",
+          "src": "(owner) Ask the user for another reference, saying where it was looked for"
+        },
+        {
+          "name": "created",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "number",
+                "id"
+              ],
+              "properties": {
+                "number": {
+                  "type": "integer"
+                },
+                "id": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "description": "The tickets that had an issue when the tracker refused: each one's number and issue identifier; empty when none had.",
+          "src": "(owner) Stop and say what was and was not published, giving the identifiers of issues already created"
+        },
+        {
+          "name": "problem",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "example": "gh answered HTTP 503 for acme/shop; no issue was created.",
+          "description": "What the tracker refused and what it answered.",
+          "src": "(owner) Stop and say what was and was not published, giving the identifiers of issues already created"
+        },
+        {
+          "name": "problem.md",
+          "kind": "file",
+          "description": "What the user is told when the tickets could not be published: what stopped the run, the tickets already published with their identifiers, and those not published.",
+          "src": "(owner) Stop and say what was and was not published, giving the identifiers of issues already created"
+        },
+        {
+          "name": "codebase.md",
+          "kind": "file",
+          "headings": [
+            "Current state",
+            "Glossary",
+            "ADRs",
+            "Prefactoring"
+          ],
+          "example": "## Current state\n\nCheckout saves an order from the cart; the packing slip prints the order's lines.\n\n## Glossary\n\nOrder, packing slip, checkout.\n\n## ADRs\n\nOrders are append-only: a message must be given at checkout.\n\n## Prefactoring\n\nNone needed.\n",
+          "description": "What the exploration found: the current state of the code, the domain vocabulary, the ADRs of the area, and prefactoring opportunities.",
+          "src": "understand the current state of the code"
+        },
+        {
+          "name": "featureSlug",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "example": "gift-messages",
+          "description": "A short slug naming the feature: lowercase letters, digits and dashes.",
+          "src": "<feature-slug>"
+        },
+        {
+          "name": "tickets",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "number",
+                "title",
+                "kind",
+                "blockedBy",
+                "delivers",
+                "criteria"
+              ],
+              "properties": {
+                "number": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "slice",
+                    "prefactor",
+                    "expand",
+                    "migrate",
+                    "contract",
+                    "integrate"
+                  ]
+                },
+                "blockedBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                },
+                "delivers": {
+                  "type": "string"
+                },
+                "criteria": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "snippet": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "example": [
+            {
+              "number": 1,
+              "title": "Customer adds a gift message at checkout",
+              "kind": "slice",
+              "blockedBy": [],
+              "delivers": "A customer writes a gift message at checkout and sees it on the order confirmation.",
+              "criteria": [
+                "A message of up to 200 characters is saved with the order",
+                "A longer message is refused with an explanation"
+              ]
+            },
+            {
+              "number": 2,
+              "title": "Packing slip shows the gift message",
+              "kind": "slice",
+              "blockedBy": [
+                1
+              ],
+              "delivers": "The warehouse reads an order's gift message on its packing slip.",
+              "criteria": [
+                "The slip of an order with a message shows it",
+                "The slip of an order without one is unchanged"
+              ]
+            }
+          ],
+          "description": "The breakdown: the tickets numbered from 1 in dependency order, each with its title, the numbers that block it, what it delivers, its acceptance criteria and, where a prototype settled something, a trimmed snippet.",
+          "src": "Give each ticket its **blocking edges**"
+        },
+        {
+          "name": "verdict",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "change",
+              "declined"
+            ]
+          },
+          "description": "What the user decided on the breakdown; declined when the user turned the form down.",
+          "src": "Iterate until the user approves the breakdown"
+        },
+        {
+          "name": "feedback",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "example": "Granularity: too coarse. Blocking edges correct: yes. Merge or split: nothing named. To change: split the first ticket.",
+          "description": "The user's answers on granularity, blocking edges and merging or splitting, and what to change.",
+          "src": "Does the granularity feel right? (too coarse / too fine)"
+        },
+        {
+          "name": "published",
+          "kind": "var",
+          "result": true,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "number",
+                "id",
+                "blockedBy"
+              ],
+              "properties": {
+                "number": {
+                  "type": "integer"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "blockedBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "label": {
+                  "type": "string"
+                },
+                "parent": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "description": "One entry per published ticket: its number in the breakdown, its identifier on the tracker (issue number, or file path in the repository), the identifiers that block it and, on a real tracker, its label and parent issue.",
+          "src": "Publish the approved tickets"
+        }
+      ],
+      "phases": [
+        {
+          "id": "Source",
+          "description": "Fetch the reference the work comes from, asking the user for another one when it is not found.",
+          "outcome": "fetched.md holds the source the user named, or the user said to go on without it.",
+          "steps": [
+            "Reference",
+            "Fetch",
+            "AskReference"
+          ],
+          "src": "fetch it and read its full body and comments"
+        },
+        {
+          "id": "Breakdown",
+          "description": "Draft the vertical slices and quiz the user on them, redrafting until the user approves.",
+          "outcome": "tickets holds the breakdown and verdict what the user decided on it.",
+          "steps": [
+            "Draft",
+            "Quiz"
+          ],
+          "src": "Iterate until the user approves the breakdown"
+        }
+      ],
+      "steps": [
+        {
+          "id": "Setup",
+          "kind": "decision",
+          "src": "The issue tracker and triage label vocabulary should have been provided to you",
+          "description": "Check that the tracker and the triage label vocabulary were provided.",
+          "outcome": "Whether the setup is there is known: only with both a tracker and a label vocabulary.",
+          "reads": [
+            "tracker",
+            "triageLabels"
+          ],
+          "branches": [
+            {
+              "event": "configured",
+              "description": "The decision read a tracker and a label vocabulary.",
+              "when": "params.tracker != \"none\" && trim(params.triageLabels) != \"\"",
+              "example": {
+                "tracker": "real",
+                "triageLabels": "ready-for-agent: fully specified, an agent can take it"
+              }
+            },
+            {
+              "event": "notConfigured",
+              "description": "The decision found the tracker setup incomplete.",
+              "when": "true",
+              "example": {
+                "tracker": "none",
+                "triageLabels": ""
+              }
+            }
+          ],
+          "next": {
+            "configured": "Source",
+            "notConfigured": "TellSetup"
+          }
+        },
+        {
+          "id": "TellSetup",
+          "kind": "write",
+          "src": "If not, tell the user to run `/setup-matt-pocock-skills`",
+          "description": "Tell the user to run the setup skill.",
+          "outcome": "setup.md tells the user to run /setup-matt-pocock-skills.",
+          "writes": [
+            "setup.md"
+          ],
+          "files": [
+            {
+              "path": "setup.md",
+              "content": "The issue tracker or the triage label vocabulary is not configured. Run `/setup-matt-pocock-skills`, then ask for the tickets again.\n"
+            }
+          ],
+          "event": "told",
+          "eventDescription": "The handler wrote setup.md.",
+          "next": {
+            "told": "setupNeeded"
+          }
+        },
+        {
+          "id": "Reference",
+          "kind": "decision",
+          "src": "If the user passes a reference (a spec path, an issue number or URL) as an argument",
+          "description": "Check whether the user passed a reference to fetch.",
+          "outcome": "currentReference holds the reference to fetch, or is empty when there is none; parentIssue is empty until an issue is fetched.",
+          "reads": [
+            "reference"
+          ],
+          "writes": [
+            "parentIssue",
+            "currentReference"
+          ],
+          "branches": [
+            {
+              "event": "referenced",
+              "description": "The decision read a reference.",
+              "when": "trim(params.reference) != \"\"",
+              "example": {
+                "reference": "42"
+              },
+              "set": {
+                "parentIssue": "\"\"",
+                "currentReference": "trim(params.reference)"
+              }
+            },
+            {
+              "event": "conversationOnly",
+              "description": "The decision found no reference.",
+              "when": "true",
+              "example": {
+                "reference": ""
+              },
+              "set": {
+                "parentIssue": "\"\"",
+                "currentReference": "trim(params.reference)"
+              }
+            }
+          ],
+          "next": {
+            "referenced": "Fetch",
+            "conversationOnly": "Explored"
+          }
+        },
+        {
+          "id": "Fetch",
+          "kind": "agent",
+          "role": "ticket agent",
+          "tier": "small",
+          "effort": "low",
+          "src": "fetch it and read its full body and comments",
+          "description": "Fetch the reference and read its full body and comments.",
+          "outcome": "fetched.md holds the reference's full body and comments, and parentIssue its identifier when it is an issue; else whereLooked says where it was looked for, or problem what the tracker answered.",
+          "reads": [
+            "currentReference",
+            "repo",
+            "trackerDoc",
+            "tracker"
+          ],
+          "writes": [
+            "fetched.md",
+            "parentIssue",
+            "problem",
+            "whereLooked"
+          ],
+          "uses": [
+            "tracker",
+            "codebase"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Bash",
+            "WebFetch"
+          ],
+          "brief": "Fetch what currentReference names. A path: read that file, in the repository when it is relative. An issue number or an issue's URL: read the issue with its comments, with the read operation the tracker doc (trackerDoc, in the repository) gives, or its local file when the tracker is local files. Another URL: fetch the page. Write fetched.md: the title, then its full body under `## Body` and every comment under `## Comments` (`None.` when there are none), word for word. Return parentIssue: the issue's number or identifier when the reference is an existing issue, else an empty string. Only read: change nothing on the tracker. If there is no such file, issue or page, claim notFound and say in whereLooked where you looked; if the tracker refuses or is down, claim trackerDown and say in problem what it answered.",
+          "outcomes": [
+            {
+              "event": "fetched",
+              "description": "The fetched body and comments passed the check.",
+              "requires": [
+                "fetched.md"
+              ],
+              "check": "has(outputs.parentIssue)",
+              "message": "Return parentIssue: the issue's identifier, or an empty string when the reference is not an issue.",
+              "example": {
+                "fetched.md": "# Gift messages on orders\n\n## Body\n\nA customer can add a gift message to an order at checkout. The warehouse sees the message on the packing slip.\n\n## Comments\n\n- dana: Keep it to 200 characters: the slip has no room for more.\n",
+                "parentIssue": "42"
+              }
+            },
+            {
+              "event": "notFound",
+              "description": "The agent found nothing at the reference.",
+              "requires": [
+                "whereLooked"
+              ],
+              "example": {
+                "whereLooked": "No issue 42 in acme/shop, and no file of that name in the repository."
+              }
+            },
+            {
+              "event": "trackerDown",
+              "description": "The tracker refused the agent's calls.",
+              "requires": [
+                "problem"
+              ],
+              "example": {
+                "problem": "gh answered HTTP 503 when reading issue 42; nothing was published."
+              }
+            }
+          ],
+          "next": {
+            "fetched": "Explored",
+            "notFound": "AskReference",
+            "trackerDown": "TellProblem",
+            "failed": "TellProblem",
+            "checkFailed": "TellProblem"
+          }
+        },
+        {
+          "id": "AskReference",
+          "kind": "form",
+          "role": "user",
+          "src": "(owner) Ask the user for another reference, saying where it was looked for",
+          "description": "Give another reference for the one that was not found, or say to go on from the conversation alone.",
+          "outcome": "referenceChoice holds what the user decided, and currentReference the reference to fetch next, when the user gave one.",
+          "reads": [
+            "currentReference",
+            "whereLooked"
+          ],
+          "writes": [
+            "referenceChoice",
+            "currentReference"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Nothing was found at the reference \"${vars.currentReference}\".\n\nWhere it was looked for: ${vars.whereLooked}\n\nGive another reference, or say to go on from the conversation alone.",
+            "fields": [
+              {
+                "name": "choice",
+                "type": "string",
+                "enum": [
+                  "another reference",
+                  "conversation alone"
+                ],
+                "description": "Fetch another reference, or go on from the conversation alone."
+              },
+              {
+                "name": "reference",
+                "type": "string",
+                "required": false,
+                "description": "The other reference: a spec path, an issue number or a URL.",
+                "example": "https://github.com/acme/shop/issues/42"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "referenceGiven",
+              "description": "The user gave another reference.",
+              "when": {
+                "choice": "another reference"
+              },
+              "require": [
+                "reference"
+              ],
+              "message": "Give the spec path, issue number or URL to fetch.",
+              "set": {
+                "referenceChoice": "answer.choice",
+                "currentReference": "trim(answer.reference)"
+              }
+            },
+            {
+              "event": "conversationOnly",
+              "description": "The user said to go on from the conversation alone.",
+              "when": {
+                "choice": "conversation alone"
+              },
+              "set": {
+                "referenceChoice": "answer.choice",
+                "currentReference": "\"\""
+              }
+            },
+            {
+              "event": "cancelled",
+              "declined": true,
+              "description": "The user stopped the run.",
+              "set": {
+                "referenceChoice": "\"declined\"",
+                "currentReference": "\"\""
+              }
+            }
+          ],
+          "next": {
+            "referenceGiven": "Fetch",
+            "conversationOnly": "Explored",
+            "cancelled": "cancelled"
+          },
+          "enters": {
+            "cancelled": "breakdown.dropped"
+          }
+        },
+        {
+          "id": "Explored",
+          "kind": "decision",
+          "src": "If you have not already explored the codebase, do so",
+          "description": "Check whether the codebase was already explored in the conversation.",
+          "outcome": "Whether the codebase still needs exploring is known: only when codebaseNotes is empty.",
+          "reads": [
+            "codebaseNotes"
+          ],
+          "branches": [
+            {
+              "event": "unexplored",
+              "description": "The decision found no notes of an earlier exploration.",
+              "when": "trim(params.codebaseNotes) == \"\"",
+              "example": {
+                "codebaseNotes": ""
+              }
+            },
+            {
+              "event": "alreadyExplored",
+              "description": "The decision read notes of an earlier exploration.",
+              "when": "true",
+              "example": {
+                "codebaseNotes": "Checkout saves an order; the packing slip prints its lines. Orders are append-only."
+              }
+            }
+          ],
+          "next": {
+            "unexplored": "Explore",
+            "alreadyExplored": "Breakdown"
+          }
+        },
+        {
+          "id": "Explore",
+          "kind": "agent",
+          "role": "ticket agent",
+          "src": "Explore the codebase (optional)",
+          "description": "Explore the codebase to understand the current state of the code the work touches.",
+          "outcome": "codebase.md holds the current state of the code, the glossary vocabulary, the ADRs of the area and the prefactoring opportunities.",
+          "reads": [
+            "request",
+            "fetched.md?",
+            "repo"
+          ],
+          "writes": [
+            "codebase.md"
+          ],
+          "uses": [
+            "codebase"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Grep",
+            "Glob"
+          ],
+          "brief": "Read the request, and fetched.md when it is there, then explore the repository where that work lands. Write codebase.md: `## Current state` (how the code the work touches behaves today), `## Glossary` (the project's domain glossary terms to use in tickets), `## ADRs` (the decisions in the area to respect), `## Prefactoring` (opportunities to prefactor so that the implementation gets easier: \"Make the change easy, then make the easy change.\"). Write `None.` under a heading with nothing to say. Change nothing in the repository.",
+          "outcomes": [
+            {
+              "event": "explored",
+              "description": "The agent's exploration notes passed the check.",
+              "requires": [
+                "codebase.md"
+              ]
+            }
+          ],
+          "next": {
+            "explored": "Breakdown",
+            "failed": "Breakdown",
+            "checkFailed": "Breakdown"
+          }
+        },
+        {
+          "id": "Draft",
+          "kind": "agent",
+          "role": "ticket agent",
+          "tier": "big",
+          "effort": "high",
+          "src": "Break the work into **tracer bullet** tickets",
+          "description": "Draft the tracer-bullet tickets with their blocking edges, or redraft them from the user's feedback.",
+          "outcome": "tickets holds the tickets in dependency order, each with its title, blockers, what it delivers and acceptance criteria; featureSlug names the feature.",
+          "reads": [
+            "request",
+            "fetched.md?",
+            "codebase.md?",
+            "codebaseNotes",
+            "tickets?",
+            "feedback?",
+            "alreadyPublished"
+          ],
+          "writes": [
+            "tickets",
+            "featureSlug"
+          ],
+          "brief": "Work from the request, fetched.md when it is there, and what is known of the code (codebase.md or codebaseNotes). When feedback is set, revise the earlier tickets to do what it asks and keep the rest.\n\nWhen alreadyPublished is set, an earlier attempt already published those tickets: keep each of them in the breakdown under its title, with the tickets still to publish.\n\nBreak the work into vertical slices (kind `slice`): each cuts a narrow but COMPLETE path through every layer (schema, API, UI, tests), never one layer; each is demoable or verifiable on its own; each fits in a single fresh context window. Prefactoring (kind `prefactor`) comes first.\n\nGive each ticket blockedBy: the numbers of the tickets that must complete before it can start, and only those; empty when it can start immediately. Number the tickets from 1 in dependency order, blockers first.\n\nThe exception is a wide refactor: one mechanical change whose blast radius fans across the whole codebase, so that no vertical slice can land green. Sequence it as expand-contract: one `expand` ticket adds the new form beside the old; `migrate` tickets move the call sites in batches sized by blast radius (per package, per directory), each blocked by the expand and keeping CI green; one `contract` ticket deletes the old form, blocked by every migrate batch. When even the batches cannot stay green alone, keep the sequence, say in those tickets that they share an integration branch, and add a final `integrate` ticket (integrate and verify) blocked by all of them: green is promised only there.\n\nFor each ticket give a short descriptive title, delivers (the end-to-end behaviour it makes work, from the user's perspective, not a layer-by-layer list) and criteria (its acceptance criteria). Use the project's glossary vocabulary and respect the ADRs of the area. Avoid specific file paths and code snippets: they go stale fast. The exception: a snippet from a prototype that encodes a decision more precisely than prose can (state machine, reducer, schema, type shape) goes in the ticket's snippet, trimmed to the decision-rich parts, with a brief note that it came from a prototype.\n\nReturn featureSlug too: a short name of the feature in lowercase letters, digits and dashes.",
+          "outcomes": [
+            {
+              "event": "drafted",
+              "description": "The agent's breakdown passed the check.",
+              "requires": [
+                "tickets",
+                "featureSlug"
+              ],
+              "check": "outputs.tickets.size() > 0 && outputs.featureSlug.matches(\"^[a-z0-9]+(-[a-z0-9]+)*$\") && outputs.tickets.all(t, t.number >= 1 && t.number <= outputs.tickets.size() && outputs.tickets.filter(u, u.number == t.number).size() == 1 && trim(t.title) != \"\" && trim(t.delivers) != \"\" && t.criteria.size() > 0 && t.blockedBy.all(b, b >= 1 && b < t.number) && (t.kind != \"migrate\" || outputs.tickets.exists(u, u.kind == \"expand\" && u.number in t.blockedBy)) && (t.kind != \"contract\" || outputs.tickets.exists(u, u.kind == \"migrate\" && u.number in t.blockedBy)))",
+              "message": "Number the tickets 1, 2, 3… with no gap, each blocked only by lower numbers (blockers first, so no cycle), each with a title, what it delivers and at least one acceptance criterion; a migrate ticket is blocked by its expand, a contract ticket by its migrate batches; featureSlug is lowercase letters, digits and dashes.",
+              "example": {
+                "featureSlug": "gift-messages",
+                "tickets": [
+                  {
+                    "number": 1,
+                    "title": "Customer adds a gift message at checkout",
+                    "kind": "slice",
+                    "blockedBy": [],
+                    "delivers": "A customer writes a gift message at checkout and sees it on the order confirmation.",
+                    "criteria": [
+                      "A message of up to 200 characters is saved with the order",
+                      "A longer message is refused with an explanation"
+                    ]
+                  },
+                  {
+                    "number": 2,
+                    "title": "Packing slip shows the gift message",
+                    "kind": "slice",
+                    "blockedBy": [
+                      1
+                    ],
+                    "delivers": "The warehouse reads an order's gift message on its packing slip.",
+                    "criteria": [
+                      "The slip of an order with a message shows it",
+                      "The slip of an order without one is unchanged"
+                    ]
+                  }
+                ]
+              },
+              "counterExample": {
+                "tickets": [
+                  {
+                    "number": 1,
+                    "title": "Customer adds a gift message at checkout",
+                    "kind": "slice",
+                    "blockedBy": [
+                      2
+                    ],
+                    "delivers": "A customer writes a gift message at checkout and sees it on the order confirmation.",
+                    "criteria": [
+                      "A message is saved with the order"
+                    ]
+                  },
+                  {
+                    "number": 2,
+                    "title": "Packing slip shows the gift message",
+                    "kind": "slice",
+                    "blockedBy": [
+                      1
+                    ],
+                    "delivers": "The warehouse reads an order's gift message on its packing slip.",
+                    "criteria": [
+                      "The slip of an order with a message shows it"
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "next": {
+            "drafted": "Quiz",
+            "failed": "TellProblem",
+            "checkFailed": "TellProblem"
+          },
+          "enters": {
+            "drafted": "breakdown.drafted"
+          }
+        },
+        {
+          "id": "Quiz",
+          "kind": "form",
+          "role": "user",
+          "src": "Present the proposed breakdown as a numbered list",
+          "description": "Judge the proposed breakdown: its granularity, its blocking edges, and what to merge or split.",
+          "outcome": "verdict holds what the user decided, and feedback the user's answers on the breakdown.",
+          "reads": [
+            "tickets",
+            "feedback?"
+          ],
+          "writes": [
+            "verdict",
+            "feedback"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Proposed breakdown:\n\n${join(vars.tickets.map(t, string(t.number) + \". **Title**: \" + t.title + \"\\n   **Blocked by**: \" + (t.blockedBy.size() == 0 ? \"None (can start immediately)\" : join(t.blockedBy.map(b, string(b)), \", \")) + \"\\n   **What it delivers**: \" + t.delivers), \"\\n\")}\n\n${has(vars.feedback) && vars.feedback != \"\" ? \"Redrafted from your last answer: \" + vars.feedback : \"\"}",
+            "fields": [
+              {
+                "name": "granularity",
+                "type": "string",
+                "enum": [
+                  "right",
+                  "too coarse",
+                  "too fine"
+                ],
+                "description": "Does the granularity feel right?"
+              },
+              {
+                "name": "edgesCorrect",
+                "type": "boolean",
+                "description": "Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it?",
+                "example": true
+              },
+              {
+                "name": "mergeOrSplit",
+                "type": "string",
+                "required": false,
+                "description": "Should any tickets be merged or split further? Name them."
+              },
+              {
+                "name": "verdict",
+                "type": "string",
+                "enum": [
+                  "approve",
+                  "change"
+                ],
+                "description": "Approve the breakdown for publishing, or have it changed."
+              },
+              {
+                "name": "changes",
+                "type": "string",
+                "required": false,
+                "description": "What to change, when you want it changed."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "approved",
+              "description": "The user approved the breakdown.",
+              "when": {
+                "verdict": "approve"
+              },
+              "set": {
+                "verdict": "answer.verdict",
+                "feedback": "\"\""
+              }
+            },
+            {
+              "event": "changesAsked",
+              "description": "The user asked for changes to the breakdown.",
+              "when": {
+                "verdict": "change"
+              },
+              "require": [
+                "changes"
+              ],
+              "message": "Say what to change in the breakdown.",
+              "set": {
+                "verdict": "answer.verdict",
+                "feedback": "\"Granularity: \" + answer.granularity + \". Blocking edges correct: \" + (answer.edgesCorrect ? \"yes\" : \"no\") + \". Merge or split: \" + (has(answer.mergeOrSplit) && trim(answer.mergeOrSplit) != \"\" ? answer.mergeOrSplit : \"nothing named\") + \". To change: \" + answer.changes"
+              },
+              "reason": "answer.changes"
+            },
+            {
+              "event": "cancelled",
+              "declined": true,
+              "description": "The user gave up the breakdown.",
+              "set": {
+                "verdict": "\"declined\"",
+                "feedback": "\"\""
+              }
+            }
+          ],
+          "next": {
+            "approved": "Tracker",
+            "changesAsked": "Draft",
+            "cancelled": "cancelled"
+          },
+          "enters": {
+            "approved": "breakdown.approved",
+            "cancelled": "breakdown.dropped"
+          }
+        },
+        {
+          "id": "Tracker",
+          "kind": "decision",
+          "src": "**How** depends on the tracker `/setup-matt-pocock-skills` configured",
+          "description": "Route the approved tickets by the configured tracker.",
+          "outcome": "Whether the tickets become issues is known: only when tracker is a real one.",
+          "reads": [
+            "tracker"
+          ],
+          "branches": [
+            {
+              "event": "realTracker",
+              "description": "The decision read a real issue tracker.",
+              "when": "params.tracker == \"real\"",
+              "example": {
+                "tracker": "real"
+              }
+            },
+            {
+              "event": "localFiles",
+              "description": "The decision read local files as the tracker.",
+              "when": "true",
+              "example": {
+                "tracker": "local"
+              }
+            }
+          ],
+          "next": {
+            "realTracker": "PublishIssues",
+            "localFiles": "PublishFiles"
+          }
+        },
+        {
+          "id": "PublishIssues",
+          "kind": "agent",
+          "role": "ticket agent",
+          "src": "publish one issue per ticket in dependency order (blockers first)",
+          "description": "Publish one issue per approved ticket on the tracker, blockers first.",
+          "outcome": "published holds each ticket's issue with its blocking issues, label and parent; else problem says what the tracker refused and created which tickets already have an issue.",
+          "reads": [
+            "tickets",
+            "parentIssue",
+            "trackerDoc",
+            "triageLabels",
+            "readyLabel",
+            "repo",
+            "alreadyPublished"
+          ],
+          "writes": [
+            "published",
+            "problem",
+            "created"
+          ],
+          "uses": [
+            "tracker",
+            "codebase"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Bash"
+          ],
+          "brief": "Read the tracker doc (trackerDoc, in the repository) for the tracker's operations. List the open issues first. A ticket that alreadyPublished names, or that this run already created, keeps its issue: complete what that issue lacks (label, blockers, parent) and never create it again. Then create one issue per remaining ticket in number order, so that each one's blockers already have real identifiers, titled as the ticket, with the label readyLabel (as triageLabels names it).\n\nThe body has these sections: `## Parent` (a reference to parentIssue; omit the section when parentIssue is empty), `## What to build` (the ticket's delivers, and its snippet when it has one), `## Acceptance criteria` (a `- [ ]` line per criterion), `## Blocked by` (a `- ` reference to each blocking issue, or \"None (can start immediately)\"; omit the section when the blockers are set as native edges).\n\nSet the blockers with the platform's native blocking relationship where it has one, otherwise in `## Blocked by`. When parentIssue is set, make each issue its sub-issue with the tracker doc's operation. Do NOT close or modify the parent issue otherwise: not its text, labels or state.\n\nRead the issues back, then return published: per ticket its number, id (the issue's number or identifier), blockedBy (the ids of the issues that block it), label, and parent (parentIssue, or an empty string). If the tracker refuses or is down, claim trackerDown and say in problem what it answered, and return created: the number and issue id of every ticket that already has an issue, earlier attempts included (an empty list when none has). Do not write the tickets as local files instead.",
+          "outcomes": [
+            {
+              "event": "issuesPublished",
+              "description": "The agent's record of the created issues passed the check.",
+              "requires": [
+                "published"
+              ],
+              "check": "outputs.published.size() == vars.tickets.size() && vars.tickets.all(t, outputs.published.exists(p, p.number == t.number && trim(p.id) != \"\" && p.id != vars.parentIssue && outputs.published.filter(q, q.id == p.id).size() == 1 && has(p.label) && p.label == params.readyLabel && (vars.parentIssue == \"\" || (has(p.parent) && p.parent == vars.parentIssue)) && p.blockedBy.size() == t.blockedBy.size() && t.blockedBy.all(b, outputs.published.exists(q, q.number == b && q.id in p.blockedBy))))",
+              "message": "published needs one entry per ticket, each with an issue of its own, blockedBy naming the issues of exactly the tickets that block it, label the ready label, and parent equal to parentIssue when there is one.",
+              "example": {
+                "published": [
+                  {
+                    "number": 1,
+                    "id": "101",
+                    "blockedBy": [],
+                    "label": "ready-for-agent",
+                    "parent": "42"
+                  },
+                  {
+                    "number": 2,
+                    "id": "102",
+                    "blockedBy": [
+                      "101"
+                    ],
+                    "label": "ready-for-agent",
+                    "parent": "42"
+                  }
+                ]
+              },
+              "counterExample": {
+                "published": [
+                  {
+                    "number": 1,
+                    "id": "101",
+                    "blockedBy": [],
+                    "label": "ready-for-agent",
+                    "parent": "42"
+                  }
+                ]
+              }
+            },
+            {
+              "event": "trackerDown",
+              "description": "The tracker refused the agent's calls.",
+              "requires": [
+                "problem"
+              ],
+              "example": {
+                "problem": "gh answered HTTP 503 when creating the issue of ticket 2.",
+                "created": [
+                  {
+                    "number": 1,
+                    "id": "101"
+                  }
+                ]
+              },
+              "check": "has(outputs.created) && outputs.created.all(c, trim(c.id) != \"\" && c.id != vars.parentIssue && vars.tickets.exists(t, t.number == c.number) && outputs.created.filter(d, d.number == c.number || d.id == c.id).size() == 1)",
+              "message": "Return created: one entry per ticket that already has an issue, with the ticket's number and the issue's own identifier; an empty list when none has.",
+              "counterExample": {
+                "created": [
+                  {
+                    "number": 1,
+                    "id": ""
+                  }
+                ]
+              }
+            }
+          ],
+          "next": {
+            "issuesPublished": "published",
+            "trackerDown": "TellProblem",
+            "failed": "TellProblem",
+            "checkFailed": "TellProblem"
+          },
+          "enters": {
+            "issuesPublished": "breakdown.published"
+          }
+        },
+        {
+          "id": "PublishFiles",
+          "kind": "agent",
+          "role": "ticket agent",
+          "tier": "small",
+          "effort": "low",
+          "src": "write one file per ticket under `.scratch/<feature-slug>/issues/<NN>-<slug>.md`",
+          "description": "Write one file per approved ticket in the repository's .scratch folder, blockers first.",
+          "outcome": "published holds each ticket's file path and the paths of the tickets that block it.",
+          "reads": [
+            "tickets",
+            "featureSlug",
+            "repo"
+          ],
+          "writes": [
+            "published"
+          ],
+          "uses": [
+            "codebase"
+          ],
+          "tools": [
+            "Read",
+            "Write"
+          ],
+          "brief": "In the repository, write one file per ticket, never a single combined file: `.scratch/<featureSlug>/issues/<NN>-<slug>.md`, NN the ticket's number in two digits (from `01`) and slug its title's. Each file holds, in order: `# <NN>: <Ticket title>`; `**What to build:** ` with the ticket's delivers (and its snippet when it has one); `**Blocked by:** ` with the numbers and titles of the tickets that gate it, or \"None (can start immediately)\"; `**Status:** ready-for-agent`; then a `- [ ]` line per acceptance criterion. Do not close or modify any parent issue's file. Return published: per ticket its number, id (the file's path from the repository's root) and blockedBy (the paths of the tickets that block it).",
+          "outcomes": [
+            {
+              "event": "filesPublished",
+              "description": "The agent's record of the written ticket files passed the check.",
+              "requires": [
+                "published"
+              ],
+              "check": "outputs.published.size() == vars.tickets.size() && vars.tickets.all(t, outputs.published.exists(p, p.number == t.number && p.id.startsWith(\".scratch/\" + vars.featureSlug + \"/issues/\" + (t.number < 10 ? \"0\" : \"\") + string(t.number) + \"-\") && p.id.endsWith(\".md\") && p.blockedBy.size() == t.blockedBy.size() && t.blockedBy.all(b, outputs.published.exists(q, q.number == b && q.id in p.blockedBy))))",
+              "message": "published needs one entry per ticket, each with a file of its own at .scratch/<featureSlug>/issues/<NN>-<slug>.md and blockedBy naming the files of exactly the tickets that block it.",
+              "example": {
+                "published": [
+                  {
+                    "number": 1,
+                    "id": ".scratch/gift-messages/issues/01-customer-adds-a-gift-message-at-checkout.md",
+                    "blockedBy": []
+                  },
+                  {
+                    "number": 2,
+                    "id": ".scratch/gift-messages/issues/02-packing-slip-shows-the-gift-message.md",
+                    "blockedBy": [
+                      ".scratch/gift-messages/issues/01-customer-adds-a-gift-message-at-checkout.md"
+                    ]
+                  }
+                ]
+              },
+              "counterExample": {
+                "published": [
+                  {
+                    "number": 1,
+                    "id": ".scratch/gift-messages/issues/tickets.md",
+                    "blockedBy": []
+                  },
+                  {
+                    "number": 2,
+                    "id": ".scratch/gift-messages/issues/tickets.md",
+                    "blockedBy": [
+                      ".scratch/gift-messages/issues/tickets.md"
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "next": {
+            "filesPublished": "published",
+            "failed": "TellProblem",
+            "checkFailed": "TellProblem"
+          },
+          "enters": {
+            "filesPublished": "breakdown.published"
+          }
+        },
+        {
+          "id": "TellProblem",
+          "kind": "write",
+          "src": "(owner) Stop and say what was and was not published, giving the identifiers of issues already created",
+          "description": "Tell the user what stopped the run, what was published and what was not.",
+          "outcome": "problem.md says what stopped the run and, where the tracker refused, which tickets are published under which identifiers and which are not.",
+          "reads": [
+            "problem?",
+            "created?",
+            "tickets?",
+            "alreadyPublished"
+          ],
+          "writes": [
+            "problem.md"
+          ],
+          "files": [
+            {
+              "path": "problem.md",
+              "content": "The tickets were not all published.\n\n${has(vars.problem) && vars.problem != \"\" ? vars.problem : \"The agent could not finish its work. Tickets it had already published stay on the tracker: look there before starting again.\"}\n\n${has(vars.created) && has(vars.tickets) ? \"Published:\\n\" + (vars.created.size() == 0 ? \"- none\" : join(vars.tickets.filter(t, vars.created.exists(c, c.number == t.number)).map(t, \"- \" + t.title + \": \" + join(vars.created.filter(c, c.number == t.number).map(c, c.id), \", \")), \"\\n\")) + \"\\n\\nNot published:\\n\" + (vars.tickets.all(t, vars.created.exists(c, c.number == t.number)) ? \"- none (but their labels, blocking edges or parent may be incomplete)\" : join(vars.tickets.filter(t, !vars.created.exists(c, c.number == t.number)).map(t, \"- \" + t.title), \"\\n\")) : \"This attempt has no record of a published ticket.\"}\n\n${params.alreadyPublished != \"\" ? \"Published by an earlier attempt: \" + params.alreadyPublished : \"\"}\n\nTo publish the rest without duplicates, start again with the published tickets above as alreadyPublished.\n"
+            }
+          ],
+          "event": "problemTold",
+          "eventDescription": "The handler wrote problem.md.",
+          "next": {
+            "problemTold": "notPublished"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "published",
+          "description": "The approved tickets are on the configured tracker with their blocking edges.",
+          "success": true,
+          "src": "Publish the approved tickets",
+          "outputs": [
+            "published"
+          ]
+        },
+        {
+          "event": "setupNeeded",
+          "description": "The tracker setup is incomplete; setup.md tells the user what to run.",
+          "success": false,
+          "src": "If not, tell the user to run `/setup-matt-pocock-skills`",
+          "outputs": [
+            "setup.md"
+          ]
+        },
+        {
+          "event": "notPublished",
+          "description": "The tickets were not all published; problem.md says what stopped the run and what was and was not published.",
+          "success": false,
+          "src": "(owner) Stop and say what was and was not published, giving the identifiers of issues already created",
+          "outputs": [
+            "problem.md"
+          ]
+        },
+        {
+          "event": "cancelled",
+          "description": "The user stopped before approving a breakdown; nothing was published.",
+          "success": false,
+          "src": "(owner) the user may stop; the run ends cancelled and nothing is published",
+          "outputs": []
+        }
+      ],
+      "entities": [
+        {
+          "id": "breakdown",
+          "description": "The set of tickets the work is broken into.",
+          "src": "a set of **tickets**",
+          "states": [
+            {
+              "id": "requested",
+              "fact": "The user asked for the work to be broken into tickets.",
+              "src": "Break a plan, spec, or conversation"
+            },
+            {
+              "id": "drafted",
+              "fact": "tickets holds a breakdown the user has not judged yet.",
+              "src": "Draft vertical slices"
+            },
+            {
+              "id": "approved",
+              "fact": "The user approved the breakdown.",
+              "src": "until the user approves the breakdown"
+            },
+            {
+              "id": "published",
+              "fact": "Every approved ticket is on the configured tracker.",
+              "src": "Publish the approved tickets"
+            },
+            {
+              "id": "dropped",
+              "fact": "The user stopped the run before approving a breakdown.",
+              "src": "(owner) the user may stop; the run ends cancelled and nothing is published"
+            }
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "name": "published",
+          "src": "Publish the approved tickets"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "referenceNotFound",
+      "question": "What happens when the reference the user passed cannot be found?",
+      "options": [
+        "Stop and say where it was looked for",
+        "Ask the user for another reference",
+        "Go on from the conversation alone"
+      ],
+      "default": "Ask the user for another reference",
+      "src": "If the user passes a reference"
+    },
+    {
+      "id": "trackerRefuses",
+      "question": "What happens when the real tracker refuses the calls or is down, possibly after some tickets were published?",
+      "options": [
+        "Stop and say what was and was not published",
+        "Write the tickets as local files instead",
+        "Ask the user whether to try again"
+      ],
+      "default": "Stop and say what was and was not published",
+      "src": "Publish the tickets to the configured tracker"
+    },
+    {
+      "id": "userGivesUp",
+      "question": "The source iterates until the user approves: may the user stop without approving, and what happens then?",
+      "options": [
+        "The run ends cancelled and nothing is published",
+        "The last breakdown is kept as a local draft"
+      ],
+      "default": "The run ends cancelled and nothing is published",
+      "src": "Iterate until the user approves the breakdown"
+    }
+  ],
+  "departures": [
+    {
+      "what": "The local ticket files are written by an agent, checked through the paths and blockers it returns, not composed by code",
+      "why": "A write step has a fixed list of files in the run's folder; here there is one file per ticket, in the repository.",
+      "src": "one ticket per file, never a single combined file"
+    },
+    {
+      "what": "That a slice is vertical, demoable and fits one context window, that a contract ticket waits for every migrate batch, and that the parent issue stays unmodified are asked of the agent, not checked by a rule",
+      "why": "The first are judgments, which the user makes in the quiz; one breakdown may hold several wide refactors, so a rule cannot tell which batches belong to which contract; the parent's state shows only on the tracker.",
+      "src": "Do NOT close or modify any parent issue"
+    }
+  ],
+  "outOfScope": [
+    {
+      "what": "Working the frontier: taking any ticket whose blockers are all done, top to bottom for a linear chain",
+      "why": "It says how the published tickets are worked afterwards; this process ends once they are published. The blocking edges in published give the frontier.",
+      "src": "Work the **frontier**: any ticket whose blockers are all done"
+    },
+    {
+      "what": "The skill's frontmatter flag disable-model-invocation",
+      "why": "It configures the source's own runtime: only a person starts the skill, as the user role does here.",
+      "src": "disable-model-invocation: true"
+    },
+    {
+      "what": "The run of /setup-matt-pocock-skills itself",
+      "why": "The user runs it, then starts this process again.",
+      "src": "tell the user to run `/setup-matt-pocock-skills`"
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "The conversation enters as the request parameter, and an earlier exploration of the codebase as codebaseNotes",
+      "why": "A run has no conversation of its own to look into.",
+      "src": "Work from whatever is already in the conversation context"
+    },
+    {
+      "what": "An exploration that fails does not stop the run: the tickets are drafted without it",
+      "why": "The source calls the exploration optional.",
+      "src": "Explore the codebase (optional)"
+    },
+    {
+      "what": "The source counts as an existing issue only when the reference names one",
+      "why": "The parent of the published issues must be known by its identifier.",
+      "src": "If the source was an existing issue"
+    }
+  ],
+  "answers": [
+    {
+      "id": "referenceNotFound",
+      "question": "What happens when the reference the user passed cannot be found?",
+      "kind": "assume",
+      "answer": "Ask the user for another reference, saying where it was looked for. Do not go on from the conversation alone unless the user says to. The text is silent; asking is preferred because the user named a source to work from and is there to correct it.",
+      "applied": "Fetch.notFound goes to the form AskReference, which shows whereLooked: another reference goes back to Fetch, conversation alone goes on only when the user chooses it. The end sourceNotFound is gone."
+    },
+    {
+      "id": "trackerRefuses",
+      "question": "What happens when the real tracker refuses the calls or is down, possibly after some tickets were published?",
+      "kind": "fact",
+      "answer": "Stop and say what was and was not published, giving the identifiers of issues already created, so a later attempt publishes only the rest without duplicates. Do not switch to local files, since the tracker is the configured one. The text is silent on failure; this is common practice.",
+      "applied": "PublishIssues.trackerDown returns created (ticket number and issue id); TellProblem lists the published and unpublished tickets in problem.md; the end notPublished; the parameter alreadyPublished, which Draft and PublishIssues read on a later attempt."
+    },
+    {
+      "id": "userGivesUp",
+      "question": "The source iterates until the user approves: may the user stop without approving, and what happens then?",
+      "kind": "fact",
+      "answer": "Yes, the user may stop; the run ends cancelled and nothing is published. The text says \"Iterate until the user approves the breakdown\" and \"Publish the approved tickets\", so unapproved tickets are not published. Not keeping a draft is common practice, not text.",
+      "applied": "The declined answers of Quiz and AskReference go to the end cancelled, which has no outputs."
+    }
+  ]
+}

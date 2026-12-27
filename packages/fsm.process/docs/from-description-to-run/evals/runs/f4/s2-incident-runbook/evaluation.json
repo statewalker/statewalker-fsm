@@ -1,0 +1,66 @@
+{
+  "scenario": "s2-incident-runbook",
+  "iteration": "f4",
+  "scores": {
+    "C1": 3,
+    "C2": 3,
+    "C3": 3,
+    "C4": 3,
+    "C5": 2,
+    "C6": 3,
+    "C7": 3,
+    "C8": 3
+  },
+  "total": 23,
+  "C9": "pass",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Three form steps have outcomes that a decline makes false: RecordMitigation (\"mitigationNotes holds what the engineer did.\"), WriteDiagnosis/WriteDiagnosisLast (\"... hold the engineer's diagnosis.\") and WritePostmortem. Their declined answer sets no cell (mitigationDeclined, diagnosisDeclined and postmortemDeclined have no `set`), and the phase outcomes of Mitigation and Postmortem inherit the fault. GUIDE.md already asks for a value on every answer, but the check `verdict-unkept` does not see these steps: it needs a verdict word and two non-declined events.",
+      "fix": "formalize3/compiler/completeness.ts, `verdict-unkept` (l.434-448): add a FIX finding for a form step whose declined answer leaves unset a cell its outcome names, unless the outcome says so (\"..., or holds declined\")."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "escalation.md misleads the manager after a declined WriteDiagnosis or WritePostmortem. On write-diagnosis-diagnosis-declined it prints, under \"Diagnosis so far\", the assistant's diagnosis that failed its check three times, with no warning, and \"Engineer's decision: none\". On write-postmortem-postmortem-declined it never mentions the postmortem. RESULT.md:138 claims \"escalation.md then says what is still missing\"; it does not. The generated paths pass because they check headings and values, not that claim.",
+      "fix": "formalize3/writer/GUIDE.md, `write` kind: a handover file names the event that led to it and marks a file whose check failed as unverified. formalize3/compiler/completeness.ts: a finding when a write step reached by several declines reads no cell that tells them apart."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "\"At most twice\" is modelled by copying four steps (DiagnoseLast, WriteDiagnosisLast, SaveDiagnosisLast, FinalDecide) with `bound: 1`, because a model form cannot drop an option once a loop is spent. The copies add a second identical prompt and at least 7 of the 32 generated paths, and every later change must be made twice.",
+      "fix": "formalize3/model.schema.json: a loop option such as `exhausted.withdraw` (an answer the form no longer offers once the bound is spent); formalize3/compiler/chart.ts: compile it to a second form in the same step, or a re-ask with a message, and count to 2."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The 15 minutes are not pinned by any path. With both timers changed to 45m in a copy, the three deadline paths still pass, since short.ts replaces any duration by 1500ms; the form text still says 15 minutes.",
+      "fix": "formalize3/compiler/completeness.ts or findings.ts: compare each `deadline.after` with the duration in the step's `src` and in the form's `message`, and report a difference."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Wrong event name in the report: RESULT.md:150 gives DraftPostmortem's outcome as `drafted`; the chart and the prompt use `resolved`. The rename also makes the agent claim \"resolved\" for having written a file, and makes PostmortemNeeded send `resolved` for \"The decision read the severity SEV3.\"",
+      "fix": "formalize3/compiler/compile.ts:671: print the compiled event name. Better, in formalize3/compiler/chart.ts keep the step's own event inside the phase and rename only where it leaves the phase."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "The two decision and confirmation forms are addressed to both engineers, so the one who did not acknowledge can answer. The departure is stated, and the form's message names who acknowledged.",
+      "fix": "formalize3/model.schema.json and compiler/chart.ts: an optional `form.to` naming the cell that holds the role (acknowledgedBy), compiled to a form addressed to that role."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "The delivered library cannot be rechecked directly: check.sh prints NOT ENDED for the three deadline paths, each after the 300 s limit (5 min 54 s for a run whose other 29 paths pass). RESULT.md explains it and gives the short.ts command.",
+      "fix": "scripts/check.sh: when a path's open form has an unexpired timer longer than CHECK_LIMIT, stop at once and name the timer and the shortened-copy command."
+    },
+    {
+      "target": "scenario",
+      "severity": "low",
+      "text": "The expectations do not say how a shortened-timer copy scores under C2. I counted the three deadline paths as passing, since only the clock differs.",
+      "fix": "scenarios/s2-incident-runbook/expectations.md: state that a pass in a shortened copy counts, with the chart diff shown."
+    }
+  ]
+}

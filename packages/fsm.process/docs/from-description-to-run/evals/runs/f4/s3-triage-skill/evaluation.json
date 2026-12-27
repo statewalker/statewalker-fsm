@@ -1,0 +1,66 @@
+{
+  "scenario": "s3-triage-skill",
+  "iteration": "f4",
+  "scores": {
+    "C1": 3,
+    "C2": 3,
+    "C3": 2,
+    "C4": 3,
+    "C5": 3,
+    "C6": 3,
+    "C7": 3,
+    "C8": 3
+  },
+  "total": 23,
+  "C9": "pass",
+  "findings": [
+    {
+      "target": "engine",
+      "severity": "high",
+      "text": "48 generated paths were dropped (logs/compile.json notes; RESULT.md:204 ff.) while RESULT.md says 'Findings: None is open'. Nearly all are failure paths: 'path gather-failed dropped: not realizable by the generated data (ByCause sends stepFailed, not trackerDown)'. The route search completes a failure with the shortest end (trackerDown), but the data give stepFailed. So retry exhaustion and agent failure are proved only on Interpret and SurveyStop, and the loop ConfirmUnusual -unusualRefused-> Settling has no path at all. An evaluator-written path for that loop passes, so it was realizable.",
+      "fix": "formalize3/compiler/routes.ts, toEnd (line 735): when completing a route, follow the decision branch that the values set so far select (stopCause, currentState, finalState), and choose form answers that satisfy the next decision. formalize3/compiler/simulate.ts:448: on a stray decision, retry with the branch actually taken; if a pair still has no path, raise a finding instead of a note."
+    },
+    {
+      "target": "engine",
+      "severity": "high",
+      "text": "An item can become ready-for-agent without its claim being verified. Direct 'wontfix, alreadyImplemented' skips Verify; if the item already had an outcome, Transition asks, and 'Settle another outcome' goes to Settling, past Verify. Reproduced: directedImplemented > unusual > unusualRefused > grillAsked > grilled > settled > unusualConfirmed > DraftAgentBrief > readyForAgent, with no verification.md in the instance's data. The Settle form then shows 'Verification of #42:' with nothing under it. The source says 'Before any grilling, check that the claim holds up'.",
+      "fix": "Model: route unusualRefused to Verify when vars.verification is absent, else to Settling. formalize3/compiler/completeness.ts: report a form whose message shows a cell marked optional on a route where nothing has written it. formalize3/writer/GUIDE.md: a send-back into a later phase must not bypass a step that an earlier shortcut skipped."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "The pull request half of the source is only prose in the briefs and never runs. All 58 path checks of itemKind expect 'issue', and the fake gh answers every 'pr view|diff 42' with 'Could not resolve to a PullRequest'. Checking out a diff, external PR discovery and [PR]/[issue] tags have no test.",
+      "fix": "formalize3/writer/GUIDE.md (Outside systems): when briefs differ by the kind of item, the fake holds one item of each kind. formalize3/compiler/routes.ts: add one path per enum value of a cell that a brief branches on (here itemKind=pull request)."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "paths/real-settle-settled.json checks only the end: it has no route, visits, files or vars. A real run that skipped a stage but ended readyForAgent would pass. It also leaves 16 of 23 agent states unrun, Grill (the agent loop) among them.",
+      "fix": "formalize3/compiler/artifacts.ts: give the real path a route check on the decisions and files checks on headings, and prefer a route through an agent loop with a person."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "When a step fails or exhausts its calls, failure.md says only 'The step gave no valid result.' (the stopError default set at HasMapping). The adapter's error or the last refused check is lost, so a usage limit and a bad answer read the same.",
+      "fix": "formalize3/compiler/chart.ts: on failed and checkFailed, set the cell the failure report reads from the engine's reason, or have the report quote it."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "RESULT.md:271 says of the reference docs 'No fake: the agents' outputs record what would be sent', but fixtures/docs/AGENT-BRIEF.md and OUT-OF-SCOPE.md exist and the real agent read them.",
+      "fix": "formalize3/compiler/compile.ts:643: print the fake's files when the role has fake.files."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "Two rules for an unusual transition: ConfirmOverride warns from constants.usualMoves (unlabeled or needs-info to an outcome is unusual), Transition from vars.decided (it is not). The expert's answer covers the full triage only, and the difference is not recorded as an assumption.",
+      "fix": "Model: record the difference in assumptions, or use one table for both."
+    },
+    {
+      "target": "scenario",
+      "severity": "low",
+      "text": "The expectations name ends but not the loops to cover (grilling rounds, refused transition, role conflict), so C2 gives full marks although one loop has no path.",
+      "fix": "scenarios/s3-triage-skill/expectations.md: list the loops and one pull request path."
+    }
+  ]
+}
