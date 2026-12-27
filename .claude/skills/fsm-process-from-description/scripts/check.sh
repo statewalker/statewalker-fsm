@@ -126,8 +126,8 @@ answered_out() { node -e 'const fs=require("fs");const [p,o,strict]=process.argv
   const out=new Set();
   if(strict==="1"){ // a form card the run printed open after the last scripted answer to it
     for(let i=0;i<log.length;i++){const m=/^┌─ (\S+)/.exec(log[i]);if(!m)continue;let open=false;for(let j=i+1;j<log.length&&!log[j].startsWith("└");j++)if(/^│ open\b/.test(log[j]))open=true;
-      const a=ask(m[1]);const n=given.filter(g=>g.request===a).length;const at=played(a);if(open&&n&&at.length>=n&&i>at.at(-1))out.add(`form ${a} (${m[1]}) is open and the path has no answer left for it`);}
-  } else for(const m of log.join("\n").matchAll(/^ +open: (\S+)/gm)){const a=ask(m[1]);if(played(a).length>=given.filter(g=>g.request===a).length)out.add(`form ${a} (${m[1]}) is open and the path has no answer left for it`)}
+      const a=ask(m[1]);const n=given.filter(g=>ask(g.request)===a).length;const at=played(a);if(open&&n&&at.length>=n&&i>at.at(-1))out.add(`form ${a} (${m[1]}) is open and the path has no answer left for it`);}
+  } else for(const m of log.join("\n").matchAll(/^ +open: (\S+)/gm)){const a=ask(m[1]);if(played(a).length>=given.filter(g=>ask(g.request)===a).length)out.add(`form ${a} (${m[1]}) is open and the path has no answer left for it`)}
   for(const l of out)console.log(l)' "$1" "$2" "$3"; }
 # An answered form whose leaf no rule left: the run's last form card shows it answered and nothing
 # opened after it (with the engine's re-ask, a form leaf whose rules test no answer).

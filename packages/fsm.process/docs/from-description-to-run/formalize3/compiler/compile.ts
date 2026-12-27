@@ -18,13 +18,14 @@ import {
   listAt,
   type Model,
   modelProblems,
+  movesOf,
   normalizeEvents,
   paramOf,
   placeCancel,
   type Step,
   stepOf,
 } from "./model.ts";
-import { durationMs, mustWritten, setChildCanFail, setSoftPins } from "./routes.ts";
+import { durationMs, mustWritten, setChildCanFail, setDecides } from "./routes.ts";
 import { validateSchema } from "./schema-check.ts";
 import { decider, loadEngine, simulate } from "./simulate.ts";
 
@@ -120,39 +121,33 @@ export async function compile(
   if (problems.length) return { files, problems, notes: [] };
   // the generated paths, each replayed through the engine's tables: only realizable ones are kept
   const engine = await loadEngine(SKILL_SCRIPTS, join(work, ".home/_cli"));
-  // routes searched twice (a last branch pinning its example, then not), every realizable one kept once
   const decide = decider(engine, raw);
   setChildCanFail((s) => {
     const c = m.processes.find((x) => x.name === s.spawn?.process);
     return !!c?.steps.some((x) => x.kind === "agent");
   });
-  setSoftPins(false);
-  const strict = generatePaths(m, root, decide);
-  setSoftPins(true);
-  const soft = generatePaths(m, root, decide);
-  setSoftPins(false);
-  const seen = new Set(strict.paths.map((g) => JSON.stringify([g.json.route, g.json.answers])));
-  const names = new Set(strict.paths.map((g) => g.name));
-  const extra = soft.paths
-    .filter((g) => !seen.has(JSON.stringify([g.json.route, g.json.answers])))
-    .map((g) => {
-      let n = g.name;
-      for (let i = 2; names.has(n); i++) n = `${g.name}-${i}`;
-      names.add(n);
-      const rows = JSON.parse(
-        JSON.stringify(g.rows)
-          .split(`{"path":${JSON.stringify(g.name)}}`)
-          .join(`{"path":${JSON.stringify(n)}}`),
-      );
-      return { ...g, name: n, rows };
-    });
-  const proposed = {
-    paths: [...strict.paths, ...extra],
-    routes: [...strict.routes],
-    notes: [...strict.notes],
-  };
+  setDecides({ root: root.name, event: (step, vars) => decide(root.name, step, vars) });
+  const proposed = generatePaths(m, root, decide);
   const sim = simulate(engine, m, raw, proposed.paths);
-  const gen = { ...proposed, paths: sim.kept, notes: [...proposed.notes, ...sim.notes] };
+  const names = new Set(sim.kept.map((g) => g.name));
+  // two paths with the same data on the same way are one
+  const same = new Set<string>();
+  const kept = sim.kept.filter((g) => {
+    if (g.insteadOf && names.has(g.insteadOf)) return false;
+    const rows = JSON.stringify(g.rows).replaceAll(JSON.stringify(g.name), '""');
+    const key = JSON.stringify([g.json, rows]);
+    return !same.has(key) && !!same.add(key);
+  });
+  // of two ways to one thing, the one not taken is no news
+  const spare = new Set(
+    proposed.paths.flatMap((g) => {
+      if (!g.insteadOf) return [];
+      if (names.has(g.insteadOf)) return [g.name];
+      return names.has(g.name) ? [g.insteadOf] : [];
+    }),
+  );
+  const dropped = sim.notes.filter((n) => !spare.has(/^path (\S+) dropped/.exec(n)?.[1] ?? ""));
+  const gen = { ...proposed, paths: kept, notes: [...proposed.notes, ...dropped] };
   simFindings = sim.findings;
   // every end of the root has a kept path, or the model is told which ends its examples leave unreached
   for (const e of root.ends)
@@ -160,6 +155,21 @@ export async function compile(
       simFindings.push(
         `COVER   ${root.name}: the end ${e.event} has no generated path the replay realizes (see logs/compile.json notes: give the decisions and outcomes on its route examples that agree, or order outcomes so the first leads there)`,
       );
+  // and so has every answer, outcome and branch of the root and its children
+  const went = new Set(gen.paths.flatMap((g) => g.went ?? []));
+  const children = new Set(root.steps.flatMap((s) => (s.spawn ? [s.spawn.process] : [])));
+  for (const p of m.processes)
+    if (p === root || children.has(p.name))
+      for (const s of p.steps) {
+        const never = movesOf(p, s)
+          .filter((e) => ["answer", "outcome", "branch", "exhausted"].includes(e.how))
+          .map((e) => e.event)
+          .filter((e) => !went.has(`${p.name}/${s.id}:${e}`));
+        if (never.length)
+          simFindings.push(
+            `COVER   ${p.name}/${s.id}: no generated path sends ${[...new Set(never)].join(", ")}: give the outcomes, answers and branches before it examples that lead there (a list with two items, a value a later branch tests), or drop what cannot happen`,
+          );
+      }
   for (const p of m.processes) {
     const agents = p.steps.filter((s) => s.kind === "agent");
     if (agents.length) {

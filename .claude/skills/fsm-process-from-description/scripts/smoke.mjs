@@ -373,7 +373,7 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
     if (existsSync(pdir))
       for (const f of readdirSync(pdir).filter((x) => x.endsWith(".json") && !kinds.generated.has(x.slice(0, -5))).sort())
         try {
-          for (const a of JSON.parse(readFileSync(join(pdir, f), "utf8")).answers ?? []) if (a.value !== undefined) (pathAnswers[a.request] ??= []).push(a.value);
+          for (const a of JSON.parse(readFileSync(join(pdir, f), "utf8")).answers ?? []) if (a.value !== undefined) (pathAnswers[a.request.split("/").pop()] ??= []).push(a.value);
         } catch {}
   }
   const { compileTable, chartVariableSchemas, evaluateTable, evaluateEntry } = engine;

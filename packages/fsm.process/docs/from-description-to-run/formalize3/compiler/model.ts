@@ -237,6 +237,8 @@ export type Edge = {
   /** The cells this event writes (set targets, an agent outcome's required outputs). */
   writes: string[];
   loop?: Loop;
+  /** Which of a form's answers this is, where several send one event. */
+  nth?: number;
 };
 
 /** The list a record holds under a key, made empty when there is none. */
@@ -265,11 +267,21 @@ export const endOf = (p: Process, ev: string) => p.ends.find((e) => e.event === 
 /** The cells a CEL `set` map and an outcome write. */
 const setTargets = (set?: Record<string, string>) => Object.keys(set ?? {});
 
-/** Every event of a step, in a fixed order, with its target (`next[event]`, else an engine default). */
-export function edgesOf(p: Process, s: Step): Edge[] {
+/**
+ * Every way a step sends an event, in a fixed order, with its target (`next[event]`, else an engine default): an
+ * event two things send (an answer, and the decline or the deadline ending on the same end) is there once for each.
+ */
+export function movesOf(p: Process, s: Step): Edge[] {
+  const ways = new Set<string>();
+  return allMoves(p, s).filter(
+    (e) => !ways.has(`${e.how}:${e.event}:${e.nth}`) && ways.add(`${e.how}:${e.event}:${e.nth}`),
+  );
+}
+
+function allMoves(p: Process, s: Step): Edge[] {
   const out: Edge[] = [];
   const loops = (p.loops ?? []).filter((l) => l.step === s.id);
-  const add = (event: string, how: Edge["how"], writes: string[], loop?: Loop) => {
+  const add = (event: string, how: Edge["how"], writes: string[], loop?: Loop, nth?: number) => {
     const target = s.next[event];
     const isEnd =
       target === undefined
@@ -282,20 +294,23 @@ export function edgesOf(p: Process, s: Step): Edge[] {
       how,
       writes,
       ...(loop ? { loop } : {}),
+      ...(nth === undefined ? {} : { nth }),
     };
     if (target !== undefined && isEnd) e.end = target;
     if (target === undefined && how !== "revise") e.end = event;
     out.push(e);
   };
-  const withLoops = (event: string, how: Edge["how"], writes: string[]) => {
+  const withLoops = (event: string, how: Edge["how"], writes: string[], nth?: number) => {
     const l = loops.find((x) => x.event === event);
-    if (l) add(l.exhausted.event, "exhausted", setTargets(l.exhausted.set), l);
-    add(event, how, writes, l);
+    if (l) add(l.exhausted.event, "exhausted", setTargets(l.exhausted.set), l, nth);
+    add(event, how, writes, l, nth);
   };
   if (s.kind === "form") {
-    for (const a of s.answers ?? []) {
+    const alike = (a: FormAnswer) =>
+      (s.answers ?? []).filter((x) => x.event === a.event && !x.declined).length > 1;
+    for (const [i, a] of (s.answers ?? []).entries()) {
       if (a.declined) add(a.event, "decline", setTargets(a.set));
-      else withLoops(a.event, "answer", setTargets(a.set));
+      else withLoops(a.event, "answer", setTargets(a.set), alike(a) ? i : undefined);
     }
     if (s.deadline) add(s.deadline.event, "deadline", []);
   } else if (s.kind === "agent") {
@@ -323,9 +338,13 @@ export function edgesOf(p: Process, s: Step): Edge[] {
     add(s.wait.event, "wait", []);
   }
   if (s.withdraw) add(s.withdraw.event, "withdraw", []);
-  // dedupe by event (two answers may send one event): keep the first, merge writes as the intersection
+  return out;
+}
+
+/** Every event of a step once: the first way it is sent, writing only what every way writes. */
+export function edgesOf(p: Process, s: Step): Edge[] {
   const seen = new Map<string, Edge>();
-  for (const e of out) {
+  for (const e of allMoves(p, s)) {
     const prev = seen.get(e.event);
     if (!prev) seen.set(e.event, e);
     else prev.writes = prev.writes.filter((w) => e.writes.includes(w));
@@ -359,6 +378,13 @@ export function placeCancel(p0: Process): Process {
     s.next[c.event] ??= c.event;
   }
   return p;
+}
+
+/** The answer of a form a move is. */
+export function answerOf(s: Step, e: Edge): FormAnswer | undefined {
+  const event = e.how === "exhausted" ? e.loop?.event : e.event;
+  if (e.nth !== undefined) return s.answers?.[e.nth];
+  return s.answers?.find((a) => a.event === event && !a.declined);
 }
 
 /** The step a target names: a step, or a phase's first step (recursively). */

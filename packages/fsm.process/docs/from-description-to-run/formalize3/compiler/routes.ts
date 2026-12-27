@@ -3,6 +3,7 @@
 
 import { allReads } from "./chart.ts";
 import {
+  answerOf,
   cellOf,
   type Edge,
   edgesOf,
@@ -11,6 +12,7 @@ import {
   type Json,
   kebab,
   type Model,
+  movesOf,
   type Process,
   paramOf,
   type Step,
@@ -24,10 +26,10 @@ export const setChildCanFail = (f: (s: Step) => boolean) => {
   childCanFail = f;
 };
 
-/** Whether a decision's last branch pins nothing (two route searches, strict and soft, give more realizable routes). */
-let softPins = false;
-export const setSoftPins = (v: boolean) => {
-  softPins = v;
+/** The event a decision sends on some values, by the engine's own table (simulate.ts `decider`), for the root only. */
+let decides: { root: string; event: (step: string, vars: Json) => string | undefined } | undefined;
+export const setDecides = (v: typeof decides) => {
+  decides = v;
 };
 
 /** For each step, the cells written on every route reaching it (a must-assign fixpoint). */
@@ -121,13 +123,22 @@ export function cellSample(p: Process, name: string, i = 1): Json {
 // ---------------------------------------------------------------------------------------------
 // Covering routes
 
-export type Hop = { e: Edge; visit: number };
+/** An event one child must send, this many times, and an event of the same step it must not send. */
+export type Target = { step: string; event: string; times: number; avoid?: string };
+
+/** One event of a route; `use`: the values a decision needs beyond those the route already fixed. */
+export type Hop = { e: Edge; visit: number; use?: Record<string, Json> };
 type Node = {
   step: string;
   counts: Record<string, number>;
   visits: Record<string, number>;
   memo?: Record<string, string>;
   pins?: Record<string, string>;
+  /** The pinned cells an event set to a literal: no other value can stand there. */
+  fixed?: string[];
+  /** The values a cell can take where a form's field gave it. */
+  domain?: Record<string, Json[]>;
+  use?: Record<string, Json>;
 };
 const cost = (e: Edge) =>
   ({
@@ -175,18 +186,24 @@ export const durationMs = (d: string): number | undefined => {
 function literalSets(s: Step, e: Edge): Record<string, string> {
   const ev = e.how === "exhausted" ? e.loop!.event : e.event;
   const sets = [
-    ...(s.answers ?? []).filter((a) => a.event === ev && !a.declined).map((a) => a.set),
+    ...(s.answers ?? [])
+      .filter((a, i) => a.event === ev && !a.declined && (e.nth === undefined || e.nth === i))
+      .map((a) => a.set),
     ...(s.outcomes ?? []).filter((o) => o.event === ev).map((o) => o.set),
     ...(s.kind === "write" ? [s.set] : []),
+    ...(s.spawn ? [e.how === "missing" ? s.spawn.missing?.set : s.spawn.join.set] : []),
   ].filter(Boolean);
-  if (sets.length !== 1) return {};
+  if (!sets.length) return {};
   const out: Record<string, string> = {};
+  // two answers may send one event: only what each of them sets alike is known
   for (const [k, x] of Object.entries(sets[0] ?? {})) {
     const m = /^\s*("(?:[^"\\]|\\.)*"|true|false|-?\d+(?:\.\d+)?)\s*$/.exec(x);
-    if (m) out[k] = JSON.stringify(JSON.parse(m[1]));
+    if (m && sets.every((set) => set?.[k]?.trim() === x.trim()))
+      out[k] = JSON.stringify(JSON.parse(m[1]));
   }
+  if (sets.length > 1) return out;
   // a form answer's own condition fixes the fields it tests: a cell set from such a field is pinned to it
-  const a = (s.answers ?? []).find((x) => x.event === ev && !x.declined);
+  const a = s.kind === "form" && e.how !== "decline" ? answerOf(s, e) : undefined;
   if (a && a.when && typeof a.when === "object")
     for (const [k, x] of Object.entries(a.set ?? {})) {
       const f = /^\s*(?:trim\(\s*)?answer\.(\w+)\s*\)?\s*$/.exec(x)?.[1];
@@ -220,20 +237,16 @@ function stepNext(p: Process, n: Node, e: Edge): Node | undefined {
   // a decision whose data no step rewrote since its last visit decides as it did then
   const memo = { ...(n.memo ?? {}) };
   const pins = { ...(n.pins ?? {}) };
+  let fixed = [...(n.fixed ?? [])];
+  let domain = { ...(n.domain ?? {}) };
+  let use: Record<string, Json> | undefined;
   if (s.kind === "decision") {
     if (memo[s.id] !== undefined && memo[s.id] !== e.event && e.how !== "exhausted")
       return undefined;
     memo[s.id] = e.event;
-    // two decisions on one unchanged value agree: the branch's example may not contradict a value pinned earlier
-    // (the last branch takes whatever the others leave: its example is one witness among many, so it pins nothing)
-    const bs = s.branches ?? [];
-    const isDefault = softPins && bs.length > 0 && bs[bs.length - 1].event === e.event;
-    const ex = isDefault ? {} : (bs.find((b) => b.event === e.event)?.example ?? {});
-    for (const [k, v] of Object.entries(ex)) {
-      const j = JSON.stringify(v);
-      if (pins[k] !== undefined && pins[k] !== j) return undefined;
-    }
-    for (const [k, v] of Object.entries(ex)) pins[k] = JSON.stringify(v);
+    use = agree(p, s, e, { memo: n.memo ?? {}, pins, fixed, domain });
+    if (!use) return undefined;
+    for (const [k, v] of Object.entries(use)) pins[k] = JSON.stringify(v);
   } else {
     const w = new Set(writesOf(p, s));
     for (const d of p.steps)
@@ -244,12 +257,125 @@ function stepNext(p: Process, n: Node, e: Edge): Node | undefined {
       )
         delete memo[d.id];
     for (const k of Object.keys(pins)) if (w.has(k)) delete pins[k];
+    fixed = fixed.filter((k) => !w.has(k));
+    domain = {
+      ...Object.fromEntries(Object.entries(domain).filter(([k]) => !w.has(k))),
+      ...domains(s, e),
+    };
     // a value this event sets to a literal (an agent's outcome setting mode to "move") is pinned too
-    for (const [k, v] of Object.entries(literalSets(s, e))) pins[k] = v;
+    for (const [k, v] of Object.entries(literalSets(s, e))) {
+      pins[k] = v;
+      fixed.push(k);
+    }
   }
   const visits = { ...n.visits, [s.id]: (n.visits[s.id] ?? 0) + 1 };
   const to = e.to ? entryStep(p, e.to)! : "";
-  return { step: to, counts, visits, memo, pins };
+  return { step: to, counts, visits, memo, pins, fixed, domain, ...(use ? { use } : {}) };
+}
+
+/**
+ * The values that make a decision send this event on a route, beside those fixed before it; undefined when none are
+ * found. The branch is asked (the engine's table), not its example compared: a value fixed earlier may satisfy it
+ * though the example names another. A value an earlier decision's example gave may change when every decision made on
+ * it still goes as it did.
+ */
+function agree(
+  p: Process,
+  s: Step,
+  e: Edge,
+  n: {
+    memo: Record<string, string>;
+    pins: Record<string, string>;
+    fixed: string[];
+    domain: Record<string, Json[]>;
+  },
+): Record<string, Json> | undefined {
+  const example: Record<string, Json> =
+    (s.branches ?? []).find((b) => b.event === e.event)?.example ?? {};
+  const pinned = Object.fromEntries(Object.entries(n.pins).map(([k, v]) => [k, JSON.parse(v)]));
+  const clash = Object.keys(example).filter(
+    (k) => k in pinned && n.pins[k] !== JSON.stringify(example[k]),
+  );
+  const asked = e.how === "branch" ? e.event : undefined;
+  // the values fixed before stand
+  const kept = { ...example, ...pinned };
+  const sends = verdict(p, s, kept);
+  const fits = Object.entries(kept).every(
+    ([k, v]) => k in pinned || !n.domain[k] || n.domain[k].includes(v),
+  );
+  if (sends === undefined || !asked ? !clash.length : sends === asked && fits)
+    return Object.fromEntries(Object.entries(example).filter(([k]) => !(k in pinned)));
+  if (!asked) return undefined;
+  const holds = (moved: Record<string, Json>) =>
+    verdict(p, s, moved) === asked &&
+    Object.entries(n.memo).every(([id, event]) => {
+      const d = stepOf(p, id);
+      return !d || d.id === s.id || verdict(p, d, moved) === event;
+    });
+  // the example's stand, where no literal was set and the earlier decisions still agree
+  const takes = (k: string, v: Json) => !n.domain[k] || n.domain[k].includes(v);
+  if (
+    !clash.some((k) => n.fixed.includes(k)) &&
+    Object.entries(example).every(([k, v]) => takes(k, v)) &&
+    holds({ ...pinned, ...example })
+  )
+    return example;
+  // else values the cells it reads can take (a list of values: the form's that gave it, or the schema's)
+  const free = (s.reads ?? [])
+    .map((r) => r.replace(/\?$/, ""))
+    .filter((k) => cellOf(p, k)?.kind === "var" && !n.fixed.includes(k))
+    .map((k) => {
+      const c = cellOf(p, k)?.schema;
+      const list: Json[] = n.domain[k] ?? c?.enum ?? (c?.type === "boolean" ? [false, true] : []);
+      // the value it has, then the example's, then the others
+      const first = [pinned[k], example[k]].filter((v) => list.includes(v));
+      return { k, list: [...new Set([...first, ...list])] };
+    })
+    .filter((x) => x.list.length);
+  const at = free.map(() => 0);
+  const rest = Object.fromEntries(Object.entries(example).filter(([k, v]) => takes(k, v)));
+  for (let i = 0; i < 400; i++) {
+    const given = Object.fromEntries(free.map((x, k) => [x.k, x.list[at[k]]]));
+    const moved = { ...rest, ...pinned, ...given };
+    if (holds(moved))
+      return Object.fromEntries(Object.entries(moved).filter(([k]) => k in given || k in rest));
+    let k = 0;
+    while (k < free.length && ++at[k] === free[k].list.length) at[k++] = 0;
+    if (k === free.length) break;
+  }
+  return undefined;
+}
+
+/** The values a form gives a cell that this answer sets straight from a field with a fixed list. */
+function domains(s: Step, e: Edge): Record<string, Json[]> {
+  const out: Record<string, Json[]> = {};
+  if (e.how !== "answer") return out;
+  for (const [k, x] of Object.entries(answerOf(s, e)?.set ?? {})) {
+    const f = /^\s*answer\.(\w+)\s*$/.exec(x)?.[1];
+    const list = s.form?.fields?.find((y) => y.name === f)?.enum;
+    if (list) out[k] = list;
+  }
+  return out;
+}
+
+const verdicts = new WeakMap<object, Map<string, string | undefined>>();
+/** What a decision sends on these values: undefined when it reads something they do not hold. */
+function verdict(p: Process, s: Step, values: Record<string, Json>): string | undefined {
+  if (!decides || p.name !== decides.root) return undefined;
+  const text = JSON.stringify((s.branches ?? []).map((b) => b.when));
+  if (/\b(files|children|state|shared|forms)\b/.test(text)) return undefined;
+  const vars: Json = {};
+  for (const m of text.matchAll(/\b(?:vars|params)\.(\w+)/g)) {
+    const prm = paramOf(p, m[1]);
+    const v = values[m[1]] ?? prm?.example ?? prm?.default;
+    // a rule before the one that holds may not need it: the table says when it does
+    if (v !== undefined) vars[m[1]] = v;
+  }
+  if (!verdicts.has(decides)) verdicts.set(decides, new Map());
+  const known = verdicts.get(decides)!;
+  const key = s.id + JSON.stringify(vars);
+  if (!known.has(key)) known.set(key, decides.event(s.id, vars));
+  return known.get(key);
 }
 
 /** The cheapest route from a node to an edge that `goal` accepts. */
@@ -273,11 +399,13 @@ function search(
     best.set(key, it.c);
     const s = stepOf(p, it.node.step);
     if (!s) continue;
-    for (const e of edgesOf(p, s)) {
+    for (const e of movesOf(p, s)) {
       if (!usable(p, e, child) || (allow && !allow(e))) continue;
       const nx = stepNext(p, it.node, e);
       if (!nx) continue;
-      const hops = [...it.hops, { e, visit: (it.node.visits[s.id] ?? 0) + 1 }];
+      const hop: Hop = { e, visit: (it.node.visits[s.id] ?? 0) + 1 };
+      if (nx.use) hop.use = nx.use;
+      const hops = [...it.hops, hop];
       if (goal(e, it.node)) return { hops, node: nx };
       if (!e.to) continue;
       queue.push({ node: nx, hops, c: it.c + cost(e) });
@@ -292,8 +420,13 @@ export type Route = {
   hops: Hop[];
   end: string;
   repeat?: boolean;
-  child?: Record<string, Hop[]>;
+  /** What one child of a spawn step must do on this route. */
+  child?: { step: string; how: Edge["how"]; target: Target };
   patch?: Record<string, Json>;
+  /** The event the patch is for: the step's first visit sending it takes the values, no other. */
+  patchEvent?: string;
+  /** Kept only when the route of this name is dropped as not realizable. */
+  insteadOf?: string;
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -469,6 +602,13 @@ export function armsOf(when: string): { arm: string; w?: Record<string, Json> }[
   });
 }
 
+/** The same event of the same step, sent the same way. */
+const same = (a: Edge, b: Edge) =>
+  a.step === b.step && a.event === b.event && a.how === b.how && a.nth === b.nth;
+
+/** The most routes the arms of one step's conditions and `set`s add. */
+const ARMS_PER_STEP = 4;
+
 /** Covering routes of a root process: one per end, one through each loop, one exhausting each bound. */
 export const armNotes: string[] = [];
 export function coveringRoutes(p: Process): Route[] {
@@ -479,7 +619,7 @@ export function coveringRoutes(p: Process): Route[] {
   const add = (name: string, why: string, r?: { hops: Hop[] }) => {
     if (!r) return;
     const last = r.hops[r.hops.length - 1].e;
-    const k = r.hops.map((h) => `${h.e.step}:${h.e.event}`).join(">");
+    const k = r.hops.map((h) => `${h.e.step}:${h.e.event}:${h.e.how}:${h.e.nth}`).join(">");
     if (sig.has(k)) return;
     sig.add(k);
     let n = name;
@@ -553,29 +693,54 @@ export function coveringRoutes(p: Process): Route[] {
           `\`${s.id}\` sends \`${e.event}\` back to \`${t}\`${twice && node2 ? " twice, the second round with the same answers" : " once"}`,
           r,
         );
-        if (twice && node2) routes[routes.length - 1].repeat = true;
+        const main = routes[routes.length - 1];
+        if (twice && node2 && !main.repeat) {
+          main.repeat = true;
+          // the same answers may not lead out of the loop: then once round
+          const once = concat(a, toEnd(a.node));
+          add(`${main.name}-once`, `\`${s.id}\` sends \`${e.event}\` back to \`${t}\` once`, once);
+          if (routes[routes.length - 1] !== main) routes[routes.length - 1].insteadOf = main.name;
+        }
       }
     }
-  // every agent step's check failing once, then the work going on: the send-back and its reason
-  for (const s of p.steps)
-    if (s.kind === "agent") {
-      const a = search(p, start, (x) => x.step === s.id && x.how === "revise", false);
-      if (a && a.node.step)
-        add(
-          `${kebab(s.id)}-revised`,
-          `\`${s.id}\`'s check sends a malformed answer back once`,
-          concat(a, toEnd(a.node)),
-        );
-    }
+  // every agent step's check failing once, then the work going on: the send-back and its reason. One route does it
+  // for every agent it passes
+  const revised = new Set<string>();
+  for (const s of p.steps) {
+    if (s.kind !== "agent" || revised.has(s.id)) continue;
+    const a = search(p, start, (x) => x.step === s.id && x.how === "revise", false);
+    const r = a?.node.step ? concat(a, toEnd(a.node)) : undefined;
+    if (!r) continue;
+    const seen = new Set<string>([s.id]);
+    const extra: Record<string, number> = {};
+    const hops = r.hops.flatMap((h): Hop[] => {
+      const at = stepOf(p, h.e.step)!;
+      const back =
+        at.kind === "agent" && !seen.has(at.id) && !revised.has(at.id)
+          ? movesOf(p, at).find((e) => e.how === "revise")
+          : undefined;
+      seen.add(at.id);
+      const first = back ? [{ e: back, visit: h.visit }] : [];
+      if (back) extra[at.id] = 1;
+      return [...first, { ...h, visit: h.visit + (extra[at.id] ?? 0) }];
+    });
+    const all = replay(p, start, hops) ? hops : r.hops;
+    const sent = [...new Set(all.filter((h) => h.e.how === "revise").map((h) => h.e.step))];
+    for (const id of sent) revised.add(id);
+    add(
+      `${kebab(s.id)}-revised`,
+      `the check sends a malformed answer back once: ${sent.map((x) => `\`${x}\``).join(", ")}`,
+      { ...r, hops: all },
+    );
+  }
   // every wait and every deadline not yet taken, and the cancel from each kind of step that offers it
   const withdrawnFrom = new Set<string>();
   for (const s of p.steps)
-    for (const e of edgesOf(p, s)) {
+    for (const e of movesOf(p, s)) {
       if (!["wait", "deadline", "withdraw"].includes(e.how)) continue;
-      const taken = (r: Route) =>
-        r.hops.some((h) => h.e.step === s.id && h.e.event === e.event && h.e.how === e.how);
+      const taken = (r: Route) => r.hops.some((h) => same(h.e, e));
       if (routes.some(taken) || (e.how === "withdraw" && withdrawnFrom.has(s.kind))) continue;
-      const a = search(p, start, (x) => x.step === s.id && x.event === e.event, false);
+      const a = search(p, start, (x) => same(x, e), false);
       if (!a) continue;
       if (e.how === "withdraw") withdrawnFrom.add(s.kind);
       const why = {
@@ -591,16 +756,15 @@ export function coveringRoutes(p: Process): Route[] {
     }
   // every decision branch and form answer not yet taken
   for (const s of p.steps)
-    for (const e of edgesOf(p, s)) {
+    for (const e of movesOf(p, s)) {
       if (!["branch", "answer", "outcome", "decline", "missing", "childFailed"].includes(e.how))
         continue;
-      if (routes.some((r) => r.hops.some((h) => h.e.step === s.id && h.e.event === e.event)))
-        continue;
-      const a = search(p, start, (x) => x.step === s.id && x.event === e.event, false);
+      if (routes.some((r) => r.hops.some((h) => same(h.e, e)))) continue;
+      const a = search(p, start, (x) => same(x, e), false);
       if (a)
         add(
           `${kebab(s.id)}-${kebab(e.event)}`,
-          `\`${s.id}\` sends \`${e.event}\``,
+          `\`${s.id}\` sends \`${e.event}\`${e.how === "decline" ? ", declined" : ""}`,
           a.node.step ? concat(a, toEnd(a.node)) : a,
         );
     }
@@ -609,6 +773,11 @@ export function coveringRoutes(p: Process): Route[] {
   const via = (s: Step, ev: string) =>
     search(p, start, (x) => x.step === s.id && x.event === ev, false);
   const armRoute = (s: Step, ev: string, label: string, why: string, w: Record<string, Json>) => {
+    const made = routes.filter((r) => r.patch?.[s.id]).length;
+    if (made >= ARMS_PER_STEP) {
+      armNotes.push(`${p.name}/${s.id}: ${label} of ${ev} has no path (${ARMS_PER_STEP} a step)`);
+      return;
+    }
     const a = via(s, ev);
     const r = a ? (a.node.step ? concat(a, toEnd(a.node)) : a) : undefined;
     if (!r) {
@@ -627,6 +796,7 @@ export function coveringRoutes(p: Process): Route[] {
       hops: r.hops,
       end: r.hops[r.hops.length - 1].e.end ?? r.hops[r.hops.length - 1].e.event,
       patch: { [s.id]: w },
+      patchEvent: ev,
     });
   };
   const armSig = new Set<string>();
@@ -665,6 +835,8 @@ export function coveringRoutes(p: Process): Route[] {
       ...(s.outcomes ?? []).map((o) => ({ ev: o.event, set: o.set })),
       ...(s.kind === "write" ? [{ ev: s.event ?? "written", set: s.set }] : []),
     ];
+    // the sides of several cells' ternaries that can hold together share a route
+    const bundles: { ev: string; w: Record<string, Json>; sides: string[] }[] = [];
     for (const st of sets)
       for (const [cell, x] of Object.entries(st.set ?? {})) {
         const t = ternary(x);
@@ -680,15 +852,28 @@ export function coveringRoutes(p: Process): Route[] {
             );
             continue;
           }
-          armRoute(
-            s,
-            st.ev,
-            `${kebab(cell)}-${side}`,
-            `\`${s.id}\` sets \`${cell}\` by the ${side} side of \`${t[0].slice(0, 80)}\``,
-            w,
-          );
+          const fits = (b: (typeof bundles)[0]) =>
+            b.ev === st.ev &&
+            Object.entries(w).every(
+              ([k, v]) => !(k in b.w) || JSON.stringify(b.w[k]) === JSON.stringify(v),
+            );
+          let b = bundles.find(fits);
+          if (!b) {
+            b = { ev: st.ev, w: {}, sides: [] };
+            bundles.push(b);
+          }
+          Object.assign(b.w, w);
+          b.sides.push(`\`${cell}\` by the ${side} side of \`${t[0].slice(0, 60)}\``);
         }
       }
+    for (const b of bundles)
+      armRoute(
+        s,
+        b.ev,
+        "sets",
+        `\`${s.id}\` sets ${b.sides.slice(0, 4).join(", ")}${b.sides.length > 4 ? ` and ${b.sides.length - 4} more` : ""}`,
+        b.w,
+      );
   }
   // every bounded loop taken twice and then left the normal way (a bound of 2 or more: the bound route spends it)
   for (const l of p.loops ?? []) {
@@ -749,125 +934,61 @@ function replay(p: Process, start: Node, hops: Hop[]): Node | undefined {
   for (const h of hops) {
     if (!n || n.step !== h.e.step) return undefined;
     n = stepNext(p, n, h.e);
+    if (n?.use) h.use = n.use;
   }
   return n;
 }
 
-/** Routes of a child through each of its loops, bounds and branches that its default route does not take, each to an end the parent joins on. */
-export function childCovering(c: Process, ends: string[]): { why: string; hops: Hop[] }[] {
-  const start: Node = { step: entryStep(c, c.start ?? c.steps[0].id)!, counts: {}, visits: {} };
-  const base = childRoute(c, ends) ?? [];
-  const taken = (hs: Hop[], e: Edge) =>
-    hs.some((h) => h.e.step === e.step && h.e.event === e.event);
-  const out: { why: string; hops: Hop[] }[] = [];
-  const toJoin = (n: Node) => search(c, n, (e) => !e.to && ends.includes(e.end ?? e.event), false);
-  for (const l of c.loops ?? []) {
-    const a = search(
-      c,
-      start,
-      (e, n) => e.how === "exhausted" && e.loop?.id === l.id && (n.counts[l.id] ?? 0) >= l.bound,
-      false,
+/**
+ * What the paths must see one child of a process do, over all of them: every loop spent, every loop and every way
+ * back taken twice, every answer, outcome and branch once. How it gets there is found by playing it (children.ts).
+ */
+export function childTargets(c: Process): { why: string; name: string; target: Target }[] {
+  const out: { why: string; name: string; target: Target }[] = [];
+  const add = (why: string, step: string, event: string, times: number, avoid?: string) =>
+    out.push({
+      why: `one ${c.name}: ${why}`,
+      name: `${kebab(c.name)}-${kebab(step)}-${kebab(event)}${times > 1 ? "-twice" : ""}`,
+      target: { step, event, times, ...(avoid ? { avoid } : {}) },
+    });
+  for (const l of c.loops ?? [])
+    add(
+      `loop \`${l.id}\` spent, \`${l.step}\` sends \`${l.exhausted.event}\``,
+      l.step,
+      l.exhausted.event,
+      1,
     );
-    const b = a && (a.node.step ? toJoin(a.node) : { hops: [] });
-    if (a && b)
-      out.push({
-        why: `in each ${c.name}, loop \`${l.id}\` taken ${l.bound} time(s), then \`${l.exhausted.event}\``,
-        hops: [...a.hops, ...b.hops],
-      });
-  }
-  // each bounded loop of the child taken twice, then on to the join
-  for (const l of c.loops ?? []) {
-    if (l.bound < 2) continue;
-    const a = search(
-      c,
-      start,
-      (e, n) => e.loop?.id === l.id && e.how !== "exhausted" && (n.counts[l.id] ?? 0) === 1,
-      false,
-    );
-    const b =
-      a && a.node.step
-        ? search(
-            c,
-            a.node,
-            (e, n) => !e.to && ends.includes(e.end ?? e.event) && (n.counts[l.id] ?? 0) === 2,
-            false,
-          )
-        : undefined;
-    if (a && b)
-      out.push({
-        why: `in each ${c.name}, loop \`${l.id}\` taken twice, then on`,
-        hops: [...a.hops, ...b.hops],
-      });
-  }
-  // each edge back to an earlier step of the child (a review sending a draft back): round it twice
-  for (const s of c.steps)
-    for (const e of edgesOf(c, s)) {
-      if (!e.to || e.loop || !["branch", "answer", "outcome"].includes(e.how)) continue;
-      const t = entryStep(c, e.to)!;
-      const a = search(c, start, (x) => x.step === s.id && x.event === e.event, false);
-      if (!a || !a.node.step) continue;
-      const at = a.hops.findIndex((h) => h.e.step === t);
-      if (at < 0) continue;
-      const round = a.hops.slice(at).map((h) => ({ e: h.e, visit: h.visit + 1 }));
-      const node2 = (() => {
-        let n: Node | undefined = a.node;
-        for (const h of round) {
-          if (!n || n.step !== h.e.step) return undefined;
-          n = stepNext(c, n, h.e);
-        }
-        return n;
-      })();
-      const b = node2 && node2.step ? toJoin(node2) : undefined;
-      if (b)
-        out.push({
-          why: `in each ${c.name}, \`${s.id}\` sends \`${e.event}\` back to \`${t}\` twice`,
-          hops: [...a.hops, ...round, ...b.hops],
-        });
-    }
-  for (const s of c.steps)
-    for (const e of edgesOf(c, s)) {
-      if (
-        !["branch", "answer", "outcome"].includes(e.how) ||
-        taken(base, e) ||
-        out.some((o) => taken(o.hops, e))
-      )
-        continue;
-      const a = search(c, start, (x) => x.step === s.id && x.event === e.event, false);
-      const b = a && (a.node.step ? toJoin(a.node) : undefined);
-      if (a && b)
-        out.push({
-          why: `in each ${c.name}, \`${s.id}\` sends \`${e.event}\``,
-          hops: [...a.hops, ...b.hops],
-        });
-    }
-  return out;
-}
-
-/** The cheapest route from a start node to an edge `goal` accepts, any edge allowed (a child's way to stop short). */
-export function searchRoute(
-  c: Process,
-  start: { step: string; counts: Record<string, number>; visits: Record<string, number> },
-  goal: (e: Edge) => boolean,
-): Hop[] | undefined {
-  return search(c, start, (e) => goal(e), false)?.hops;
-}
-
-/** A child's route to one of the ends its parent joins on, through forms and first outcomes only. */
-export function childRoute(
-  c: Process,
-  ends: string[],
-  decide?: (step: string) => string | undefined,
-): Hop[] | undefined {
-  const start: Node = { step: entryStep(c, c.start ?? c.steps[0].id)!, counts: {}, visits: {} };
-  // a decision on the child's parameters goes the way they decide (each item its own branch)
-  const allow = decide
-    ? (e: Edge) => {
-        if (stepOf(c, e.step)?.kind !== "decision") return true;
-        const d = decide(e.step);
-        return d === undefined || d === e.event;
+  for (const l of c.loops ?? [])
+    if (l.bound >= 2)
+      add(`loop \`${l.id}\` taken twice, then left`, l.step, l.event, 2, l.exhausted.event);
+  // the steps by their distance from the start: an edge to a nearer one goes back
+  const at: Record<string, number> = { [entryStep(c, c.start ?? c.steps[0].id)!]: 0 };
+  const todo = Object.keys(at);
+  for (let id = todo.shift(); id; id = todo.shift())
+    for (const e of movesOf(c, stepOf(c, id)!)) {
+      const to = e.to ? entryStep(c, e.to) : undefined;
+      if (to && at[to] === undefined) {
+        at[to] = at[id] + 1;
+        todo.push(to);
       }
-    : undefined;
-  return search(c, start, (e) => !e.to && ends.includes(e.end ?? e.event), true, 40, allow)?.hops;
+    }
+  const own = (e: Edge) => ["branch", "answer", "outcome", "decline", "deadline"].includes(e.how);
+  const moves = c.steps.flatMap((s) => movesOf(c, s)).filter((e) => own(e) && !e.loop);
+  const reaches = (from: string, to: string) => {
+    const seen = new Set([from]);
+    for (const id of seen) {
+      if (id === to) return true;
+      for (const e of movesOf(c, stepOf(c, id)!)) if (e.to) seen.add(entryStep(c, e.to)!);
+    }
+    return false;
+  };
+  for (const e of moves) {
+    const to = e.to ? entryStep(c, e.to) : undefined;
+    if (to && at[to] <= (at[e.step] ?? 0) && reaches(to, e.step))
+      add(`\`${e.step}\` sends \`${e.event}\` back to \`${to}\` twice`, e.step, e.event, 2);
+  }
+  for (const e of moves) add(`\`${e.step}\` sends \`${e.event}\``, e.step, e.event, 1);
+  return out;
 }
 
 export type { Model, Step };

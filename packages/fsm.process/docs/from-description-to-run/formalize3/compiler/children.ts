@@ -1,0 +1,541 @@
+// The children of a spawn, played on the generated data with the engine's own tables and no run: each child from its
+// exact parameters, its forms answered, its agents on their stand-in rows, its shared files kept for the parent. A
+// child goes the first way that reaches the end its parent's event needs; where that takes other agent answers than
+// the default rows, the rows are written for the path.
+import {
+  defaultRow,
+  formAnswers,
+  type GenPath,
+  malformedRow,
+  outcomeRow,
+  type PlanStep,
+  type Row,
+  type Target,
+} from "./artifacts.ts";
+import { askIdOf } from "./chart.ts";
+import {
+  answerOf,
+  type Edge,
+  ENGINE_EVENTS,
+  entryStep,
+  type Json,
+  type Model,
+  movesOf,
+  type Process,
+  paramOf,
+  type Step,
+  stepOf,
+} from "./model.ts";
+
+export type Tables = (process: string, step: string) => Json | undefined;
+export type Child = {
+  key: string;
+  process: string;
+  parameters: Json;
+  end: string;
+  /** `Step:event`, in order. */
+  route: string[];
+  visits: Record<string, number>;
+  answers: Json[];
+  /** `Process/Step:event` of the children it had itself. */
+  inner: string[];
+  /** What each form showed: `ask#n` → values of the run. */
+  forms: Record<string, string[]>;
+};
+export type Played = { children: Child[]; shared: Record<string, string>; stuck?: string };
+
+type Emitted = { process: string; step: string; row: Row };
+type State = {
+  step: string;
+  vars: Json;
+  files: Record<string, string>;
+  shared: Record<string, string>;
+  visits: Record<string, number>;
+  opened: Record<string, number>;
+  reason: string;
+  route: string[];
+  answers: Json[];
+  inner: string[];
+  forms: Record<string, string[]>;
+  emitted: Emitted[];
+};
+type Goal = {
+  ends: (end: string) => boolean;
+  target?: Target;
+  /** Every agent fails at its first call. */
+  failAgent?: boolean;
+  /** An agent may be sent back until its rounds are spent. */
+  spendRounds?: boolean;
+};
+type Found = State & { end: string; taken: number };
+
+/** The most steps tried for one child, and the price of a way that needs more than the shortest route's defaults. */
+const STEPS = 1500;
+const OTHER_ANSWER = 0.3;
+const WRITTEN_ROW = 3;
+
+const FAILS: Row = { fail: "The stand-in could not work on this generated path." };
+const fill = (v: Json, visit: number): Json =>
+  typeof v === "string"
+    ? v.replace(/\{\{visit\}\}/g, String(visit))
+    : Array.isArray(v)
+      ? v.map((x) => fill(x, visit))
+      : v && typeof v === "object"
+        ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, visit)]))
+        : v;
+
+export function playChildren(
+  engine: Json,
+  tables: Tables,
+  m: Model,
+  g: GenPath,
+  ps: PlanStep,
+  spawns: { key: string; process: string; parameters: Json }[],
+  shared0: Record<string, string>,
+  first: number,
+  parent = "root",
+  depth = 0,
+): Played {
+  const { evaluateTable, evaluateEntry } = engine;
+  const wish = ps.child ?? { goal: "join", ends: [] };
+  let deepest: string[] = [];
+
+  /** The parameters that tell this item from the others, among those an agent step reads: its rows are for it alone. */
+  const itemKey = (p: Process, s: Step, params: Json): Json => {
+    const out: Json = {};
+    for (const r of s.reads ?? []) {
+      const n = r.replace(/\?$/, "");
+      if (!paramOf(p, n) || typeof params[n] !== "string") continue;
+      const same = spawns.filter((x) => x.parameters[n] === params[n]).length;
+      if (same < spawns.length) out[n] = params[n];
+    }
+    return out;
+  };
+  const rowOf = (p: Process, s: Step, st: State, emitted: Emitted[]): Row => {
+    const visit = st.visits[s.id];
+    const own = [
+      ...(g.rows[p.name]?.[s.id] ?? []),
+      ...emitted.filter((x) => x.process === p.name && x.step === s.id).map((x) => x.row),
+    ];
+    const hit = own.find(
+      (r) =>
+        (r.attempt === undefined || r.attempt === visit) &&
+        Object.entries(r.when ?? {}).every(
+          ([k, v]) => k === "path" || JSON.stringify(st.vars[k]) === JSON.stringify(v),
+        ),
+    );
+    return fill(hit ?? defaultRow(p, s), visit);
+  };
+
+  /** The states one step leads to from `st0`, each with its price; an end closes the walk. */
+  function expand(p: Process, st0: Found, goal: Goal, id: string): { st: Found; cost: number }[] {
+    const out: { st: Found; cost: number }[] = [];
+    const s = stepOf(p, st0.step);
+    const table = s && tables(p.name, s.id);
+    if (!s || !table) return out;
+    const visit = (st0.visits[s.id] ?? 0) + 1;
+    const st = { ...st0, visits: { ...st0.visits, [s.id]: visit } };
+    const moves = movesOf(p, s);
+    const base = (over: Json): Json => ({
+      vars: { ...st.vars },
+      files: { ...st.files },
+      forms: {},
+      children: [],
+      shared: st.shared,
+      state: { visit, enteredAt: 0, key: s.id, reason: st.reason },
+      ...over,
+    });
+    const say = (why: string) => {
+      if (st.route.length >= deepest.length) deepest = [...st.route, `${s.id} ${why}`];
+    };
+    const go = (event: string, over: Partial<State>, cost = 0, reason = "") => {
+      const e = moves.find((x) => x.event === event);
+      const hit = goal.target?.step === s.id && goal.target.event === event;
+      if (goal.target?.step === s.id && goal.target.avoid === event) return;
+      const nx: Found = {
+        ...st,
+        ...over,
+        route: [...st.route, `${s.id}:${event}`],
+        reason,
+        taken: st.taken + (hit ? 1 : 0),
+        step: e?.to ? (entryStep(p, e.to) ?? "") : "",
+        end: e?.to ? "" : (e?.end ?? event),
+      };
+      if (nx.end && !goal.ends(nx.end)) say(`ends ${nx.end}`);
+      else if (nx.end && goal.target && nx.taken < goal.target.times) say(`ends ${nx.end}`);
+      else out.push({ st: nx, cost: 1 + cost });
+    };
+    const tried = (data: Json, over: Partial<State>, cost = 0) => {
+      const res = evaluateTable(table, data);
+      const ev = res.proposal?.event;
+      if (ev === undefined) say(res.failure ? String(res.failure).slice(0, 120) : "sends nothing");
+      else
+        go(
+          ev,
+          { ...over, vars: { ...data.vars, ...(res.proposal.assign ?? {}) } },
+          cost,
+          String(res.proposal.facts?.reason ?? ""),
+        );
+    };
+
+    if (s.kind === "wait") {
+      const e = moves.find((x) => x.how === "wait");
+      if (e) go(e.event, {});
+      return out;
+    }
+    const entry = evaluateEntry(table, base({}));
+    if (entry.problems.length) {
+      say(`fails on entry: ${entry.problems[0]}`);
+      return out;
+    }
+    if (s.kind === "form") {
+      const ask = askIdOf(s);
+      const n = (st.opened[ask] ?? 0) + 1;
+      const text = String(entry.forms.find((f: Json) => f.id === ask)?.message ?? "");
+      const shown = Object.values(st.vars).filter(
+        (v): v is string =>
+          typeof v === "string" &&
+          v.length >= 3 &&
+          !v.includes("\n") &&
+          !v.startsWith("/") &&
+          text.includes(v),
+      );
+      const over = {
+        opened: { ...st.opened, [ask]: n },
+        forms: shown.length
+          ? { ...st.forms, [`${ask}#${n}`]: [...new Set(shown)].slice(0, 3) }
+          : st.forms,
+      };
+      const request = `${id}/${s.id}/${ask}`;
+      const ways = moves.filter((e) => ["answer", "decline", "deadline"].includes(e.how));
+      ways.forEach((e, i) => {
+        // a deadline is waited for only where the path asks for it
+        if (e.how === "deadline" && goal.target?.event !== e.event) return;
+        const made = formAnswers(p, s, e, visit, { ...st.vars }, {}, {}, n).answer;
+        const cells = (e.how === "decline" ? undefined : answerOf(s, e)?.set) ?? {};
+        const values = made?.value
+          ? [made.value, ...variants(p, cells, "answer").map((v) => ({ ...made.value, ...v }))]
+          : [undefined];
+        values.forEach((value, v) => {
+          const answer = made && (value ? { ...made, value } : made);
+          if (answer && refusal(s, answer)) return;
+          const form =
+            e.how === "deadline"
+              ? { status: "expired", value: {}, reason: "" }
+              : answer?.decline
+                ? { status: "declined", value: {}, reason: answer.decline }
+                : { status: "answered", value: answer?.value ?? {}, reason: "" };
+          tried(
+            base({ forms: { [ask]: form } }),
+            { ...over, answers: answer ? [...st.answers, { ...answer, request }] : st.answers },
+            i || v ? OTHER_ANSWER : 0,
+          );
+        });
+      });
+      return out;
+    }
+    if (s.kind === "agent") {
+      const key = itemKey(p, s, st.vars);
+      const emit = (row: Row, attempt = visit): Emitted => ({
+        process: p.name,
+        step: s.id,
+        row: { when: { path: g.name, ...key }, attempt, ...row },
+      });
+      const play = (row: Row, emitted: Emitted[], cost: number) => {
+        const files = { ...st.files };
+        const r = fill(row, visit);
+        for (const [k, v] of Object.entries(r.files ?? {})) files[k] = String(v);
+        const vars = { ...st.vars, ...(r.outputs ?? {}) };
+        tried(base({ vars, files }), { emitted, files }, cost);
+      };
+      if (goal.failAgent) {
+        go("failed", { emitted: [...st.emitted, emit(FAILS)] });
+        return out;
+      }
+      const row = rowOf(p, s, st, st.emitted);
+      if (row.fail) go("failed", {});
+      else play(row, st.emitted, 0);
+      // another answer of this agent, written for the path; not where a row of the path is already fixed
+      if ((g.rows[p.name]?.[s.id] ?? []).length && !Object.keys(key).length) return out;
+      const wanted = goal.target?.step === s.id ? goal.target.event : "";
+      if (wanted === "failed") go("failed", { emitted: [...st.emitted, emit(FAILS)] });
+      const bad = malformedRow(s, s.outcomes![0].event);
+      if (wanted === "revise") go("revise", { emitted: [...st.emitted, emit(bad)] });
+      if (wanted === "checkFailed" || goal.spendRounds) {
+        const rounds = s.rounds ?? 3;
+        const spent = Array.from({ length: rounds }, (_, i) => emit(bad, visit + i));
+        go(
+          "checkFailed",
+          {
+            emitted: [...st.emitted, ...spent],
+            visits: { ...st.visits, [s.id]: visit + rounds - 1 },
+          },
+          2 * WRITTEN_ROW,
+        );
+      }
+      for (const o of s.outcomes ?? []) {
+        const made = outcomeRow(p, s, o.event, visit);
+        const cells = {
+          ...Object.fromEntries((s.writes ?? []).map((w) => [w, `outputs.${w}`])),
+          ...(o.set ?? {}),
+        };
+        const rows: Row[] = variants(p, cells, "outputs").map((v) => ({
+          ...made,
+          outputs: { ...made.outputs, ...v },
+        }));
+        if (o.event !== row.outputs?.event) rows.unshift(made);
+        for (const r of rows) play(r, [...st.emitted, emit(r)], WRITTEN_ROW);
+      }
+      return out;
+    }
+    if (s.kind === "spawn") {
+      if (depth >= 3) return out;
+      const got = playChildren(
+        engine,
+        tables,
+        m,
+        g,
+        {
+          step: s.id,
+          event: "",
+          how: "join",
+          visit,
+          child: { goal: "join", ends: s.spawn!.join.ends },
+        },
+        entry.spawns,
+        st.shared,
+        1,
+        id,
+        depth + 1,
+      );
+      if (got.stuck) say(got.stuck);
+      else
+        tried(base({ children: asChildren(got.children), shared: got.shared }), {
+          shared: got.shared,
+          answers: [...st.answers, ...got.children.flatMap((c) => c.answers)],
+          inner: [...st.inner, ...got.children.flatMap(wentOf)],
+        });
+      return out;
+    }
+    const files = { ...st.files };
+    const shared = { ...st.shared };
+    for (const w of entry.writes) (w.shared ? shared : files)[w.path] = w.content;
+    tried(base({ files, shared }), { files, shared });
+    return out;
+  }
+
+  /** The cheapest way from the child's start to the goal: best first, by the steps taken and those still ahead. */
+  function search(p: Process, start: Found, goal: Goal, id: string): Found | undefined {
+    const far = distances(p, goal);
+    const ahead = (st: Found) =>
+      st.end
+        ? 0
+        : goal.target && st.taken < goal.target.times
+          ? far.target(st.step)
+          : far.end(st.step);
+    const open = [{ st: start, cost: 0, rank: ahead(start), n: 0 }];
+    const seen = new Set<string>();
+    let n = 0;
+    for (let i = 0; i < STEPS && open.length; i++) {
+      let at = 0;
+      for (let k = 1; k < open.length; k++)
+        if (
+          open[k].rank < open[at].rank ||
+          (open[k].rank === open[at].rank && open[k].n < open[at].n)
+        )
+          at = k;
+      const [{ st, cost }] = open.splice(at, 1);
+      if (st.end) return st;
+      const key = JSON.stringify([st.step, st.vars, st.files, st.shared, st.visits, st.taken]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      for (const nx of expand(p, st, goal, id)) {
+        const rank = cost + nx.cost + ahead(nx.st);
+        if (Number.isFinite(rank)) open.push({ st: nx.st, cost: cost + nx.cost, rank, n: ++n });
+      }
+    }
+    return undefined;
+  }
+
+  const defaultsOf = (p: Process) =>
+    Object.fromEntries(
+      (p.parameters ?? []).filter((x) => x.default !== undefined).map((x) => [x.name, x.default]),
+    );
+  let shared = shared0;
+  const out: (Child | undefined)[] = spawns.map(() => undefined);
+  const engineEnd = (e: string) => ENGINE_EVENTS.includes(e);
+  const joined = (e: string) => wish.ends.includes(e);
+  const play = (k: number, goal: Goal): boolean => {
+    const sp = spawns[k];
+    const p = m.processes.find((x) => x.name === sp.process)!;
+    const id = `${parent}.${first + k}`;
+    const hit = search(
+      p,
+      {
+        step: entryStep(p, p.start ?? p.steps[0].id)!,
+        vars: { ...defaultsOf(p), ...sp.parameters },
+        files: {},
+        shared,
+        visits: {},
+        opened: {},
+        reason: "",
+        route: [],
+        answers: [],
+        inner: [],
+        forms: {},
+        emitted: [],
+        end: "",
+        taken: 0,
+      },
+      goal,
+      id,
+    );
+    if (!hit) return false;
+    shared = hit.shared;
+    for (const x of hit.emitted) {
+      g.rows[x.process] ??= {};
+      g.rows[x.process][x.step] ??= [];
+      const rows = g.rows[x.process][x.step];
+      if (!rows.some((r) => JSON.stringify(r) === JSON.stringify(x.row))) rows.push(x.row);
+    }
+    out[k] = {
+      key: sp.key,
+      process: sp.process,
+      parameters: sp.parameters,
+      end: hit.end,
+      route: hit.route,
+      visits: hit.visits,
+      answers: hit.answers,
+      inner: hit.inner,
+      forms: hit.forms,
+    };
+    return true;
+  };
+  const stuck = (what: string): Played => ({
+    children: [],
+    shared: shared0,
+    stuck: `${spawns[0]?.process ?? "a child"} ${what}${deepest.length ? ` (${deepest.join(" > ").slice(-300)})` : ""}`,
+  });
+
+  if (wish.goal === "childFailed") {
+    for (let k = 0; k < spawns.length; k++)
+      if (!play(k, { ends: (e) => e === "failed", failAgent: true }))
+        return stuck("has no agent on its way to fail");
+  } else {
+    // the item the event turns on goes first: its rows are then there for the others
+    const missing = wish.goal === "missing";
+    const outside = (e: string) => !joined(e) && !engineEnd(e);
+    let special = -1;
+    if (wish.target) {
+      const goal = { ends: missing ? outside : joined, target: wish.target };
+      special = spawns.findIndex((_, k) => play(k, goal));
+      if (special < 0) return stuck(`never sends ${wish.target.step}:${wish.target.event}`);
+    } else if (missing && spawns.length) {
+      special = 0;
+      // else its agent never answers well enough
+      const never = { ends: (e: string) => e === "checkFailed", spendRounds: true };
+      if (!play(0, { ends: outside }) && !play(0, never))
+        return stuck("has no end outside the join");
+    }
+    if (special >= 0) ps.childAt = special;
+    for (let k = 0; k < spawns.length; k++) {
+      if (k === special) continue;
+      const any = (e: string) => !engineEnd(e) || e === "checkFailed";
+      if (!play(k, { ends: joined }) && !(missing && play(k, { ends: any })))
+        return stuck(`does not reach ${wish.ends.join(" or ")}`);
+    }
+  }
+  return { children: out as Child[], shared };
+}
+
+/** Every step a child and its own children took. */
+export const wentOf = (c: Child): string[] => [
+  ...c.route.map((x) => `${c.process}/${x}`),
+  ...c.inner,
+];
+
+/** The steps still ahead of each step at least, by the process's graph alone. */
+function distances(p: Process, goal: Goal) {
+  const table = (cost: (e: Edge) => number | undefined) => {
+    const d: Record<string, number> = {};
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (const s of p.steps)
+        for (const e of movesOf(p, s)) {
+          const done = cost(e);
+          const to = e.to ? d[entryStep(p, e.to) ?? ""] : undefined;
+          const v = done ?? (to === undefined ? undefined : to + 1);
+          if (v !== undefined && v < (d[s.id] ?? Number.POSITIVE_INFINITY)) {
+            d[s.id] = v;
+            changed = true;
+          }
+        }
+    }
+    return (step: string) => d[step] ?? Number.POSITIVE_INFINITY;
+  };
+  const agents = new Set(p.steps.filter((s) => s.kind === "agent").map((s) => s.id));
+  const end = table((e) =>
+    goal.failAgent
+      ? agents.has(e.step)
+        ? 1
+        : undefined
+      : !e.to && goal.ends(e.end ?? e.event)
+        ? 1
+        : undefined,
+  );
+  const t = goal.target;
+  const target = table((e) =>
+    t && e.step === t.step && e.event === t.event
+      ? 1 + (e.to ? end(entryStep(p, e.to) ?? "") : 0)
+      : undefined,
+  );
+  return { end, target };
+}
+
+/**
+ * Other values for the fields that give a step's cells (`set`: cell → expression over `prefix`): those the process's
+ * decisions name for these cells in their examples.
+ */
+function variants(p: Process, set: Record<string, string>, prefix: string): Json[] {
+  const fieldOf: Record<string, string> = {};
+  for (const [cell, x] of Object.entries(set)) {
+    const f = new RegExp(`^\\s*(?:trim\\(\\s*)?${prefix}\\.(\\w+)\\s*\\)?\\s*$`).exec(x)?.[1];
+    if (f) fieldOf[cell] = f;
+  }
+  const out = new Map<string, Json>();
+  for (const s of p.steps)
+    for (const b of s.branches ?? []) {
+      const v = Object.fromEntries(
+        Object.entries(b.example ?? {})
+          .filter(([k]) => fieldOf[k])
+          .map(([k, x]) => [fieldOf[k], x]),
+      );
+      if (Object.keys(v).length) out.set(JSON.stringify(v), v);
+    }
+  return [...out.values()].slice(0, 8);
+}
+
+/** The children as a spawn's rules see them. */
+export const asChildren = (cs: Child[]): Json[] =>
+  cs.map((c) => ({
+    key: c.key,
+    status: "done",
+    end: c.end,
+    process: c.process,
+    parameters: c.parameters,
+    outcome: { event: c.end },
+  }));
+
+/** Why a form refuses an answer: a value outside a field's or the options' list. */
+export function refusal(s: Step, answer: Json): string | undefined {
+  if (!answer.value) return undefined;
+  const f = s.form;
+  if (f?.kind === "choice" && !f.options?.some((o) => o.value === answer.value.choice))
+    return `the form has no option ${JSON.stringify(answer.value.choice)}`;
+  for (const x of f?.fields ?? []) {
+    const v = answer.value[x.name];
+    if (x.enum && v !== undefined && !x.enum.includes(v))
+      return `the form's ${x.name} takes no ${JSON.stringify(v)}`;
+  }
+  return undefined;
+}

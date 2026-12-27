@@ -5,9 +5,10 @@
 // written (`files`). A form message, a write or a spawn whose expression fails is a finding about the model.
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { GenPath } from "./artifacts.ts";
+import { cyclicOf, type GenPath, type PlanStep } from "./artifacts.ts";
 import { askIdOf, withdrawIdOf } from "./chart.ts";
-import { countAt, type Json, type Model, type Process } from "./model.ts";
+import { asChildren, type Child, type Played, playChildren, refusal, wentOf } from "./children.ts";
+import { countAt, type Json, type Model, type Process, type Step } from "./model.ts";
 
 type Lib = Record<string, { chart: Json; manifest: Json }>;
 
@@ -77,6 +78,30 @@ export function decider(
   };
 }
 
+/** Every process's leaves and their compiled tables. */
+function tablesOf(engine: Json, raw: Lib) {
+  const { normalizeChart, compileTable, chartVariableSchemas } = engine;
+  const out: Record<string, { leaves: Record<string, Json>; tables: Record<string, Json> }> = {};
+  for (const [name, { chart: source, manifest }] of Object.entries(raw)) {
+    const { chart } = normalizeChart(structuredClone(source));
+    const leaves = leavesOf(chart);
+    const tables: Record<string, Json> = {};
+    for (const [k, leaf] of Object.entries(leaves)) {
+      if (!leaf.table) continue;
+      const { table } = compileTable({
+        state: leaf,
+        agent: !!leaf.agent,
+        parameters: manifest.parameters,
+        variables: chartVariableSchemas(chart),
+        constants: chart.constants,
+      });
+      if (table) tables[k] = table;
+    }
+    out[name] = { leaves, tables };
+  }
+  return out;
+}
+
 /** The lines of a write's template outside every \${…}: headings (with `heads`) and fixed text of 12 characters or more. */
 function literalLines(m: Model, step: string, path: string, heads = false): string[] {
   const st = m.processes[0].steps.find((x) => x.id === step);
@@ -97,40 +122,79 @@ function literalLines(m: Model, step: string, path: string, heads = false): stri
   return [...new Set(out)];
 }
 
+type Checks = {
+  visits: Record<string, number>;
+  route: string[];
+  forms: Record<string, string[]>;
+  files: Record<string, string[]>;
+};
+
+/** What a run's children must show: the route of the one the path is about, the parent's data in a form, the results. */
+function childChecks(
+  s: Step,
+  ps: PlanStep,
+  played: Played,
+  spawned: number,
+  m: Model,
+  before: Record<string, string>,
+  out: Checks,
+) {
+  if (ps.how === "childFailed") return;
+  const p = m.processes.find((x) => x.name === s.spawn!.process)!;
+  const at = ps.childAt ?? 0;
+  const loops = cyclicOf(p);
+  for (const [k, c] of played.children.entries()) {
+    const id = `root.${spawned + 1 + k}`;
+    if (k === at) {
+      // a step a check sends back is entered again without its send-back in the route
+      if (ps.childAt !== undefined)
+        out.route.push(...c.route.filter((x) => !x.endsWith(":revise")).map((x) => `${id}/${x}`));
+      for (const st of loops) out.visits[`${id}/${st}`] = c.visits[st] ?? 0;
+    }
+    if (k === at || k === 0)
+      for (const [f, v] of Object.entries(c.forms).slice(0, 4)) out.forms[`${id}/${f}`] = v;
+  }
+  for (const [path, text] of Object.entries(played.shared)) {
+    if (before[path] === text) continue;
+    const lines = text
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l.length >= 3);
+    if (lines.length) out.files[`shared/${path}`] = [...new Set(lines)].slice(0, 2);
+  }
+}
+
 export function simulate(
   engine: Json,
   m: Model,
   raw: Lib,
   gen: GenPath[],
 ): { kept: GenPath[]; notes: string[]; findings: string[] } {
-  const { normalizeChart, compileTable, chartVariableSchemas, evaluateTable, tableContext } =
-    engine;
+  const { evaluateTable, evaluateEntry, tableContext } = engine;
   const notes: string[] = [];
   const findings = new Set<string>();
   const root: Process = m.processes[0];
-  const { chart } = normalizeChart(structuredClone(raw[root.name].chart));
   const manifest = raw[root.name].manifest;
-  const varSchemas = chartVariableSchemas(chart);
-  const leaves = leavesOf(chart);
-  const tables: Record<string, Json> = {};
-  for (const [k, leaf] of Object.entries(leaves)) {
-    if (!leaf.table) continue;
-    const { table } = compileTable({
-      state: leaf,
-      agent: !!leaf.agent,
-      parameters: manifest.parameters,
-      variables: varSchemas,
-      constants: chart.constants,
-    });
-    if (table) tables[k] = table;
-  }
+  const all = tablesOf(engine, raw);
+  const { leaves, tables } = all[root.name];
   const defaults = Object.fromEntries(
     Object.entries(manifest.parameters?.properties ?? {})
       .map(([k, v]: [string, Json]) => [k, v.default])
       .filter(([, v]) => v !== undefined),
   );
   const kept: GenPath[] = [];
+  // the ways the children of the kept paths went
+  const shown: Child[] = [];
+  const isShown = ({ process, target }: NonNullable<GenPath["shows"]>) =>
+    shown.some(
+      (c) =>
+        c.process === process &&
+        c.route.filter((x) => x === `${target.step}:${target.event}`).length >= target.times &&
+        !c.route.includes(`${target.step}:${target.avoid}`),
+    );
   for (const g of gen) {
+    if (g.shows && isShown(g.shows)) continue;
+    const sent: Child[] = [];
     const vars: Json = { ...defaults, ...(g.json.params ?? {}) };
     for (const [k, v] of Object.entries(vars))
       if (typeof v === "string" && v.startsWith("$FIXTURES"))
@@ -141,8 +205,9 @@ export function simulate(
     const children: Record<string, number> = {};
     const fileChecks: Record<string, string[]> = {};
     const unknownCount = new Set<string>();
-    const childVisits: Record<string, number> = {};
-    const childRoute: string[] = [];
+    const checks: Checks = { visits: {}, route: [], forms: {}, files: {} };
+    let shared: Record<string, string> = {};
+    const answers: Json[] = [];
     let spawned = 0;
     let reason = "";
     let broken: string | undefined;
@@ -159,11 +224,12 @@ export function simulate(
         forms: {},
         children: [],
         state: { visit: ps.visit, enteredAt: 0, key: ps.step, reason },
-        shared: {},
+        shared,
       };
       const ctx = () => tableContext(table, data);
       let expectNone = false;
       const step = root.steps.find((x) => x.id === ps.step)!;
+      if (ps.answer) answers.push(ps.answer);
       if (ps.how === "wait") {
         // the clock sends it: no rule does
         reason = "";
@@ -206,6 +272,11 @@ export function simulate(
           }
         }
         const a = ps.answer;
+        const no = a && refusal(step, a);
+        if (no) {
+          broken = `${ps.step}: ${no}`;
+          break;
+        }
         data.forms[id] =
           ps.how === "deadline"
             ? { status: "expired", value: {}, reason: "" }
@@ -221,53 +292,52 @@ export function simulate(
         for (const [k, v] of Object.entries(ps.row?.files ?? {})) data.files[k] = String(v);
         expectNone = ps.how === "revise" || ps.how === "checkFailed";
       } else if (table.entry.spawn) {
-        const sp = table.entry.spawn;
-        try {
-          const list = plain(sp.forEach(ctx())) as Json[];
-          let n = 0;
-          for (let i = 0; i < (list ?? []).length; i++) {
-            const skip = sp.skipIf
-              ? plain(sp.skipIf({ ...ctx(), item: list[i], index: BigInt(i) }))
-              : false;
-            if (!skip) n++;
-          }
-          // a skip reading the run's shared data (the results already there) is not known here: no count then
-          const skipShared =
-            /shared/.test(JSON.stringify(leaf.spawn?.skipIf ?? "")) && ps.visit > 1;
-          if (skipShared || unknownCount.has(sp.process)) {
-            unknownCount.add(sp.process);
-            delete children[sp.process];
-          } else children[sp.process] = (children[sp.process] ?? 0) + n;
-          // the first child of this spawn (root.<k>, in spawn order) pins its looping states' visits
-          if (n && ps.childVisits && !skipShared && !unknownCount.size)
-            for (const [st, c] of Object.entries(ps.childVisits))
-              childVisits[`root.${spawned + 1 + (ps.childAt ?? 0)}/${st}`] = c;
-          if (n && ps.childRouteSteps && !skipShared && !unknownCount.size)
-            for (const x of ps.childRouteSteps)
-              childRoute.push(`root.${spawned + 1 + (ps.childAt ?? 0)}/${x}`);
-          spawned += n;
-          if (ps.how === "childFailed") {
-            reason = "";
-            continue;
-          }
-          data.children = Array.from({ length: n }, (_, k) => ({
-            status: "done",
-            end: ps.childEnds?.[k] ?? ps.childEnd ?? "",
-          }));
-        } catch (e) {
+        const plan = evaluateEntry(table, data);
+        if (plan.problems.length) {
           findings.add(
-            `SPAWN   ${root.name}/${ps.step}: the spawn's list fails: ${String((e as Error).message).split("\n")[0]}`,
+            `SPAWN   ${root.name}/${ps.step}: the spawn's list fails: ${plan.problems[0].split("\n")[0]}`,
           );
           broken = `${ps.step}: the spawn fails`;
           break;
         }
+        const played = playChildren(
+          engine,
+          (p, s) => all[p]?.tables[s],
+          m,
+          g,
+          ps,
+          plan.spawns,
+          shared,
+          spawned + 1,
+        );
+        if (played.stuck) {
+          broken = `${ps.step}: ${played.stuck}`;
+          break;
+        }
+        const name = step.spawn!.process;
+        if (unknownCount.has(name)) delete children[name];
+        else children[name] = (children[name] ?? 0) + plan.spawns.length;
+        for (const c of played.children) answers.push(...c.answers);
+        sent.push(...played.children);
+        if (!unknownCount.size) childChecks(step, ps, played, spawned, m, shared, checks);
+        spawned += plan.spawns.length;
+        if (ps.how === "childFailed") {
+          reason = "";
+          continue;
+        }
+        shared = played.shared;
+        data.shared = shared;
+        data.children = asChildren(played.children);
       } else if (table.entry.writes?.length) {
         for (const w of table.entry.writes) {
           try {
             if (w.when && !plain(w.when(ctx()))) continue;
             const path = String(plain(w.path(ctx())));
             const content = String(plain(w.content(ctx())));
-            if (!w.shared) {
+            if (w.shared) {
+              shared = { ...shared, [path]: content };
+              data.shared = shared;
+            } else {
               files[path] = content;
               data.files[path] = content;
               // its headings, and lines carrying the run's data (a value some step wrote), as the path's file check
@@ -285,28 +355,31 @@ export function simulate(
                 .filter(
                   (l) => l.length >= 12 && !/^#/.test(l) && values.some((v) => l.includes(v)),
                 );
+              // the first full line of each shared result the file takes in
+              const taken = Object.values(shared).flatMap((x) =>
+                x
+                  .split("\n")
+                  .map((l) => l.trim())
+                  .filter((l) => l.length >= 6 && !l.startsWith("#") && content.includes(l))
+                  .slice(0, 1),
+              );
               // and the template's own literal lines (they hold whatever the data: a fixed note, a table header)
               const lits = literalLines(m, ps.step, path).filter((l) => content.includes(l));
               const checks = [
-                ...new Set([...heads.slice(0, 6), ...lines.slice(0, 4), ...lits.slice(0, 4)]),
+                ...new Set([
+                  ...heads.slice(0, 6),
+                  ...lines.slice(0, 4),
+                  ...lits.slice(0, 4),
+                  ...taken.slice(0, 4),
+                ]),
               ];
               if (checks.length) fileChecks[path] = checks;
             }
           } catch (e) {
             const msg = String((e as Error).message).split("\n")[0];
-            if (!/shared/.test(msg))
-              findings.add(
-                `WRITE   ${root.name}/${ps.step}: a written file's expression fails: ${msg}`,
-              );
-            // a file made from the children's shared results: its headings and literal lines are still checked
-            else {
-              const st = root.steps.find((x) => x.id === ps.step);
-              for (const f of st?.files ?? [])
-                if (!f.shared && !f.path.includes("${")) {
-                  const t = literalLines(m, ps.step, f.path, true);
-                  if (t.length) fileChecks[f.path] = t.slice(0, 8);
-                }
-            }
+            findings.add(
+              `WRITE   ${root.name}/${ps.step}: a written file's expression fails: ${msg}`,
+            );
           }
         }
       }
@@ -355,18 +428,24 @@ export function simulate(
     delete json.forms;
     delete json.children;
     delete json.files;
-    const answers = json.answers;
     delete json.answers;
     const agentFiles = g.json.files ?? {};
-    const allFiles = { ...agentFiles, ...fileChecks };
+    const allFiles = { ...agentFiles, ...fileChecks, ...checks.files };
+    Object.assign(forms, checks.forms);
     if (Object.keys(forms).length) json.forms = forms;
     if (Object.keys(allFiles).length) json.files = allFiles;
     if (Object.keys(finalVars).length) json.vars = finalVars;
     if (Object.keys(children).length) json.children = children;
-    if (Object.keys(childVisits).length) json.visits = { ...(json.visits ?? {}), ...childVisits };
-    if (childRoute.length) json.route = [...json.route, ...childRoute];
+    if (Object.keys(checks.visits).length)
+      json.visits = { ...(json.visits ?? {}), ...checks.visits };
+    if (checks.route.length) json.route = [...json.route, ...checks.route];
     json.answers = answers;
-    kept.push({ ...g, json });
+    shown.push(...sent);
+    const went = [
+      ...g.plan.map((x) => `${root.name}/${x.step}:${x.event}`),
+      ...sent.flatMap(wentOf),
+    ];
+    kept.push({ ...g, json, went });
   }
   return { kept, notes, findings: [...findings] };
 }
