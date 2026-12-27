@@ -14,7 +14,7 @@ The LLM writes **one model, once**, in one session that sees the whole source; c
 | `model.schema.json` | the intermediate model: roles (person, agent with tier and effort, outside system with its fake), processes with parameters, cells (data with a schema), phases, steps, ends, loops with bounds, and `src` (the source words) on every item |
 | `compiler/compile.ts` | the CLI: `--check <model>` (schema and semantics), `<model> <work>` (compile), `--report <model> <work>` (RESULT.md) |
 | `compiler/model.ts` | types, each step's events and targets (the graph), the semantic checks |
-| `compiler/chart.ts` | `process.json` and `process.fsm.json`: composites from the phases (dissolved where they share no data), transitions routed through them, CEL event tables per step kind, re-ask, rounds and loop counters, cells declared at the nearest common parent of their users, `creates`, required inputs from the data check |
+| `compiler/chart.ts` | `process.json` and `process.fsm.json`: composites from the phases (dissolved where they share no data, kept where their steps form a loop), transitions routed through them, CEL event tables per step kind, re-ask, rounds and loop counters, cells declared at the nearest common parent of their users, `creates`, required inputs from the data check |
 | `compiler/routes.ts` | the data check (cells written on every route into a step), samples from schemas, the covering-route search (loop bounds, rounds, decisions evaluated on the values the route has fixed so far, and other values tried where the example's cannot stand), what the paths must see a child do |
 | `compiler/artifacts.ts` | prompts from the briefs, stand-in rows from the output schemas, the generated paths (answers from the form schemas, decision examples carried back to the writer of each cell), fixtures (a generic fake CLI per outside system, with flags and one-shot answers for state; `setup.sh` for git repositories with commits and branches) |
 | `compiler/children.ts` | a spawn's children played on the engine's tables, from their exact parameters: the cheapest way to the end, or through the event, the path needs; their answers by address (`root.1/Step/ask`), stand-in rows for one item (`when` its parameter), shared files |
@@ -28,6 +28,7 @@ The LLM writes **one model, once**, in one session that sees the whole source; c
 | `processes/Formalize3/` | the process: Read, Model, Compile, Ask, Answer, Check, Fix, Trial, Report; `prompts/` holds the writer's three (Model, Answer, Fix) and a line per code state |
 | `formalize.mjs`, `formalize.ts` | the process's host and command: the writer is the `claude` CLI in one conversation (`agent.session`), the code states are functions over the compiler and `check.sh` |
 | `examples/talk/` | a worked example (not a scenario): source and model, shown to the writer |
+| `check-model.sh` | what the writer runs after each change (`kit/check.mjs`): compile, `cli validate --strict`, layers 1 and 2 and the replay of the generated paths, without running one; prints the writer's findings, or `model: ok` |
 | `check.sh` | compile, `cli validate --strict`, `cli scopes`, `cli sequence`, the skill's `check.sh` (validate, build, layers 1 and 2, the generated paths with stand-ins: the one smoke run), RESULT.md |
 
 ## How to run it
@@ -46,6 +47,7 @@ The steps alone:
 F=packages/fsm.process/docs/from-description-to-run/formalize3
 node $F/compiler/compile.ts --check model.json      # the model's problems, or "model: ok"
 node $F/compiler/completeness.ts model.json         # the questions and findings of a model that compiles
+$F/check-model.sh model.json <scratch>              # the writer's findings, no path run: seconds
 $F/check.sh model.json <work>                       # compile into <work> and verify; RESULT.md
 ```
 
@@ -56,12 +58,17 @@ The compiler reads only the model (and the skill's fixed stand-in player, copied
 ## Who gets a finding
 
 `check.sh` ends with one list (`logs/findings.json`, `findings.ts`), each line `<who> [<rule>:<where>] <what>`:
-- **writer**: the model is wrong. Only these go back to its session (`--writer`), at most two rounds. The writer itself runs only `compile.ts --check`; the driver runs everything else.
+- **writer**: the model is wrong. Only these go back to its session (`--writer`), at most two rounds. The writer itself runs `check-model.sh`, so most are repaired before it hands the model in; the driver runs everything else.
 - **owner**: the source leaves it open. These become questions (`--questions`): ten a round at most, the writer's own and the generated ones in turn, the generated ones by the steps each touches. They never go to the writer.
 - **compiler**: the library does not build, or the engine and the checks disagree. No model change repairs it.
 - **note**: advice (`unproved`, `NEEDED`, `BRANCH`, `AMBIGUOUS`, dissolved phases). RESULT.md keeps it.
 
 A finding the writer judges wrong is a departure with `finding: "<id>"`: it is not sent again, and stays in the list as contested. `check: ok` means nothing is left for the writer or the compiler.
+
+## Failures and refusals
+
+- The engine sends `failed`, `checkFailed` and `childFailed` itself, so they keep their names. Where the model leads one to an end, or out of a phase that sends the same event elsewhere, the compiler puts a decision between (`EndNotCompleted`, `DraftFailed`) that sends the end's event, or one of its own.
+- An outcome's `counterExample` is an answer its `check` must refuse; a generated path plays it as the answer the run sends back. A check that accepts it is an `EXAMPLE` finding. A first outcome's check over a list or a count must have one.
 
 ## Waits and cancels
 
