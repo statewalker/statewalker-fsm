@@ -1,0 +1,704 @@
+{
+  "title": "Purchase requests",
+  "roles": [
+    {
+      "id": "requester",
+      "kind": "person",
+      "starts": true,
+      "description": "Anyone on the team who asks to buy something for work.",
+      "src": "Anyone on the team can ask to buy something for work"
+    },
+    {
+      "id": "manager",
+      "kind": "person",
+      "description": "The requester's manager.",
+      "src": "Their manager reviews the request"
+    },
+    {
+      "id": "finance",
+      "kind": "person",
+      "description": "The finance team.",
+      "src": "the finance team must also approve it"
+    },
+    {
+      "id": "orderer",
+      "kind": "person",
+      "description": "Whoever places the order and records its number.",
+      "src": "whoever orders records the order number"
+    }
+  ],
+  "processes": [
+    {
+      "name": "PurchaseRequest",
+      "description": "Take a purchase request through the manager's and, for a large amount, finance's approval to an order.",
+      "outcome": "orderNumber holds the order's number when the request is ordered; else rejectedBy names who ended it.",
+      "src": "Anyone on the team can ask to buy something for work",
+      "parameters": [
+        {
+          "name": "financeThreshold",
+          "schema": {
+            "type": "number"
+          },
+          "default": 1000,
+          "description": "Requests above this many euros also need finance's approval.",
+          "src": "above 1000 euros"
+        }
+      ],
+      "cells": [
+        {
+          "name": "item",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the requester wants to buy.",
+          "src": "what they want to buy"
+        },
+        {
+          "name": "why",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Why the requester wants to buy it.",
+          "src": "why"
+        },
+        {
+          "name": "amount",
+          "kind": "var",
+          "schema": {
+            "type": "number",
+            "minimum": 0.01
+          },
+          "description": "What it costs, in euros.",
+          "src": "how much it costs (in euros)"
+        },
+        {
+          "name": "managerVerdict",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject",
+              "sendBack",
+              "unanswered"
+            ]
+          },
+          "description": "The manager's verdict; unanswered when the manager turned the form down.",
+          "src": "The manager approves it, rejects it, or sends it back"
+        },
+        {
+          "name": "question",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The manager's question to the requester.",
+          "src": "sends it back to the requester with a question"
+        },
+        {
+          "name": "financeVerdict",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject",
+              "unanswered"
+            ]
+          },
+          "description": "Finance's verdict on a large request; unanswered when finance turned the form down.",
+          "src": "Finance can approve or reject"
+        },
+        {
+          "name": "orderNumber",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The number of the order placed.",
+          "src": "records the order number",
+          "result": true
+        },
+        {
+          "name": "rejectedBy",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "requester",
+              "manager",
+              "finance",
+              "orderer"
+            ]
+          },
+          "description": "Who ended the request without an order.",
+          "src": "when anyone rejects it"
+        }
+      ],
+      "phases": [
+        {
+          "id": "ManagerReview",
+          "description": "Have the manager review the request, the requester editing it each time it is sent back with a question.",
+          "outcome": "managerVerdict holds the manager's decision on the request as last edited.",
+          "steps": [
+            "Manager",
+            "Edit"
+          ],
+          "src": "Their manager reviews the request"
+        }
+      ],
+      "steps": [
+        {
+          "id": "Request",
+          "kind": "form",
+          "role": "requester",
+          "src": "The requester fills in what they want to buy, why, and how much it costs (in euros)",
+          "description": "Fill in what you want to buy, why, and how much it costs in euros.",
+          "outcome": "item, why and amount hold the request; rejectedBy is requester when the requester gave it up.",
+          "writes": [
+            "item",
+            "why",
+            "amount",
+            "rejectedBy"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Ask to buy something for work.",
+            "fields": [
+              {
+                "name": "item",
+                "type": "string",
+                "description": "What you want to buy.",
+                "example": "A standing desk"
+              },
+              {
+                "name": "why",
+                "type": "string",
+                "description": "Why it is needed for work.",
+                "example": "Back pain at the current desk."
+              },
+              {
+                "name": "amount",
+                "type": "number",
+                "minimum": 0.01,
+                "description": "How much it costs, in euros.",
+                "example": 450
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "submitted",
+              "description": "The requester submitted the request.",
+              "require": [
+                "item",
+                "why"
+              ],
+              "message": "Say what you want to buy and why.",
+              "set": {
+                "item": "trim(answer.item)",
+                "why": "trim(answer.why)",
+                "amount": "answer.amount"
+              }
+            },
+            {
+              "event": "rejected",
+              "description": "The requester gave up the request.",
+              "declined": true,
+              "set": {
+                "rejectedBy": "\"requester\""
+              }
+            }
+          ],
+          "next": {
+            "submitted": "ManagerReview",
+            "rejected": "rejected"
+          },
+          "enters": {
+            "rejected": "request.rejected"
+          }
+        },
+        {
+          "id": "Manager",
+          "kind": "form",
+          "role": "manager",
+          "src": "The manager approves it, rejects it, or sends it back to the requester with a question",
+          "description": "Review the request: approve it, reject it, or send it back to the requester with a question.",
+          "outcome": "managerVerdict holds what the manager decided; question holds the manager's question when the request is sent back; rejectedBy is manager when it is rejected.",
+          "reads": [
+            "item",
+            "why",
+            "amount"
+          ],
+          "writes": [
+            "managerVerdict",
+            "question",
+            "rejectedBy"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Purchase request: **${vars.item}** for ${string(vars.amount)} euros\n\nWhy: ${vars.why}",
+            "fields": [
+              {
+                "name": "verdict",
+                "type": "string",
+                "enum": [
+                  "approve",
+                  "reject",
+                  "sendBack"
+                ],
+                "description": "Approve, reject, or send back with a question."
+              },
+              {
+                "name": "question",
+                "type": "string",
+                "required": false,
+                "description": "Your question to the requester, when you send the request back."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "approved",
+              "description": "The manager approved the request.",
+              "when": {
+                "verdict": "approve"
+              },
+              "set": {
+                "managerVerdict": "answer.verdict"
+              }
+            },
+            {
+              "event": "sentBack",
+              "description": "The manager sent the request back with a question.",
+              "when": {
+                "verdict": "sendBack"
+              },
+              "require": [
+                "question"
+              ],
+              "message": "Write the question you send the request back with.",
+              "set": {
+                "managerVerdict": "answer.verdict",
+                "question": "trim(answer.question)"
+              },
+              "reason": "answer.question"
+            },
+            {
+              "event": "rejected",
+              "description": "The manager did not approve the request.",
+              "when": {
+                "verdict": "reject"
+              },
+              "set": {
+                "rejectedBy": "\"manager\"",
+                "managerVerdict": "answer.verdict"
+              }
+            },
+            {
+              "event": "rejected",
+              "description": "The manager did not approve the request.",
+              "declined": true,
+              "set": {
+                "rejectedBy": "\"manager\"",
+                "managerVerdict": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "approved": "Amount",
+            "sentBack": "Edit",
+            "rejected": "rejected"
+          },
+          "enters": {
+            "approved": "request.managerApproved",
+            "sentBack": "request.sentBack",
+            "rejected": "request.rejected"
+          }
+        },
+        {
+          "id": "Edit",
+          "kind": "form",
+          "role": "requester",
+          "src": "A request sent back goes to the requester again, who answers the question by editing the request, and then it goes back to the manager",
+          "description": "Answer the manager's question by editing the request.",
+          "outcome": "item, why and amount hold the edited request; rejectedBy is requester when the requester gave it up.",
+          "reads": [
+            "item",
+            "why",
+            "amount",
+            "question"
+          ],
+          "writes": [
+            "item",
+            "why",
+            "amount",
+            "rejectedBy"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Your manager asks: ${vars.question}\n\nEdit your request to answer it.",
+            "fields": [
+              {
+                "name": "item",
+                "type": "string",
+                "description": "What you want to buy.",
+                "example": "A standing desk"
+              },
+              {
+                "name": "why",
+                "type": "string",
+                "description": "Why it is needed for work.",
+                "example": "Back pain at the current desk."
+              },
+              {
+                "name": "amount",
+                "type": "number",
+                "minimum": 0.01,
+                "description": "How much it costs, in euros.",
+                "example": 450
+              }
+            ],
+            "defaults": {
+              "item": "vars.item",
+              "why": "vars.why",
+              "amount": "vars.amount"
+            }
+          },
+          "answers": [
+            {
+              "event": "edited",
+              "description": "The requester submitted the edited request.",
+              "require": [
+                "item",
+                "why"
+              ],
+              "message": "Say what you want to buy and why.",
+              "set": {
+                "item": "trim(answer.item)",
+                "why": "trim(answer.why)",
+                "amount": "answer.amount"
+              }
+            },
+            {
+              "event": "rejected",
+              "description": "The requester gave up the request.",
+              "declined": true,
+              "set": {
+                "rejectedBy": "\"requester\""
+              }
+            }
+          ],
+          "next": {
+            "edited": "Manager",
+            "rejected": "rejected"
+          },
+          "enters": {
+            "edited": "request.requested",
+            "rejected": "request.rejected"
+          }
+        },
+        {
+          "id": "Amount",
+          "kind": "decision",
+          "src": "When the amount is above 1000 euros, the finance team must also approve it after the manager does",
+          "description": "Route the approved request by its amount.",
+          "outcome": "Whether finance must decide is known: only above financeThreshold.",
+          "reads": [
+            "amount",
+            "financeThreshold"
+          ],
+          "branches": [
+            {
+              "event": "large",
+              "description": "The decision read the amount above financeThreshold.",
+              "when": "vars.amount > params.financeThreshold",
+              "example": {
+                "amount": 1500
+              }
+            },
+            {
+              "event": "small",
+              "description": "The decision read the amount within financeThreshold.",
+              "when": "true",
+              "example": {
+                "amount": 1000
+              }
+            }
+          ],
+          "next": {
+            "large": "Finance",
+            "small": "Order"
+          }
+        },
+        {
+          "id": "Finance",
+          "kind": "form",
+          "role": "finance",
+          "src": "Finance can approve or reject; they do not send requests back",
+          "description": "Approve or reject the request the manager approved.",
+          "outcome": "financeVerdict holds what finance decided; rejectedBy is finance when it is rejected.",
+          "reads": [
+            "item",
+            "why",
+            "amount",
+            "financeThreshold"
+          ],
+          "writes": [
+            "financeVerdict",
+            "rejectedBy"
+          ],
+          "form": {
+            "kind": "approval",
+            "message": "The manager approved this request, above ${string(params.financeThreshold)} euros: **${vars.item}** for ${string(vars.amount)} euros\n\nWhy: ${vars.why}"
+          },
+          "answers": [
+            {
+              "event": "approved",
+              "description": "Finance approved the request.",
+              "when": {
+                "decision": "approve"
+              },
+              "set": {
+                "financeVerdict": "answer.decision"
+              }
+            },
+            {
+              "event": "rejected",
+              "description": "Finance did not approve the request.",
+              "when": {
+                "decision": "reject"
+              },
+              "set": {
+                "rejectedBy": "\"finance\"",
+                "financeVerdict": "answer.decision"
+              }
+            },
+            {
+              "event": "rejected",
+              "description": "Finance did not approve the request.",
+              "declined": true,
+              "set": {
+                "rejectedBy": "\"finance\"",
+                "financeVerdict": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "approved": "Order",
+            "rejected": "rejected"
+          },
+          "enters": {
+            "approved": "request.financeApproved",
+            "rejected": "request.rejected"
+          }
+        },
+        {
+          "id": "Order",
+          "kind": "form",
+          "role": "orderer",
+          "src": "Once approved, the request is ordered: whoever orders records the order number",
+          "description": "Order the approved request and record the order number.",
+          "outcome": "orderNumber holds the number of the order placed; rejectedBy is orderer when it was not ordered.",
+          "reads": [
+            "item",
+            "why",
+            "amount"
+          ],
+          "writes": [
+            "orderNumber",
+            "rejectedBy"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Approved, to be ordered: **${vars.item}** for ${string(vars.amount)} euros\n\nWhy: ${vars.why}\n\nPlace the order, then record its number.",
+            "fields": [
+              {
+                "name": "orderNumber",
+                "type": "string",
+                "description": "The order number.",
+                "example": "PO-2041"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "ordered",
+              "description": "The orderer recorded the order number.",
+              "require": [
+                "orderNumber"
+              ],
+              "message": "Record the order number.",
+              "set": {
+                "orderNumber": "trim(answer.orderNumber)"
+              }
+            },
+            {
+              "event": "rejected",
+              "description": "The orderer turned the request down.",
+              "declined": true,
+              "set": {
+                "rejectedBy": "\"orderer\""
+              }
+            }
+          ],
+          "next": {
+            "ordered": "ordered",
+            "rejected": "rejected"
+          },
+          "enters": {
+            "ordered": "request.ordered",
+            "rejected": "request.rejected"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "ordered",
+          "description": "The request is ordered and orderNumber holds its number.",
+          "success": true,
+          "src": "A request ends when it is ordered or when anyone rejects it",
+          "outputs": [
+            "orderNumber"
+          ]
+        },
+        {
+          "event": "rejected",
+          "description": "The request ended without an order; rejectedBy names who ended it.",
+          "success": false,
+          "src": "A request ends when it is ordered or when anyone rejects it",
+          "outputs": [
+            "rejectedBy"
+          ]
+        }
+      ],
+      "entities": [
+        {
+          "id": "request",
+          "description": "The purchase request.",
+          "src": "Anyone on the team can ask to buy something for work",
+          "states": [
+            {
+              "id": "requested",
+              "fact": "The requester submitted the request.",
+              "src": "The requester fills in"
+            },
+            {
+              "id": "sentBack",
+              "fact": "The manager sent the request back with a question.",
+              "src": "sends it back to the requester with a question"
+            },
+            {
+              "id": "managerApproved",
+              "fact": "The manager approved the request.",
+              "src": "The manager approves it"
+            },
+            {
+              "id": "financeApproved",
+              "fact": "Finance approved the request.",
+              "src": "the finance team must also approve it"
+            },
+            {
+              "id": "ordered",
+              "fact": "The order number is recorded.",
+              "src": "records the order number"
+            },
+            {
+              "id": "rejected",
+              "fact": "rejectedBy names who ended the request without an order.",
+              "src": "when anyone rejects it"
+            }
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "name": "orderNumber",
+          "src": "records the order number"
+        },
+        {
+          "name": "rejectedBy",
+          "src": "when anyone rejects it"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "who-orders",
+      "question": "Who places the order and records its number?",
+      "options": [
+        "A separate orderer role",
+        "The requester",
+        "The finance team"
+      ],
+      "default": "A separate orderer role",
+      "src": "whoever orders records the order number"
+    },
+    {
+      "id": "requester-gives-up",
+      "question": "Where does a request go when the requester gives it up, while filling it in or when it is sent back?",
+      "options": [
+        "It ends rejected, by the requester",
+        "It ends in an end of its own, withdrawn"
+      ],
+      "default": "It ends rejected, by the requester",
+      "src": "when anyone rejects it"
+    },
+    {
+      "id": "cannot-order",
+      "question": "What happens when an approved request cannot be ordered?",
+      "options": [
+        "It ends rejected, by the orderer",
+        "It goes back to the requester to edit",
+        "It goes back to the manager"
+      ],
+      "default": "It ends rejected, by the orderer",
+      "src": "Once approved, the request is ordered"
+    }
+  ],
+  "departures": [
+    {
+      "what": "The review is addressed to the manager role, not to the requester's own manager",
+      "why": "The model addresses roles, not the one person who manages this requester.",
+      "src": "Their manager reviews the request"
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "A manager may send a request back any number of times",
+      "why": "The source gives no bound, and each round goes through people.",
+      "src": "then it goes back to the manager"
+    },
+    {
+      "what": "An amount of exactly 1000 euros does not need finance",
+      "why": "The source says above 1000 euros.",
+      "src": "When the amount is above 1000 euros"
+    }
+  ],
+  "answers": [
+    {
+      "id": "who-orders",
+      "question": "Who places the order and records its number?",
+      "answer": "A separate orderer role. The text says only \"whoever orders records the order number\", and a separate role lets the purchasing duty be given to whichever person or team does it.",
+      "kind": "assume",
+      "applied": "role orderer; step Order (role orderer)"
+    },
+    {
+      "id": "requester-gives-up",
+      "question": "Where does a request go when the requester gives it up, while filling it in or when it is sent back?",
+      "answer": "It ends rejected, by the requester. The text gives only two ends, \"A request ends when it is ordered or when anyone rejects it\", and \"anyone\" includes the requester, so no separate withdrawn end is needed.",
+      "kind": "fact",
+      "applied": "steps Request and Edit: the declined answer sets rejectedBy to requester and goes to the end rejected"
+    },
+    {
+      "id": "cannot-order",
+      "question": "What happens when an approved request cannot be ordered?",
+      "answer": "It ends rejected, by the orderer. The text does not cover this case, but this choice keeps to its two ends (\"ordered or when anyone rejects it\") without adding a loop, and the requester can file a new request if needed.",
+      "kind": "assume",
+      "applied": "step Order: the declined answer sets rejectedBy to orderer and goes to the end rejected"
+    }
+  ]
+}

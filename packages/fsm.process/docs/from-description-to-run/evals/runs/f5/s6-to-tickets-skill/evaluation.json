@@ -1,0 +1,66 @@
+{
+  "scenario": "s6-to-tickets-skill",
+  "iteration": "f5",
+  "scores": {
+    "C1": 3,
+    "C2": 3,
+    "C3": 3,
+    "C4": 3,
+    "C5": 2,
+    "C6": 2,
+    "C7": 3,
+    "C8": 3
+  },
+  "total": 22,
+  "C9": "pass",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Refused agent output is used as if it had passed. The engine keeps an agent's returned values in the variables even when the events table refuses the answer, and `FindCreated` and `Publish` return `created` directly. On `FindCreated:checkFailed`, `ReportUnpublished` prints the refused list: rerun path `find-created-check-failed` writes `## Created - 01 … (13) - 02: Cancel an order … (13)` and `## Not known to be published None`, although the check refused exactly that list. The user would not publish ticket 02. The compiler did not flag it and the generated path passes.",
+      "fix": "formalize3/compiler/routes.ts (data check): report a FIX when a cell in an agent step's `writes` is read on a route after that step's `checkFailed`. formalize3/writer/GUIDE.md (agent): return such a value under its own name and copy it into the shared cell with the outcome's `set`, as this model already does for `fetchedIssue` → `sourceIssue`."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "A successful run ends with a failure text in its declared output `notice`. The schema's `next` maps `failed`/`checkFailed` to a target only, with no `set`, so the writer preset the failure text in earlier decisions (`Reference`, `Explored`, `TrackerKind`) and nothing clears it. Both the scripted `as-given` run and the real-agent run end `published` with notice \"Publishing stopped, and which issues were created could not be read from the tracker…\"; `published` ends with \"The agent drafting the tickets stopped without a breakdown…\". The generated `vars` checks pin these wrong values.",
+      "fix": "formalize3/model.schema.json and formalize3/compiler/chart.ts: let an agent step give `set` (and `reason`) for `failed`, `checkFailed` and `timedOut`. Until then, formalize3/writer/GUIDE.md: a write step words its own fallback; never preset a failure text before the work."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Generated path checks are weak where it matters. (1) `quiz-changes-asked` asks to split ticket 02, but drafts 2 and 3 are identical to draft 1, and quiz#1, #2 and #3 are all checked for \"Order cancelling\", which every quiz shows; no path shows that feedback changes the draft. (2) `find-created-check-failed`, `find-created-created-found`, `find-created-revised` and `publish-failed-2` have the same vars, files and forms checks; `report.md` is checked for headings and the notice, not for which ticket is listed where, so the false report above passes. (3) `setup-needed` and `configured-setup-needed-arm-1` take the same route and differ only in an unread `triageLabels` value. check.sh prints no AMBIGUOUS line because route and visits tell most of these apart.",
+      "fix": "formalize3/compiler/simulate.ts: the lines kept for a written file (`values`) use only string cells; include strings inside list cells, with the heading they stand under. formalize3/compiler/artifacts.ts: a later round of a step reached through a person's change request plays a second example, and each form check pins a line that differs from the round before. Drop a path whose route and checks equal another's."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "A revised draft equal to the refused one is accepted. The compiler adds a 'must have changed' condition for files (`sentFetch`, `sentExplore`) but not for variables, so `Draft` may return the same `tickets` after `changesAsked`; `quiz-changes-asked` shows this happening twice.",
+      "fix": "formalize3/compiler/chart.ts (`sentOf`): apply the same condition to a required variable when the step is re-entered with a reason."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "The source's step 5 (publish) has no composite. `TrackerKind`, `WriteFiles`, `Publish`, `FindCreated`, `ReportUnpublished` and `ReportFiles` are flat under the root, so the `Publish` prompt gets only the root's context, while steps 1, 3 and 4 have `GatherContext` and `Breakdown`.",
+      "fix": "formalize3/writer/GUIDE.md: a source stage that becomes three or more steps is a phase."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "In the quiz, \"too coarse\" or \"too fine\" with no text in `changes` is asked again (probe: route `Quiz -reask-> Quiz`), although that is a full answer to the source's first question.",
+      "fix": "formalize3/writer/GUIDE.md (forms): a revise answer needs any one of its change fields, not one fixed field; allow an `anyOf` in `require` in formalize3/model.schema.json."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Prompts that only read (`Fetch`, `Explore`, `FindCreated`) end with \"Before you create or change anything outside the run…\", next to a brief saying to change nothing.",
+      "fix": "formalize3/compiler/artifacts.ts:104: add that paragraph only to steps with an effect outside the run."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "`WriteFiles:childFailed` and `ReportFiles` are reported as unproved. A probe with an over-long title reached them, and the report was right: 01 listed as created, 02 as remaining.",
+      "fix": "formalize3/compiler/children.ts: generate a failing child for a write step, so this route is run."
+    }
+  ]
+}
