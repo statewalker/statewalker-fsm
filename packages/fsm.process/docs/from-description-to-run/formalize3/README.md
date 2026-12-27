@@ -26,7 +26,7 @@ The LLM writes **one model, once**, in one session that sees the whole source; c
 | `compiler/schema-check.ts` | a small JSON Schema validator |
 | `writer/GUIDE.md` | what the writer is told of the model |
 | `processes/Formalize3/` | the process: Read, Model, Compile, Ask, Answer, Check, Fix, Trial, Report; `prompts/` holds the writer's three (Model, Answer, Fix) and a line per code state |
-| `formalize.ts` | the process's host and command: the writer is the `claude` CLI in one conversation (`agent.session`), the code states are functions over the compiler and `check.sh` |
+| `formalize.mjs`, `formalize.ts` | the process's host and command: the writer is the `claude` CLI in one conversation (`agent.session`), the code states are functions over the compiler and `check.sh` |
 | `examples/talk/` | a worked example (not a scenario): source and model, shown to the writer |
 | `check.sh` | compile, `cli validate --strict`, `cli scopes`, `cli sequence`, the skill's `check.sh` (validate, build, layers 1 and 2, the generated paths with stand-ins: the one smoke run), RESULT.md |
 
@@ -34,8 +34,8 @@ The LLM writes **one model, once**, in one session that sees the whole source; c
 
 ```sh
 F=packages/fsm.process/docs/from-description-to-run/formalize3
-node $F/formalize.ts <source.md> <target> [--no-trial]   # prints the owner's questions, if any, and stops
-node $F/formalize.ts <source.md> <target> --answers a.txt  # `<id>: <answer>` lines; empty: every default
+node $F/formalize.mjs <source.md> <target> [--no-trial]   # prints the owner's questions, if any, and stops
+node $F/formalize.mjs <source.md> <target> --answers a.txt  # `<id>: <answer>` lines; empty: every default
 ```
 
 The same command goes on with an interrupted run (its home is `<target>/.formalize`). It ends `formalized` when every check, and the real-agent trial, passed; else `unverified`, with what is open in RESULT.md. Findings go back to the writer twice at most (a failed trial once more), questions to the owner twice.

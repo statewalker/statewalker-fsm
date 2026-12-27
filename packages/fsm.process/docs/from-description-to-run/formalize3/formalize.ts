@@ -1,11 +1,10 @@
-// formalize.ts <source.md> <target> [--no-trial] [--home <dir>] [--answers <file>] [--model-tier <tier>=<model>]:
-// the host of the Formalize3 process. Its model writer is the claude CLI, in one conversation over the run
+// formalize.mjs <source.md> <target> [--no-trial] [--home <dir>] [--answers <file>] runs this file: the host of the Formalize3 process. Its model writer is the claude CLI, in one conversation over the run
 // (`agent.session`); its code states (`agent.adapter: "code"`) are the functions below, over the compiler and
 // check.sh. A run stops when it asks the owner: its questions are printed, and the same command with
 // `--answers <file>` (`<id>: <answer>` lines, empty for the defaults) goes on. So does the same command after an
 // interruption: everything the run holds is in its home (<target>/.formalize by default).
 import { spawn } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,7 +27,8 @@ import {
 import { findingsOf, questionsOf, readLogs, writerText } from "./compiler/findings.ts";
 import type { Json, Model } from "./compiler/model.ts";
 
-const HERE = fileURLToPath(new URL(".", import.meta.url));
+/** This folder: formalize.mjs says where it is, as a bundle no longer knows. */
+const HERE = process.env.FORMALIZE3_DIR ?? fileURLToPath(new URL(".", import.meta.url));
 
 export type FormalizeOptions = {
   source: string;
@@ -250,8 +250,7 @@ export async function formalize(options: FormalizeOptions): Promise<Formalized> 
   }
 }
 
-async function main() {
-  const args = process.argv.slice(2);
+export async function main(args: string[]) {
   const take = (flag: string, value = false) => {
     const i = args.indexOf(flag);
     if (i < 0) return undefined;
@@ -263,7 +262,7 @@ async function main() {
   const [source, target] = args;
   if (!target) {
     console.log(
-      "usage: formalize.ts <source.md> <target> [--no-trial] [--home <dir>] [--answers <file>]",
+      "usage: formalize.mjs <source.md> <target> [--no-trial] [--home <dir>] [--answers <file>]",
     );
     process.exit(2);
   }
@@ -284,6 +283,3 @@ async function main() {
   console.log(`run ${out.run}: ${out.end}`);
   process.exit(out.end === "formalized" || out.end === "waiting" ? 0 : 1);
 }
-
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  await main();
