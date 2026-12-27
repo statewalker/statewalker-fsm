@@ -35,8 +35,8 @@ export type Fake = {
     keep?: string;
   }[];
   files?: Record<string, string>;
-  git?: string;
-  commits?: { branch?: string; message: string; files?: Record<string, string> }[];
+  git?: string | string[];
+  commits?: { repo?: string; branch?: string; message: string; files?: Record<string, string> }[];
 };
 export type Param = {
   name: string;

@@ -19,13 +19,15 @@ const model = {
       src: SRC,
       fake: {
         tool: "gh",
-        git: "repo",
-        files: { "repo/README.md": "# Shop\n" },
+        git: ["repo", "docs-site"],
+        files: { "repo/README.md": "# Shop\n", "docs-site/index.md": "# Docs\n" },
         commits: [
           { branch: "feature", message: "Add a price", files: { "price.js": "1\n" } },
           { message: "Round it", files: { "repo/price.js": "2\n" } },
+          { repo: "docs-site", branch: "guide", message: "Say it", files: { "guide.md": "x\n" } },
         ],
         responses: [
+          { match: "^pr view (\\S+)", stdout: '{"head":"{{head.repo:{{1}}}}"}' },
           { match: "^issue comment (\\d+)", keep: "comment{{1}}", stdout: "commented on #{{1}}" },
           { match: "^issue view (\\d+)", stdout: '{"number":{{1}},"last":"{{kept.comment12}}"}' },
         ],
@@ -71,5 +73,28 @@ describe("a fake repository", () => {
     expect(git("ls-remote", "--heads", "origin")).toMatch(
       /refs\/heads\/fix[\s\S]*refs\/heads\/main/,
     );
+  });
+
+  it("may be one of several, each with an origin of its own, whose heads a call shows", () => {
+    const git = (dir: string, ...args: string[]) =>
+      execFileSync("git", args, { cwd: join(root, dir), encoding: "utf8", stdio: "pipe" }).trim();
+    expect(git("docs-site", "log", "--format=%s", "main..guide")).toBe("Say it");
+    expect(git("docs-site", "ls-remote", "--heads", "origin")).not.toMatch(/feature/);
+    expect(JSON.parse(gh("pr", "view", "later")).head).toBe("");
+    git("repo", "checkout", "-q", "-b", "later");
+    git(
+      "repo",
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.org",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "More",
+    );
+    git("repo", "push", "-q", "origin", "later");
+    expect(JSON.parse(gh("pr", "view", "later")).head).toBe(git("repo", "rev-parse", "HEAD"));
   });
 });

@@ -135,6 +135,8 @@ export type Target = {
   times: number;
   avoid?: string;
   leave?: string[];
+  /** The form's deadline sends the event, not an answer that sends the same one. */
+  clock?: boolean;
 };
 
 /** One event of a route; `use`: the values a decision needs beyond those the route already fixed. */
@@ -1289,7 +1291,14 @@ export function childTargets(c: Process): { why: string; name: string; target: T
     if (to && at[to] <= (at[e.step] ?? 0) && reaches(to, e.step))
       add(`\`${e.step}\` sends \`${e.event}\` back to \`${to}\` twice`, e.step, e.event, 2);
   }
-  for (const e of moves) add(`\`${e.step}\` sends \`${e.event}\``, e.step, e.event, 1);
+  for (const e of moves) {
+    add(`\`${e.step}\` sends \`${e.event}\``, e.step, e.event, 1);
+    if (e.how !== "deadline") continue;
+    const last = out[out.length - 1];
+    last.target.clock = true;
+    last.why = `one ${c.name}: \`${e.step}\`'s deadline passes`;
+    last.name = `${last.name}-late`;
+  }
   for (const s of c.steps)
     if (s.kind === "agent")
       add(`the check sends \`${s.id}\`'s malformed answer back once`, s.id, "revise", 1);

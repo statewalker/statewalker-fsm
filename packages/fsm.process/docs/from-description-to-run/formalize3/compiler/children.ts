@@ -79,11 +79,13 @@ const OTHER_ANSWER = 0.3;
 const WRITTEN_ROW = 3;
 
 const FAILS: Row = { fail: "The stand-in could not work on this generated path." };
-const fill = (v: Json, visit: number, vars: Json = {}): Json =>
+/** A stand-in row as lib/standins.ts plays it: text as it is, any other value as JSON. */
+export const fill = (v: Json, visit: number, vars: Json = {}): Json =>
   typeof v === "string"
-    ? v
-        .replace(/\{\{visit\}\}/g, String(visit))
-        .replace(/\{\{inputs\.(\w+)\}\}/g, (all, k) => (k in vars ? String(vars[k]) : all))
+    ? v.replace(/\{\{visit\}\}/g, String(visit)).replace(/\{\{inputs\.(\w+)\}\}/g, (_, k) => {
+        const x = vars[k];
+        return x === undefined ? "" : typeof x === "string" ? x : JSON.stringify(x);
+      })
     : Array.isArray(v)
       ? v.map((x) => fill(x, visit, vars))
       : v && typeof v === "object"
@@ -120,7 +122,7 @@ export function playChildren(
         (r.attempt === undefined || r.attempt === visit) &&
         (r.when?.instance === undefined || r.when.instance === id),
     );
-    return fill(hit ?? defaultRow(p, s), visit, st.vars);
+    return fill(hit ?? defaultRow(m, p, s), visit, st.vars);
   };
 
   /** The states one step leads to from `st0`, each with its price; an end closes the walk. */
@@ -152,6 +154,7 @@ export function playChildren(
       const t = targeted(s, goal);
       const hit =
         !!t &&
+        (!t.clock || (over.late?.length ?? 0) > st.late.length) &&
         (st.taken < t.times
           ? t.event === event
           : !!t.leave?.includes(event) && st.taken === t.times);
@@ -210,7 +213,8 @@ export function playChildren(
           ? { ...st.forms, [`${ask}#${n}`]: [...new Set(shown)].slice(0, 3) }
           : st.forms,
       };
-      const request = `${id}/${s.id}/${ask}`;
+      const passed = st.late.includes(`${p.name}/${s.id}`);
+      const request = `${id}/${s.id}/${passed ? `${visit}/` : ""}${ask}`;
       const ways = moves.filter((e) => ["answer", "decline", "deadline"].includes(e.how));
       ways.forEach((e, i) => {
         // a deadline is waited for only where the path asks for it

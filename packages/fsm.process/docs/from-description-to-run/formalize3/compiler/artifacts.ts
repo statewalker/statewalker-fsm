@@ -207,30 +207,49 @@ export function malformedRow(p: Process, s: Step, event: string, visit = 1): Row
     summary: "A malformed answer: the run sends it back.",
   };
 }
-/** What a stand-in plays where no path says otherwise. */
-export const defaultRow = (p: Process, s: Step): Row => {
-  const row = outcomeRow(p, s, s.outcomes![0].event, "{{visit}}");
-  // one row plays every instance of a child: its documents name the item it is about
-  const item = (p.parameters ?? []).find(
-    (x) =>
-      x.default === undefined &&
-      x.schema?.type === "string" &&
-      !x.schema.enum &&
-      // a path is the same for all, and another on each machine
-      !/^[/$~.]|\n/.test(String(x.example ?? "")) &&
-      (s.reads ?? []).includes(x.name),
+/** Whether a parameter holds the folder of a fake, handed down by the processes that spawn this one: another on each machine. */
+function isFolder(m: Model, p: Process, name: string, seen = new Set<string>()): boolean {
+  if (seen.has(`${p.name}/${name}`)) return false;
+  seen.add(`${p.name}/${name}`);
+  if (p === m.processes[0]) return m.roles.some((r) => r.fake?.param === name);
+  return m.processes.some((by) =>
+    by.steps.some((s) => {
+      if (s.spawn?.process !== p.name) return false;
+      const from = [...(s.spawn.parameters?.[name] ?? "").matchAll(/\bparams\.(\w+)/g)];
+      return from.some((x) => isFolder(m, by, x[1], seen));
+    }),
   );
+}
+/** What a stand-in plays where no path says otherwise. */
+export const defaultRow = (m: Model, p: Process, s: Step): Row => {
+  const row = outcomeRow(p, s, s.outcomes![0].event, "{{visit}}");
+  // one row plays every instance of a child: its documents name what it was given, the item it is about first, so a
+  // path whose child is given something else sees another text
+  const given = (p.parameters ?? [])
+    .filter(
+      (x) =>
+        x.default === undefined &&
+        !isFolder(m, p, x.name) &&
+        ((x.schema?.type === "string" && !x.schema.enum) ||
+          (x.schema?.type === "array" && x.schema.items?.type === "string")) &&
+        // a path is the same for all, and another on each machine; a long text is no name
+        !/^[/$~.]|\n/.test([x.example ?? ""].flat().join(" ")) &&
+        [x.example ?? ""].flat().join(" ").length <= 80 &&
+        (s.reads ?? []).includes(x.name),
+    )
+    .slice(0, 3)
+    .map((x) => `{{inputs.${x.name}}}`);
   for (const [k, v] of Object.entries(row.files ?? {}))
     if (typeof v === "string")
       row.files![k] = marked(
         v,
-        item ? `Round {{visit}} of {{inputs.${item.name}}}.` : "Round {{visit}}.",
+        given.length ? `Round {{visit}} of ${given.join(", ")}.` : "Round {{visit}}.",
       );
   return { ...row, summary: `${s.id}: the first outcome, from the output schemas.` };
 };
-export function defaultRows(p: Process): Record<string, Row[]> {
+export function defaultRows(m: Model, p: Process): Record<string, Row[]> {
   const out: Record<string, Row[]> = {};
-  for (const s of p.steps) if (s.kind === "agent") out[s.id] = [defaultRow(p, s)];
+  for (const s of p.steps) if (s.kind === "agent") out[s.id] = [defaultRow(m, p, s)];
   return out;
 }
 
@@ -720,6 +739,8 @@ export function generatePaths(
     const shown: { key: string; env: Json; slot?: Slot }[] = [];
     const earlier: Record<string, Json[]> = {};
     const held = new Set<string>();
+    /** The forms whose deadline passed on the way. */
+    const expired = new Set<string>();
     const forms: Json = {};
     const files: Json = {};
     const visits: Record<string, number> = {};
@@ -779,7 +800,10 @@ export function generatePaths(
           n,
           pf ? patchOf(root, pf, "answer", s) : undefined,
         );
+        if (h.e.how === "deadline") expired.add(s.id);
         if (answer) {
+          // by the form's name alone it would be given at the first opening, before the deadline passes
+          if (expired.has(s.id)) answer.request = `root/${s.id}/${h.visit}/${id}`;
           ps.answer = answer;
           answers.push(answer);
           lastAnswer[id] ??= { event: h.e.event, visit: h.visit };
@@ -1047,14 +1071,15 @@ export function fixtures(m: Model): Record<string, string> {
   const gits: string[] = [];
   const commits: Record<
     string,
-    { branch?: string; message: string; files?: Record<string, string> }[]
+    { repo?: string; branch?: string; message: string; files?: Record<string, string> }[]
   > = {};
   for (const r of m.roles) {
     const f = r.fake;
     if (!f) continue;
     for (const [path, text] of Object.entries(f.files ?? {})) out[path] = text;
-    if (f.git) gits.push(f.git);
-    if (f.commits?.length && f.git) commits[f.git] = f.commits;
+    const own = [f.git ?? []].flat();
+    gits.push(...own.filter((g) => !gits.includes(g)));
+    for (const c of f.commits ?? []) if (own.length) listAt(commits, c.repo ?? own[0]).push(c);
     if (f.tool) {
       out[`bin/${f.tool}`] =
         `#!/bin/sh\nexec node "$(dirname "$0")/../.server/${f.tool}.mjs" "$@"\n`;
@@ -1114,6 +1139,7 @@ const shq = (t: string) => `'${t.replace(/'/g, "'\\''")}'`;
 
 const FAKE = `// A fake of an outside system's CLI: answers each call from <tool>.json (the first response whose
 // "match", a regular expression, matches the arguments joined by spaces) and logs it to log.jsonl.
+import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1147,7 +1173,9 @@ if (hit.keep) {
 }
 if (hit.stdout) {
   const inJson = /^\\s*[[{]/.test(hit.stdout);
-  const text = group(hit.stdout).replace(/\\{\\{kept\\.([^}]+)\\}\\}/g, (_, k) => inJson ? JSON.stringify(kept[k] ?? "").slice(1, -1) : kept[k] ?? "");
+  // {{head.<folder>:<branch>}}: the commit last pushed to that branch of a fake repository, "" before any
+  const head = (_, folder, branch) => { try { return execFileSync("git", ["-C", join(here, "../.origin", folder + ".git"), "rev-parse", "--verify", "-q", "refs/heads/" + branch], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
+  const text = group(hit.stdout).replace(/\\{\\{head\\.([^:}]+):([^}]+)\\}\\}/g, head).replace(/\\{\\{kept\\.([^}]+)\\}\\}/g, (_, k) => inJson ? JSON.stringify(kept[k] ?? "").slice(1, -1) : kept[k] ?? "");
   process.stdout.write(text.endsWith("\\n") ? text : text + "\\n");
 }
 process.exit(hit.exit ?? 0);

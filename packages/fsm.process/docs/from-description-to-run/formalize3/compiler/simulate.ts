@@ -218,6 +218,7 @@ export function simulate(
       .some(
         (c) =>
           c.process === process &&
+          (!target.clock || c.late.includes(`${process}/${target.step}`)) &&
           c.route.filter((x) => x === `${target.step}:${target.event}`).length >= target.times &&
           !c.route.includes(`${target.step}:${target.avoid}`),
       );

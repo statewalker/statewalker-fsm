@@ -301,7 +301,7 @@ export async function compile(
     const agents = p.steps.filter((s) => s.kind === "agent");
     if (agents.length) {
       const rows: Json = {};
-      const defaults = defaultRows(p);
+      const defaults = defaultRows(m, p);
       for (const s of agents) {
         rows[s.id] = [];
         for (const g of gen.paths) for (const r of g.rows[p.name]?.[s.id] ?? []) rows[s.id].push(r);
@@ -545,6 +545,25 @@ function report(m: Model, work: string) {
     "```",
     "",
   );
+  if (c.short?.waits || c.short?.expiry?.length) {
+    const late: string[] = c.short.expiry ?? [];
+    L.push(
+      "**Shortened timers.** The library keeps the source's own times, so run as it is, a path that waits prints `NOT ENDED`. The paths above ran in copies whose timers pass at once (only the clock differs):",
+      "",
+      ...(c.short.waits ? ["- the waits pass at once: every path no deadline ends;"] : []),
+      ...(late.length
+        ? [
+            `- the forms' deadlines pass too: ${late
+              .map((n) => `\`${n}\``)
+              .slice(0, 20)
+              .join(", ")}${late.length > 20 ? ` and ${late.length - 20} more` : ""}.`,
+          ]
+        : []),
+      "",
+      "To run them again, compile and check the model as a whole (`formalize3/check.sh model.json <work>`), or make a copy by hand: `node formalize3/compiler/short.ts <work> <copy> waits` (or `deadlines`), then the skill's `check.sh <copy>`.",
+      "",
+    );
+  }
   const data = [read("logs/data.txt").trim(), read("logs/phases.txt").trim()]
     .filter(Boolean)
     .join("\n");
@@ -613,7 +632,16 @@ function report(m: Model, work: string) {
       continue;
     }
     L.push(
-      `- ${r.id}: ${r.description}${r.fake?.git ? ` Fake: a git repository in \`fixtures/${r.fake.git}\`, made by \`fixtures/setup.sh\`` : r.fake?.tool ? ` Fake: \`fixtures/bin/${r.fake.tool}\` (canned answers in \`fixtures/.server/${r.fake.tool}.json\`, calls logged to \`fixtures/.server/log.jsonl\`)` : " No fake: the agents' outputs record what would be sent."}${r.fake?.param ? `; agents reach it through the start parameter \`${r.fake.param}\`` : ""}.`,
+      `- ${r.id}: ${r.description}${
+        r.fake?.git
+          ? ` Fake: a git repository in ${[r.fake.git]
+              .flat()
+              .map((g) => `\`fixtures/${g}\``)
+              .join(", ")}, made by \`fixtures/setup.sh\``
+          : r.fake?.tool
+            ? ` Fake: \`fixtures/bin/${r.fake.tool}\` (canned answers in \`fixtures/.server/${r.fake.tool}.json\`, calls logged to \`fixtures/.server/log.jsonl\`)`
+            : " No fake: the agents' outputs record what would be sent."
+      }${r.fake?.param ? `; agents reach it through the start parameter \`${r.fake.param}\`` : ""}.`,
     );
   }
   const notes = (title: string, xs?: Json[]) => {

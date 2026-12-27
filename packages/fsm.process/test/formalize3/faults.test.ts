@@ -1,6 +1,10 @@
 // Faults the evaluations of compiled libraries found: what a chart did that its model did not say.
 import { afterAll, describe, expect, it } from "vitest";
-import { answerValue } from "../../docs/from-description-to-run/formalize3/compiler/artifacts.ts";
+import {
+  answerValue,
+  defaultRow,
+} from "../../docs/from-description-to-run/formalize3/compiler/artifacts.ts";
+import { fill } from "../../docs/from-description-to-run/formalize3/compiler/children.ts";
 import { completeness } from "../../docs/from-description-to-run/formalize3/compiler/completeness.ts";
 import type { Model, Step } from "../../docs/from-description-to-run/formalize3/compiler/model.ts";
 import { compiled, dropCache, leaf, talkModel } from "./helpers.ts";
@@ -412,5 +416,79 @@ describe("the generated paths", () => {
     const [first, second] = [1, 2].map((n) => answerValue(s, "asked", n)?.question);
     expect(first).toBe("Who is the talk for, please?");
     expect(second).not.toBe(first);
+  });
+
+  it("answer a form asked again after its deadline by the visit it is opened on", async () => {
+    const { out } = await talkWith((m) => {
+      const s = stepIn(m, "Chair");
+      s.deadline = {
+        after: "2d",
+        event: "late",
+        description: "The chair did not answer in two days.",
+        set: { chairVerdict: '"unanswered"' },
+      };
+      s.next.late = "Edit";
+    });
+    const late = Object.values(out.paths).filter((p) => p.route?.includes("Chair:late"));
+    const asked = late.flatMap((p) => p.answers.map((a: { request: string }) => a.request));
+    expect(asked).toContain("root/Chair/2/chair");
+    // where the deadline did not pass before, the form's own name says enough
+    const other = Object.values(out.paths).filter((p) => !p.route?.includes("Chair:late"));
+    expect(JSON.stringify(other.map((p) => p.answers))).not.toContain("root/Chair");
+  });
+
+  it("let a child's deadline pass, though a refusal ends it the same way", async () => {
+    const { out } = await talkWith((m) => {
+      const s = stepIn(m, "Ask");
+      s.deadline = { after: "2d", event: "refused", description: "The speaker did not answer." };
+    });
+    const { short } = out.read("logs/compile.json");
+    const child = Object.entries(out.paths).filter(([, p]) =>
+      p.route?.some((x: string) => /^root\.\d+\/Ask:refused$/.test(x)),
+    );
+    expect(child.some(([n]) => short.expiry.includes(n))).toBe(true);
+    expect(child.some(([n]) => !short.expiry.includes(n))).toBe(true);
+  });
+
+  it("say what a child was given, but no folder of this machine", () => {
+    const given = (folder: boolean) => {
+      const m = talkModel();
+      const [talk, bio] = m.processes;
+      const p = { schema: { type: "string" }, description: "The site." };
+      talk.parameters?.push({ ...p, name: "site" });
+      bio.parameters?.push({ ...p, name: "place" });
+      const spawn = stepIn(m, "Bios").spawn;
+      if (spawn) spawn.parameters = { ...spawn.parameters, place: "params.site" };
+      if (folder)
+        m.roles.push({
+          id: "web",
+          kind: "system",
+          description: "x",
+          src: "x",
+          fake: { param: "site" },
+        });
+      const s: Step = {
+        ...stepIn(m, "Draft"),
+        reads: ["place"],
+        writes: ["bio.md"],
+        outcomes: [{ event: "written", description: "x", requires: ["bio.md"] }],
+      };
+      bio.cells?.push({
+        name: "bio.md",
+        kind: "file",
+        description: "x",
+        example: "# Bio\n\nHi.\n",
+      });
+      return JSON.stringify(defaultRow(m, bio, s).files);
+    };
+    expect(given(false)).toContain("{{inputs.place}}");
+    expect(given(true)).not.toContain("{{inputs.place}}");
+  });
+
+  it("show a list a child was given as the stand-in player writes it", () => {
+    const vars = { files: ["a.md", "b.md"], name: "Ann" };
+    expect(
+      fill("Round {{visit}} of {{inputs.name}}, {{inputs.files}}, {{inputs.none}}.", 2, vars),
+    ).toBe('Round 2 of Ann, ["a.md","b.md"], .');
   });
 });

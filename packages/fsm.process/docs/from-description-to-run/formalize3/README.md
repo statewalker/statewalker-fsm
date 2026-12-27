@@ -69,8 +69,14 @@ A finding the writer judges wrong is a departure with `finding: "<id>"`: it is n
 
 - The engine sends `failed`, `checkFailed` and `childFailed` itself, so they keep their names. Where the model leads one to an end, or out of a phase that sends the same event elsewhere, the compiler puts a decision between (`EndNotCompleted`, `DraftFailed`) that sends the end's event, or one of its own.
 - An outcome's `counterExample` is an answer its `check` must refuse; a generated path plays it as the answer the run sends back. A check that accepts it is an `EXAMPLE` finding. A first outcome's check over a list or a count must have one.
+- **A child whose agent cannot work** ends on an end of its own (`couldNotWork`) where its parent has a way for a child that ends short (`missing`), so its siblings finish: the engine's `childFailed` would stop them.
+- **An agent sent back with a reason must change its document.** The rule keeps the text last handed on in a variable the compiler adds (`sent<Step>`) and refuses the same text again. Data (JSON, a table) may come out the same.
+- **Two facts of one agent that lead to one end** keep their names: a decision between sends the end's event. Answers and branches are sent under the end's name, and MAPPING.md and the paths' names say which it was.
 
 ## Waits and cancels
+
+- A form's **deadline** may `set` cells, as its answers do; one that leaves unset a cell every answer sets is a finding.
+- A form asked again after its deadline passed is answered on a path by its visit (`root/Chair/2/chair`): by its name alone, the answer would be given before the deadline.
 
 - A **`wait` step** is a leaf with a timer and no form. The rule declaring its event is `false`: only the clock sends it.
 - A process's **`cancel`** puts a small form (`withdraw<Step>`, one optional reason) on every step that waits: other people's forms, children, waits. The canceller's own form takes it as the decline. Leaving a step stops its children.
@@ -83,5 +89,7 @@ A finding the writer judges wrong is a departure with `finding: "<id>"`: it is n
 - **Hard:** the model's schema and semantics (`compile.ts --check`: a target that does not exist, a cell nobody declares, a form nobody can decline, an event leaving a phase for two places): nothing is compiled until they pass. `cli validate --strict`, files that do not parse.
 - **Advisory:** the data check (`DATA`: a read some route reaches unwritten), dissolved phases (`PHASE`), the replay's findings (`MESSAGE`, `WRITE`, `SPAWN`, `EXAMPLE`: a stand-in failing its own check), a failing `fixtures/setup.sh` (`FIXTURE`), the layers' and the generated paths' findings. A layer finding does not stop the paths: they run all the same, so both are seen.
 - **Coverage** (`COVER`, for the writer): an end no path reaches, and every answer, outcome and branch of the root and its children that no path sends. The cause is an example that leads nowhere else (a list with one item, so the next item is never taken) or a branch that cannot happen.
+- **Paths beyond coverage:** an optional field left out where a `set` reads it, each value of a condition inside a condition, a decision a path strays at (followed, or come to again on a later round), a child's deadline, and the ways of the children's own children.
+- **Stand-ins** print what a child was given (its text and list parameters, no folder of this machine), so a path sees when the parent hands on something else. Their rows are kept apart by instance (`root.2`).
 - **Speculative paths:** a path whose children fail (`childFailed`) or are withdrawn at work is kept only when it passes, since the replay cannot tell how far they were; the dropped ones and their failure lines are in `logs/speculative.txt` and RESULT.md.
 - The writer never edits the library: the driver recompiles it from the final model.
