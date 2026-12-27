@@ -1,0 +1,146 @@
+# Formalizer v3: one modelling session, a compiler, code checks (draft)
+
+The redesign that [ANALYSIS.md](ANALYSIS.md) leads to. It keeps what measured best in each alternative:
+
+- **from D:** the model and the compiler;
+- **from A:** the static checks and the path generator;
+- **from B:** the outer HFSM and the trial;
+- **from C:** resuming one session.
+
+It drops Formalize v1's analysis stages (cast, states, code, plan, detail, paths). This is a draft for review, not a
+decision.
+
+## The principle
+
+**The LLM interprets; the formalizer computes.** An LLM step is kept only where the work is interpretation: reading
+the text, choosing what is a person, a role, an entity, a decision or an outcome, and asking the owner. Everything
+that follows from the model is code: the library, the checks, the paths, the questions about missing elements, the
+diagrams. The methodology's fixed criteria are fields of the model, checked by code, not stages run by agents.
+
+## The process
+
+One HFSM, `Formalize3`, with five LLM calls at most on a typical source:
+
+```
+Read ──► Model ──► Compile ──► Check ──► Fix ─┐
+          ▲   (LLM)    (code)     (code)  (LLM) │
+          └──── Ask (owner or expert) ◄───────┘
+Check passes ──► Trial (real agent, one path) ──► Report (code, plus one LLM summary)
+```
+
+| State | Who | Does | Ends |
+|---|---|---|---|
+| `Read` | code | copies the source into the run folder; loads the schema, the guide and one worked example | `ready` |
+| `Model` | LLM (big, high) | writes `model.json` in one session that sees the whole source; lists its questions | `modelled`, `questions` |
+| `Ask` | person or expert | answers the questions; the answers go back into the same session | `answered`, `cancelled` |
+| `Compile` | code | D's compiler: the whole library from the model, byte-identical for the same model | `compiled`, `refused` (model problems) |
+| `Check` | code | the checks below; each finding names the model field it belongs to | `clean`, `findings`, `questions` |
+| `Fix` | LLM (the `Model` session, resumed, same tools) | changes the model for each finding, or records it in `departures` with a reason | `modelled` |
+| `Trial` | code driving one real agent | runs the one path that crosses the most agent states | `passed`, `failed` (back to `Fix` once) |
+| `Report` | code | RESULT.md, MAPPING.md, metrics; one short LLM summary of the contested findings | `formalized`, `unverified` |
+
+Bounds:
+
+- `Fix` runs at most three rounds.
+- `Ask` runs at most two rounds.
+- `Trial` sends back once.
+- Running out of rounds ends `unverified`, listing what is open: never `formalized` on an unproved library.
+
+Large sources (more than one process boundary in the text, or more than about 40 steps) split by **process
+boundary only**. `Model` writes the top-level model with each sub-process as a contract (parameters, outputs, ends,
+cells it imports and exports). Then one `Model` session per sub-process runs in parallel. `Check` always runs on the
+merged library.
+
+## The model: where the methodology lives
+
+D's `model.schema.json`, extended. Every item keeps `src`, the source words it comes from. The criteria of analysis
+become required fields:
+
+| Criterion | Field | Checked by code |
+|---|---|---|
+| actors | `roles[]`: person, agent (`tier`, `effort` from the engine's lists), outside system (with its fake) | every step names a role; every agent step has a tier; every outside system has a fake |
+| entities and their lifecycles | `entities[]` with `states[]` named as observable facts | every entity state is reached by some step; every step that changes an entity names the state it leaves |
+| events | per step: `outcomes[]`, each an observable fact with its condition | every outcome has a target; for agent steps, only the outcomes the agent may claim; data decisions are table rules |
+| order | `phases[]`, `steps[]`, `loops[]` with bounds and the end their last failure takes | every loop is bounded and names its exhausted end |
+| outcomes | `ends[]` with the outputs each writes | every end is reachable; every declared output is written on every route into the end |
+| data | `cells[]` with schema, the steps that read and write each | read before write; unguarded optional reads; cells declared at the common parent (data scopes); conflicting writers between sub-processes |
+| interactions | `imports`/`exports` per process | every import has an exporter; this gives the sequence diagram |
+
+## The checks
+
+All are code, run in `Check`, and each names the field it belongs to:
+
+1. **Schema and semantics:** the compiler's `--check`, the engine's `validate --strict`, data scopes. A value is
+   refused where it is written (an invalid tier never leaves `Model`).
+2. **Static proofs, no run:**
+   - reachability of every state and end;
+   - determinism of every table (one event per case, no overlap);
+   - every event a state needs can be produced;
+   - every output an end declares is written on every route into it.
+3. **Completeness → questions:** each missing element becomes a generated question to the owner, with the source
+   words it concerns. An element is missing when it has a role without a decision, a decision without a decline,
+   a loop without an exhausted end, or an outside system without a failure. The LLM adds its own questions; code
+   guarantees the minimum.
+4. **Generated paths, replayed through the engine's table evaluator without a run (D's `simulate.ts`):**
+   - each end;
+   - each arm of each rule's condition, each `or` of a `when`;
+   - each loop taken twice with the same answer;
+   - each spawned child's branches and loops;
+   - forms needing ids known only at run time, answered from the simulated ids.
+
+   Paths check the outputs an end writes, not only the route.
+5. **Fixtures:** each outside system's fake is built (`fixtures/setup.sh`), and the trial path uses it.
+
+Findings go back to `Fix` short and precise, one line each: what, where (the model field), and why. The validator's
+long messages are cut to that
+([statewalker-root#527](https://github.com/statewalker/statewalker-root/issues/527)).
+
+## Models and effort
+
+| State | Tier | Why |
+|---|---|---|
+| `Model`, `Fix` | big, high | interpretation of the whole text; the one place quality is decided |
+| `Ask` (expert stand-in in evaluations) | normal, medium | answers from the source alone |
+| `Trial` | the tiers the library declares | it tests them |
+| `Report` summary | small, low | rewording of findings code already made |
+
+There is no small model in a judging step: code replaces every mechanical step instead.
+
+## Targets
+
+Measured on the same eight scenarios, fresh evaluators, with every run isolated outside the checkout:
+
+- **Score:** at least 175 of 192, with reruns within 1 point per scenario.
+- **Cost:** at most $18 for all eight (D4's).
+- **Time:** at most 45 minutes of machine time for all eight.
+- **Calls:** at most five LLM calls a run on s1–s6.
+
+## Work, in order
+
+1. **Model schema v3:** extend D's schema with the fields above. The compiler refuses a model missing them. Port
+   D's compiler into the package: `packages/fsm.process/docs/from-description-to-run/formalize3/`, or a package of
+   its own once stable.
+2. **Checks:** wire the skill's static checks, data scopes and the completeness → questions generator onto the
+   model. One finding format.
+3. **Path generator:** the coverage above (arms, loops twice, child loops, runtime ids, output checks) in the
+   compiler's replay.
+4. **The HFSM `Formalize3`** with the states above, the resumed session, and the trial. The engine resumes a CLI
+   session only through a host-side agent command (B's `b-agent.mjs`); give the engine's adapter a resume mode,
+   with per-call costs (a resumed session reports cumulative totals).
+5. **Evaluation:** run all eight scenarios twice, isolated. Compare with the skill (180), A4 (177), B3 (174) and D4
+   (167). Then the new domains: legal procedures, company creation, house building.
+
+## What changes for the skill
+
+The skill `fsm-process-from-description` stays the free-form baseline and the reference the `Model` session reads.
+Its checks (`check.sh`, `static.mjs`, `smoke.mjs`) move behind the model, so the skill and the formalizer share
+one checker.
+
+## Risks
+
+- **A schema too rich to fill in one session:** keep each criterion's field small, with defaults, and show one
+  worked example.
+- **The compiler's chart shape caps quality.** D lost most on the two largest sources. The split by process boundary,
+  and the model's `departures` for hand-written parts, are the escape hatches; measure them on s7 and s8 first.
+- **Generated questions may flood the owner:** rank them by the number of steps each affects, and ask at most ten
+  per round.
