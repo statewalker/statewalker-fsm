@@ -197,7 +197,7 @@ export type Process = {
   imports?: Flow[];
   exports?: Flow[];
 };
-export type Note = { what: string; why: string; src?: string };
+export type Note = { what: string; why: string; src?: string; finding?: string };
 export type Model = {
   title: string;
   roles: Role[];

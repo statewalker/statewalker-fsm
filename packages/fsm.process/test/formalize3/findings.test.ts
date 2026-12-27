@@ -1,0 +1,157 @@
+// Every check's output becomes one list in one format, each finding addressed to the one who can
+// act on it: the writer (the model), the owner (the source), the compiler (a defect), or nobody.
+import { describe, expect, it } from "vitest";
+import type { Item } from "../../docs/from-description-to-run/formalize3/compiler/completeness.ts";
+import {
+  type Finding,
+  findingsOf,
+  type Logs,
+  questionsOf,
+  writerText,
+} from "../../docs/from-description-to-run/formalize3/compiler/findings.ts";
+import { talkModel } from "./helpers.ts";
+
+const CLEAN: Logs = {
+  compile: "{}",
+  strict: "valid: Talk",
+  setup: "",
+  summary: "PASS       a (b)",
+};
+const item = (
+  rule: string,
+  kind: "ask" | "fix",
+  field: string,
+  affects = 1,
+  src = field,
+): Item => ({
+  id: `${rule}:${field}`,
+  rule,
+  kind,
+  field,
+  src,
+  text: `${field} is unclear`,
+  affects,
+});
+const to = (fs: Finding[], who: Finding["to"]) => fs.filter((f) => f.to === who).map((f) => f.id);
+
+describe("the findings", () => {
+  it("are none on a clean run", () => {
+    expect(findingsOf(talkModel(), CLEAN, [])).toEqual([]);
+  });
+
+  it("ask nothing of the writer about the example it learns from", () => {
+    expect(writerText(findingsOf(talkModel(), CLEAN))).toBe("");
+  });
+
+  it("go to the writer when the model is at fault", () => {
+    const fs = findingsOf(
+      talkModel(),
+      {
+        compile: JSON.stringify({
+          data: ["DATA    Talk/Edit: reads notes, which some route into it has not written"],
+          routes: [{ name: "late", why: "`Edit` sends `late`" }],
+        }),
+        strict: "error T1 Talk Talk/Edit: no way out\nwarning D5 Talk Talk: shares nothing",
+        setup: "FIXTURE fixtures/setup.sh fails: no such file",
+        summary: [
+          "RULE  NO CASE     Talk/Edit: edited: no case makes its rule hold",
+          "ROUTE UNREACHED   Talk/Lost: no route enters it",
+          "FAIL       late (expected late, got failed)",
+          "NOT ENDED  slow (expected scheduled; it waits on a form: edit)",
+        ].join("\n"),
+      },
+      [item("merged-event", "fix", "Talk.ends.declined")],
+    );
+    expect(to(fs, "writer")).toEqual([
+      "T1:Talk/Edit",
+      "D5:Talk",
+      "data:Talk/Edit",
+      "fixture:fixtures/setup.sh",
+      "rule-no-case:Talk/Edit",
+      "route-unreached:Talk/Lost",
+      "path:late",
+      "path:slow",
+      "merged-event:Talk.ends.declined",
+    ]);
+    expect(fs.find((f) => f.id === "path:late")?.text).toBe(
+      "expected late, got failed (this path: `Edit` sends `late`)",
+    );
+  });
+
+  it("go to the owner when the source leaves it open, never to the writer", () => {
+    const fs = findingsOf(talkModel(), CLEAN, [item("wait-untimed", "ask", "Talk/Edit.deadline")]);
+    expect(to(fs, "owner")).toEqual(["wait-untimed:Talk/Edit.deadline"]);
+    expect(writerText(fs)).toBe("");
+  });
+
+  it("go to nobody when they only advise", () => {
+    const fs = findingsOf(
+      talkModel(),
+      {
+        ...CLEAN,
+        compile: JSON.stringify({ data: ["PHASE   Talk/P: dissolved", "EVENT   Talk/E: renamed"] }),
+        summary: [
+          "MAPPING.md line 3: no path file paths/x.json",
+          "  unreached Talk/Edit: rule 2 (late) never holds in 14 cases",
+          "  NEEDED      Talk: var note (A → B): no path checks it where it is used",
+          "  unproved  Talk: 2 of 9 pair(s) no path's trace takes",
+          "AMBIGUOUS  a: its checks also pass on b",
+          "PASS       a (b)",
+        ].join("\n"),
+      },
+      [item("stale-evidence", "fix", "Talk.steps[Draft]")],
+    );
+    expect(fs.length).toBe(8);
+    expect(new Set(fs.map((f) => f.to))).toEqual(new Set(["note"]));
+  });
+
+  it("go to the compiler when the engine and the checks disagree or nothing runs", () => {
+    const fs = findingsOf(
+      talkModel(),
+      { ...CLEAN, summary: "REPLAY  Talk: the walker takes a, the engine b\nBUILD FAILED (x)" },
+      [],
+    );
+    expect(to(fs, "compiler").length).toBe(2);
+    // no summary at all is not a clean run
+    expect(to(findingsOf(talkModel(), { ...CLEAN, summary: "" }, []), "compiler").length).toBe(1);
+  });
+
+  it("the writer contests are kept out of the next round, and named", () => {
+    const m = talkModel();
+    const fail: Logs = { ...CLEAN, summary: "FAIL       late (expected late, got failed)" };
+    m.departures = [{ what: "late", why: "the check misreads it", finding: "path:late" }];
+    const fs = findingsOf(m, fail, []);
+    expect(writerText(fs)).toBe("");
+    expect(fs[0]).toMatchObject({ to: "note", contested: "the check misreads it" });
+  });
+});
+
+describe("the questions of a round", () => {
+  const generated = Array.from({ length: 14 }, (_, i) =>
+    findingsOf(talkModel(), CLEAN, [item("r", "ask", `f${i}`, 14 - i)]),
+  ).flat();
+
+  it("are ten at most, the writer's own and the most far-reaching generated ones in turn", () => {
+    const m = talkModel();
+    m.questions = [
+      { id: "q1", question: "Who?", options: ["a", "b"], default: "a", src: "someone" },
+      { id: "q2", question: "When?", src: "later" },
+    ];
+    m.answers = [];
+    const { questions, left } = questionsOf(m, generated);
+    expect(questions.map((q) => q.id)).toEqual([
+      ...["q1", "r:f0", "q2", "r:f1", "r:f2", "r:f3", "r:f4", "r:f5", "r:f6", "r:f7"],
+    ]);
+    expect(questions[0]).toEqual(m.questions[0]);
+    expect(left.length).toBe(6);
+  });
+
+  it("are not asked twice", () => {
+    const m = talkModel();
+    m.questions = [{ id: "q1", question: "Who?", src: "the text says f3 here" }];
+    m.answers = [{ id: "r:f0", answer: "yes" }];
+    const ids = questionsOf(m, generated).questions.map((q) => q.id);
+    expect(ids).not.toContain("r:f0"); // answered
+    expect(ids).not.toContain("r:f3"); // the writer asks about the same words
+  });
+});

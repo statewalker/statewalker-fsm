@@ -19,10 +19,11 @@ The LLM writes **one model, once**, in one session that sees the whole source; c
 | `compiler/artifacts.ts` | prompts from the briefs, stand-in rows from the output schemas, the generated paths (answers from the form schemas, decision examples carried back to the writer of each cell, children answered along the route their own parameters select, at every depth), fixtures (a generic fake CLI per outside system, with flags and one-shot answers for state; `setup.sh` for git repositories with commits and branches) |
 | `compiler/simulate.ts` | each generated path replayed through the engine's own `compileTable`/`evaluateTable` with no run: a path whose hop would send another event is dropped as not realizable; the kept ones get exact `vars`, `forms`, `files`, `children` checks; a form message, write or spawn whose expression fails is a finding; the rules layer's hand cases come from the replayed agent hops |
 | `compiler/completeness.ts` | the model's missing elements, one line each: `ASK` (a question to the owner) or `FIX` (the model claims something the chart cannot hold) |
+| `compiler/findings.ts` | every check's output as one list, each finding addressed to the writer, the owner, the compiler or nobody; a round's questions |
 | `compiler/docs.ts` | `MAPPING.md` (stages, routes, Cast, Goals: in the skill's lint format) |
 | `compiler/short.ts` | test copies of a library whose timers pass at once: the pure waits in one copy, the forms' deadlines too in another, which runs only the paths a deadline ends |
 | `compiler/schema-check.ts` | a small JSON Schema validator |
-| `writer/GUIDE.md`, `writer/prompt-1.md`, `writer/prompt-2.md` | everything the writer is told |
+| `writer/GUIDE.md`, `writer/prompt-1.md` (the source), `prompt-2.md` (the answers), `prompt-3.md` (the findings) | everything the writer is told |
 | `examples/talk/` | a worked example (not a scenario): source and model, shown to the writer |
 | `check.sh` | compile, `cli validate --strict`, `cli scopes`, `cli sequence`, the skill's `check.sh` (validate, build, layers 1 and 2, the generated paths with stand-ins: the one smoke run), RESULT.md |
 
@@ -39,6 +40,16 @@ $F/check.sh model.json <work>                       # compile into <work> and ve
 
 The compiler reads only the model (and the skill's fixed stand-in player, copied verbatim), iterates in model order, and stamps nothing: the same model gives byte-identical files. Check it with `node compiler/compile.ts model.json a; node compiler/compile.ts model.json b; diff -r a b`.
 
+## Who gets a finding
+
+`check.sh` ends with one list (`logs/findings.json`, `findings.ts`), each line `<who> [<rule>:<where>] <what>`:
+- **writer**: the model is wrong. Only these go back to its session (`--writer`), at most two rounds. The writer itself runs only `compile.ts --check`; the driver runs everything else.
+- **owner**: the source leaves it open. These become questions (`--questions`): ten a round at most, the writer's own and the generated ones in turn, the generated ones by the steps each touches. They never go to the writer.
+- **compiler**: the library does not build, or the engine and the checks disagree. No model change repairs it.
+- **note**: advice (`unproved`, `NEEDED`, `BRANCH`, `AMBIGUOUS`, dissolved phases). RESULT.md keeps it.
+
+A finding the writer judges wrong is a departure with `finding: "<id>"`: it is not sent again, and stays in the list as contested. `check: ok` means nothing is left for the writer or the compiler.
+
 ## Waits and cancels
 
 - A **`wait` step** is a leaf with a timer and no form. The rule declaring its event is `false`: only the clock sends it.
@@ -50,6 +61,6 @@ The compiler reads only the model (and the skill's fixed stand-in player, copied
 ## What the checks decide
 
 - **Hard:** the model's schema and semantics (`compile.ts --check`: a target that does not exist, a cell nobody declares, a form nobody can decline, an event leaving a phase for two places): nothing is compiled until they pass. `cli validate --strict`, files that do not parse.
-- **Advisory:** the data check (`DATA`: a read some route reaches unwritten), dissolved phases (`PHASE`), the replay's findings (`MESSAGE`, `WRITE`, `SPAWN`, `EXAMPLE`: a stand-in failing its own check), a failing `fixtures/setup.sh` (`FIXTURE`), the layers' and the generated paths' findings. The writer fixes the model or records the finding in `departures` with a reason; contested findings reach RESULT.md. A layer finding does not stop the paths: they run all the same, so both are seen.
+- **Advisory:** the data check (`DATA`: a read some route reaches unwritten), dissolved phases (`PHASE`), the replay's findings (`MESSAGE`, `WRITE`, `SPAWN`, `EXAMPLE`: a stand-in failing its own check), a failing `fixtures/setup.sh` (`FIXTURE`), the layers' and the generated paths' findings. A layer finding does not stop the paths: they run all the same, so both are seen.
 - **Speculative paths:** a path whose child takes a route of its own, stops short (`missing`) or fails (`childFailed`) is kept only when it passes, since the replay does not follow children; the dropped ones and their failure lines are in `logs/speculative.txt` and RESULT.md.
 - The writer never edits the library: the driver recompiles it from the final model.

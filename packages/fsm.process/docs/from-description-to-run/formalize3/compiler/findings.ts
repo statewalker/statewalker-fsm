@@ -1,0 +1,172 @@
+// findings.ts <model.json> <work> [--json | --writer | --questions]: what every check found, in one format, each
+// finding addressed to the one who can act on it:
+//   writer    the model is wrong: it goes back to the session that wrote it (--writer: only these, one per line)
+//   owner     the source leaves it open: it becomes a question (--questions: a round's ten at most), never the writer's
+//   compiler  the library does not build, or the engine and the checks disagree: no model change repairs it
+//   note      advice: kept for RESULT.md, sent to nobody
+// Reads what check.sh left in <work>/logs. Exit 1 while a finding for the writer or the compiler is open.
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { completeness, type Item } from "./completeness.ts";
+import type { Json, Model } from "./model.ts";
+
+export type Finding = {
+  /** `<rule>:<where>`: the same finding keeps it from one round to the next, so a departure can name it. */
+  id: string;
+  to: "writer" | "owner" | "compiler" | "note";
+  rule: string;
+  where: string;
+  text: string;
+  /** The source's words it is about. */
+  src?: string;
+  /** How many steps it touches (a question's rank). */
+  affects?: number;
+  /** Why the writer judges it wrong (its departure). */
+  contested?: string;
+};
+
+/** The texts check.sh leaves: logs/compile.json, validate-strict.txt, data.txt's fixture line, check/summary.txt. */
+export type Logs = { compile: string; strict: string; setup: string; summary: string };
+
+export type Question = {
+  id: string;
+  question: string;
+  options?: string[];
+  default?: string;
+  src?: string;
+};
+
+/** The most questions one round puts to the owner. */
+export const PER_ROUND = 10;
+
+const ADVICE = /^(PHASE|EVENT)$/;
+/** True of the model, but no field of it can say otherwise: an agent's second visit may leave its evidence as it was. */
+const NOT_FIXABLE = new Set(["stale-evidence"]);
+const slug = (x: string) => x.trim().toLowerCase().replace(/\s+/g, "-");
+
+export function findingsOf(m: Model, logs: Logs, items: Item[] = completeness(m)): Finding[] {
+  const out: Finding[] = [];
+  const add = (to: Finding["to"], rule: string, where: string, text: string, more = {}) =>
+    out.push({ id: `${rule}:${where}`, to, rule, where, text: text.trim(), ...more });
+  const compiled: Json = JSON.parse(logs.compile || "{}");
+  const why = new Map<string, string>((compiled.routes ?? []).map((r: Json) => [r.name, r.why]));
+
+  // cli validate --strict: `error T1 Talk Talk/Edit: message` (the process, then the path inside it)
+  for (const l of logs.strict.split("\n")) {
+    const x = /^(?:error|warning) (\S+) (\S+)(?: (\S+))?: (.*)$/.exec(l);
+    if (x) add("writer", x[1], x[3] ?? x[2], x[4]);
+  }
+  // the compiler's own: `DATA    Talk/Edit: text`
+  for (const l of compiled.data ?? []) {
+    const x = /^([A-Z]+) +([^:]+): ([\s\S]*)$/.exec(l);
+    if (x) add(ADVICE.test(x[1]) ? "note" : "writer", slug(x[1]), x[2], x[3]);
+  }
+  for (const l of logs.setup.split("\n")) {
+    const x = /^FIXTURE (\S+) (.*)$/.exec(l);
+    if (x) add("writer", "fixture", x[1], x[2]);
+  }
+  // the skill's check: layers (`RULE  NO CASE     Talk/Edit: text`), then the paths (`FAIL       name (text)`)
+  if (!logs.summary.trim())
+    add("compiler", "no-run", "check.sh", "the checks left no summary: nothing ran");
+  for (const l of logs.summary.split("\n")) {
+    let x = /^(RULE|ROUTE) +(\S+(?: \S+)*?) {2,}([^:]+): (.*)$/.exec(l);
+    if (x) {
+      add("writer", `${slug(x[1])}-${slug(x[2])}`, x[3], x[4]);
+      continue;
+    }
+    x = /^(FAIL|NOT ENDED|REFUSED) +(\S+) \((.*)\)\s*$/.exec(l);
+    if (x) {
+      const about = why.get(x[2]);
+      add("writer", "path", x[2], about ? `${x[3]} (this path: ${about})` : x[3]);
+      continue;
+    }
+    x = /^(REPLAY|BUILD FAILED|VALIDATE FAILED|MISSING PROMPT|STALE PLAYER)\b\s*(.*)$/.exec(l);
+    // what validate says is in the strict list already
+    if (x && !(x[1] === "VALIDATE FAILED" && out.length))
+      add("compiler", slug(x[1]), "library", x[2]);
+    if (x) continue;
+    x = /^(?: {2}(unreached|NEEDED|BRANCH|unproved)|(AMBIGUOUS)) +([^:]+): (.*)$/.exec(l);
+    if (x) add("note", slug(x[1] ?? x[2]), x[3], x[4]);
+    else if (/^MAPPING\.md (line|lacks)/.test(l)) add("note", "mapping", "MAPPING.md", l.slice(11));
+  }
+  for (const i of items)
+    add(
+      i.kind === "ask" ? "owner" : NOT_FIXABLE.has(i.rule) ? "note" : "writer",
+      i.rule,
+      i.field,
+      i.text,
+      {
+        ...(i.src ? { src: i.src } : {}),
+        affects: i.affects,
+      },
+    );
+
+  const contested = new Map((m.departures ?? []).map((d) => [d.finding, d.why]));
+  for (const f of out) {
+    const because = contested.get(f.id);
+    if (f.to !== "writer" || because === undefined) continue;
+    f.to = "note";
+    f.contested = because;
+  }
+  return out;
+}
+
+/** What the writer is told: one line per finding it can fix, its id first. */
+export const writerText = (fs: Finding[]): string =>
+  fs
+    .filter((f) => f.to === "writer")
+    .map((f) => `[${f.id}] ${f.text}\n`)
+    .join("");
+
+/**
+ * A round's questions to the owner: the writer's own and the generated ones in turn, the generated ones by how many
+ * steps each touches, so neither crowds the other out. Answered ones are not asked again, nor a generated one about
+ * the words the writer already asks about. `left` are those past the round's bound.
+ */
+export function questionsOf(m: Model, fs: Finding[]): { questions: Question[]; left: Question[] } {
+  const answered = new Set((m.answers ?? []).map((a: Json) => a.id));
+  const own = (m.questions ?? []) as Question[];
+  const asks = (src?: string) => !!src && own.some((q) => q.src?.includes(src));
+  const mine = own.filter((q) => !answered.has(q.id));
+  const made = fs
+    .filter((f) => f.to === "owner" && !answered.has(f.id) && !asks(f.src))
+    .sort((a, b) => (b.affects ?? 1) - (a.affects ?? 1))
+    .map((f) => ({ id: f.id, question: f.text, ...(f.src ? { src: f.src } : {}) }));
+  const all: Question[] = [];
+  for (let i = 0; i < Math.max(mine.length, made.length); i++)
+    all.push(...[mine[i], made[i]].filter(Boolean));
+  return { questions: all.slice(0, PER_ROUND), left: all.slice(PER_ROUND) };
+}
+
+export function readLogs(work: string): Logs {
+  const read = (f: string) => {
+    const file = join(work, "logs", f);
+    return existsSync(file) ? readFileSync(file, "utf8") : "";
+  };
+  return {
+    compile: read("compile.json"),
+    strict: read("validate-strict.txt"),
+    setup: read("data.txt"),
+    summary: read("check/summary.txt"),
+  };
+}
+
+function main() {
+  const [file, work, flag] = process.argv.slice(2);
+  if (!work || (flag && !["--json", "--writer", "--questions"].includes(flag))) {
+    console.log("usage: findings.ts <model.json> <work> [--json | --writer | --questions]");
+    process.exit(2);
+  }
+  const m: Model = JSON.parse(readFileSync(file, "utf8"));
+  const fs = findingsOf(m, readLogs(work));
+  if (flag === "--json") console.log(JSON.stringify(fs, null, 2));
+  else if (flag === "--questions") {
+    const { questions, left } = questionsOf(m, fs);
+    console.log(JSON.stringify({ questions, left: left.map((q) => q.id) }, null, 2));
+  } else if (flag === "--writer") process.stdout.write(writerText(fs));
+  else for (const f of fs) console.log(`${f.to.padEnd(8)} [${f.id}] ${f.text}`);
+  process.exit(fs.some((f) => f.to === "writer" || f.to === "compiler") ? 1 : 0);
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main();

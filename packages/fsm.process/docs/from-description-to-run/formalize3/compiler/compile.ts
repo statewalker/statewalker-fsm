@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { answerValue, defaultRows, fixtures, generatePaths, promptOf } from "./artifacts.ts";
 import { allReads, askIdOf, compileProcess, prunePhases, treeOf } from "./chart.ts";
 import { mappingMd } from "./docs.ts";
+import { findingsOf, readLogs } from "./findings.ts";
 import {
   cellOf,
   type Json,
@@ -357,16 +358,10 @@ function report(m: Model, work: string) {
   const L: string[] = [];
   const summary = read("logs/check/summary.txt").trim();
   const strict = read("logs/validate-strict.txt").trim();
-  const fails = summary
-    .split("\n")
-    .filter((l) =>
-      /^(FAIL|NOT ENDED|REFUSED|AMBIGUOUS|LAYERS FAILED|VALIDATE FAILED|BUILD FAILED|ROUTE|RULE)/.test(
-        l,
-      ),
-    );
+  const found = findingsOf(m, readLogs(work));
+  const fails = found.filter((f) => f.to === "writer" || f.to === "compiler");
   const passes = summary.split("\n").filter((l) => /^PASS/.test(l)).length;
-  const verified =
-    !!summary && !fails.length && /^valid:/m.test(strict) && !/^(error|warning)/m.test(strict);
+  const verified = !fails.length;
   L.push("# RESULT", "");
   L.push(
     `${verified ? "Verified" : "**Unverified**"}: ${m.processes.length} process(es) compiled by the Formalize3 compiler from \`model.json\` (${c.stats?.modelLines ?? "?"} lines) into ${c.stats?.generatedFiles ?? "?"} files (${c.stats?.generatedLines ?? "?"} lines). ${passes} generated path(s) pass${fails.length ? `; ${fails.length} finding(s) below` : ""}. The library is never edited by hand: every file but RESULT.md is the compiler's output for this model.`,
@@ -401,6 +396,14 @@ function report(m: Model, work: string) {
     "```",
     "",
   );
+  L.push("## Findings", "");
+  const open = found.filter((f) => f.to !== "note" || f.contested);
+  if (!open.length) L.push("None is open.");
+  for (const f of open)
+    L.push(
+      `- ${f.contested ? "contested" : f.to} \`${f.id}\`: ${f.text}${f.contested ? ` The writer's reason: ${f.contested}` : ""}`,
+    );
+  L.push("");
   L.push(
     "## Generated paths",
     "",

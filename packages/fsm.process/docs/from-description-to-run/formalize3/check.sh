@@ -15,7 +15,7 @@ mkdir -p "$work"
 [ -n "${F3_LOG:-}" ] && echo "$(date +%s) check.sh" >> "$F3_LOG"
 node "$here/compiler/compile.ts" "$model" "$work" "$src" || exit 1
 mkdir -p "$work/logs"
-node "$FSM_CLI" validate "$work/processes" --strict > "$work/logs/validate-strict.txt" 2>&1; vs=$?
+node "$FSM_CLI" validate "$work/processes" --strict > "$work/logs/validate-strict.txt" 2>&1
 node "$FSM_CLI" scopes "$work/processes" --flows > "$work/logs/scopes.txt" 2>&1
 node "$FSM_CLI" sequence "$work/processes" > "$work/logs/sequence.txt" 2>&1
 sed 's/^/strict: /' "$work/logs/validate-strict.txt" | head -20
@@ -31,7 +31,7 @@ skill="$repo/.claude/skills/fsm-process-from-description/scripts/check.sh"; expo
 has() { node -e 'const s=require(process.argv[1]).short;process.exit((process.argv[2]==="waits"?s.waits:s.expiry.length)?0:1)' "$work/logs/compile.json" "$1"; }
 target=$work
 if has waits || has expiry; then target=$work/.home/short-waits; node "$here/compiler/short.ts" "$work" "$target" waits || exit 1; fi
-"$skill" "$target" > "$work/logs/check-run.txt" 2>&1; cs=$?
+"$skill" "$target" > "$work/logs/check-run.txt" 2>&1
 [ -f "$target/logs/check/summary.txt" ] || { mkdir -p "$target/logs/check"; cp "$work/logs/check-run.txt" "$target/logs/check/summary.txt"; }
 grep -q "^validate: ok" "$work/logs/check-run.txt" || cp "$work/logs/check-run.txt" "$target/logs/check/summary.txt"
 # layer findings advise: the paths run all the same, so their results are seen beside the findings
@@ -39,11 +39,11 @@ if grep -q "^LAYERS FAILED" "$target/logs/check/summary.txt"; then
   cp "$target/logs/check/summary.txt" "$target/logs/check/layers.txt"
   CHECK_LAYERS=0 "$skill" "$target" > "$work/logs/check-run-paths.txt" 2>&1
   { cat "$target/logs/check/layers.txt"; echo "(the paths, run all the same with CHECK_LAYERS=0:)"; grep -E "^(PASS|FAIL|NOT ENDED|REFUSED|AMBIGUOUS)" "$target/logs/check/summary.txt"; } > "$target/logs/check/summary.all.txt"
-  cp "$target/logs/check/summary.all.txt" "$target/logs/check/summary.txt"; cs=1
+  cp "$target/logs/check/summary.all.txt" "$target/logs/check/summary.txt"
 fi
 if has expiry; then
   late=$work/.home/short-deadlines; node "$here/compiler/short.ts" "$work" "$late" deadlines || exit 1
-  CHECK_LAYERS=0 "$skill" "$late" > "$work/logs/check-run-deadlines.txt" 2>&1 || cs=1
+  CHECK_LAYERS=0 "$skill" "$late" > "$work/logs/check-run-deadlines.txt" 2>&1
   { echo "(the paths a deadline ends, the timers shortened:)"; grep -E "^(PASS|FAIL|NOT ENDED|REFUSED|VALIDATE FAILED|BUILD FAILED|    )" "$work/logs/check-run-deadlines.txt" || echo "BUILD FAILED: no path ran (logs/check-run-deadlines.txt)"; } >> "$target/logs/check/summary.txt"
   cp -n "$late"/logs/check/* "$target/logs/check/" 2>/dev/null
 fi
@@ -60,7 +60,8 @@ done
 [ -s "$work/logs/speculative.txt" ] && sed 's/^/dropped speculative path /' "$work/logs/speculative.txt"
 cat "$work/logs/check/summary.txt"
 node "$here/compiler/compile.ts" --report "$model" "$work" > /dev/null
-# a path line other than PASS is a finding; AMBIGUOUS (two generated paths the checks cannot tell apart) only advises
-grep -qE "^(FAIL|NOT ENDED|REFUSED|LAYERS FAILED|VALIDATE FAILED|BUILD FAILED|REPLAY)" "$work/logs/check/summary.txt" || cs=0
-[ $vs = 0 ] && [ $cs = 0 ] && ! [ -s "$work/logs/data.txt" ] && { echo "check: ok"; exit 0; }
+# every check's output as one list (compiler/findings.ts): clean when nothing is left for the writer or the compiler
+node "$here/compiler/findings.ts" "$model" "$work" --json > "$work/logs/findings.json"; open=$?
+node "$here/compiler/findings.ts" "$model" "$work" | grep -v "^note" | cut -c1-400
+[ $open = 0 ] && { echo "check: ok"; exit 0; }
 echo "check: findings (above)"; exit 1
