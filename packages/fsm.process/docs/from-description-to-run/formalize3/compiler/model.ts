@@ -781,6 +781,13 @@ export function normalizeEvents(p0: Process): { p: Process; renamed: string[] } 
         }
       delete s.next[ev];
       s.next[to] = to;
+      // the texts an agent reads name the event it returns
+      const word = new RegExp(`(?<![\\w.-])${ev}(?![\\w-])`, "g");
+      if (s.kind === "agent") {
+        if (s.brief && /[A-Z]/.test(ev)) s.brief = s.brief.replace(word, to);
+        for (const o of s.outcomes ?? [])
+          if (o.message && /[A-Z]/.test(ev)) o.message = o.message.replace(word, to);
+      }
       renamed.push(`${p.name}/${s.id}: ${ev} → the end ${to}: sent as ${to}`);
     }
   }

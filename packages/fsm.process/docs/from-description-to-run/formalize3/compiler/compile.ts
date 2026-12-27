@@ -8,7 +8,15 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { answerValue, defaultRows, fixtures, generatePaths, promptOf } from "./artifacts.ts";
+import {
+  answerValue,
+  askedAgain,
+  defaultRows,
+  fixtures,
+  type GenPath,
+  generatePaths,
+  promptOf,
+} from "./artifacts.ts";
 import { allReads, askIdOf, compileProcess, prunePhases, treeOf } from "./chart.ts";
 import { mappingMd } from "./docs.ts";
 import { findingsOf, readLogs } from "./findings.ts";
@@ -27,6 +35,7 @@ import {
   stepOf,
 } from "./model.ts";
 import {
+  asGivenRoute,
   cellSample,
   durationMs,
   mustWritten,
@@ -116,19 +125,6 @@ function ownOutputs(p: Process): Process {
   return { ...p, steps };
 }
 
-/** A step that reaches an outside system reads the parameter naming its resource: its prompt speaks of it. */
-function namedResources(m: Model, p: Process): Process {
-  const steps = p.steps.map((s) => {
-    const names = (s.uses ?? [])
-      .map((u) => m.roles.find((r) => r.id === u)?.fake?.param)
-      .filter((x): x is string => !!x && (p.parameters ?? []).some((y) => y.name === x));
-    const reads = (s.reads ?? []).map((r) => r.replace(/\?$/, ""));
-    const more = [...new Set(names)].filter((x) => !reads.includes(x));
-    return s.kind === "agent" && more.length ? { ...s, reads: [...(s.reads ?? []), ...more] } : s;
-  });
-  return { ...p, steps };
-}
-
 export async function compile(
   m0: Model,
   work: string,
@@ -139,7 +135,7 @@ export async function compile(
   const m: Model = {
     ...m0,
     processes: m0.processes.map((p) => {
-      const n = normalizeEvents(namedResources(m0, p));
+      const n = normalizeEvents(p);
       const r = prunePhases(n.p);
       pruned.push(...r.dropped, ...n.renamed.map((x) => `EVENT   ${x}`));
       return placeCancel(ownOutputs(r.p));
@@ -184,6 +180,23 @@ export async function compile(
     sim.notes.push(...again.notes);
     sim.findings.push(...again.findings.filter((f) => !sim.findings.includes(f)));
   }
+  // the way the example parameters themselves lead: each replay tells the next decision, until all agree
+  const sent: Record<string, string> = {};
+  let given: GenPath | undefined;
+  for (let i = 0; i < 30 && !given; i++) {
+    const r = asGivenRoute(root, sent);
+    if (!r) break;
+    const one = generatePaths(m, root, decide, [r]);
+    const got = simulate(engine, m, raw, one.paths);
+    given = got.kept[0];
+    const off = got.strayed[0];
+    if (given || !off) break;
+    sent[`${off.step}#${r.hops[off.at].visit}`] = off.event;
+  }
+  if (given) {
+    proposed.paths.push(given);
+    sim.kept.push(given);
+  }
   const names = new Set(sim.kept.map((g) => g.name));
   // two paths with the same data on the same way are one
   const same = new Set<string>();
@@ -202,6 +215,7 @@ export async function compile(
     }),
   );
   const dropped = sim.notes.filter((n) => !spare.has(/^path (\S+) dropped/.exec(n)?.[1] ?? ""));
+  kept.push(...askedAgain(root, kept));
   const gen = { ...proposed, paths: kept, notes: [...proposed.notes, ...dropped] };
   simFindings = sim.findings;
   const reasons = new Map(
@@ -225,6 +239,12 @@ export async function compile(
       );
   // and so has every answer, outcome and branch of the root and its children
   const went = new Set(gen.paths.flatMap((g) => g.went ?? []));
+  // a stand-in some path plays is sound: one more way on which it does not fit is not the model's fault
+  const played = (f: string) => {
+    const x = /^EXAMPLE (\S+): the stand-in for ([^,]+),/.exec(f);
+    return !!x && went.has(`${x[1]}:${x[2]}`);
+  };
+  simFindings.splice(0, simFindings.length, ...simFindings.filter((f) => !played(f)));
   /** What stopped the paths proposed for an event. */
   const stopped = (p: Process, step: string, event: string) => {
     const tried = proposed.routes.filter((r) =>
@@ -298,6 +318,7 @@ export async function compile(
         JSON.stringify(g.json.params?.[prm.name]) === JSON.stringify(prm.example),
     );
   const happy =
+    success.find((g) => g.name === "as-given") ??
     success.find((g) => firstOutcomes(g) && baseParams(g)) ??
     success.find(firstOutcomes) ??
     success.find(baseParams) ??

@@ -342,9 +342,22 @@ function rulesOf(m: Model, p: Process, s: Step): Json[] {
         when: `forms.${id}.status == "answered"`,
         reason: q(rules.find((r) => r.message)?.message ?? "The answer was not accepted."),
       });
+    // declining it means going on: the leaf is entered again, so the offer stands until it is used or the step ends.
+    // Not where that would stop children at work or start a timer anew
+    if (offeredAgain(s))
+      rules.push({
+        event: "reask",
+        description: "The person who may cancel lets the work go on: the step stays as it was.",
+        when: `forms.${withdrawIdOf(s)}.status == "declined"`,
+        reason: q("Nothing was cancelled: the work goes on."),
+      });
   }
   return rules;
 }
+
+/** Whether a declined cancel is offered again: entering the leaf anew stops no child and starts no timer over. */
+export const offeredAgain = (s: Step): boolean =>
+  !!s.withdraw && ["form", "wait"].includes(s.kind) && !s.wait?.after && !s.deadline?.after;
 
 /** Whether every answer a form accepts satisfies one of its answers' rules. */
 export function exhaustive(s: Step): boolean {
@@ -620,8 +633,7 @@ export function compileProcess(
   };
   const scope = new Map<string, string | undefined>(); // undefined: local to one leaf
   for (const [c, us] of users) scope.set(c, us.size > 1 ? nca([...us]) : undefined);
-  const given = new Set((p.ends ?? []).flatMap((e) => e.outputs ?? []));
-  const results = (p.cells ?? []).filter((c) => c.result || given.has(c.name)).map((c) => c.name);
+  const results = [...resultsOf(p)];
 
   const leafJson = (s: Step): Json => {
     const j: Json = { key: s.id, description: s.description, outcome: s.outcome };
@@ -751,7 +763,7 @@ export function compileProcess(
       for (const [cell, us] of users) {
         const inner = [...us].filter(inPh);
         const outer = [...us].filter((u) => !inPh(u));
-        if (!inner.length || !outer.length) continue;
+        if (!inner.length || (!outer.length && !results.includes(cell))) continue;
         if (
           inner.some((u) => leafReads.get(u)!.some((r) => r.name === cell)) &&
           outer.some((u) => leafWrites.get(u)!.includes(cell))
@@ -759,7 +771,8 @@ export function compileProcess(
           ins.push(cell);
         if (
           inner.some((u) => leafWrites.get(u)!.includes(cell)) &&
-          outer.some((u) => leafReads.get(u)!.some((r) => r.name === cell))
+          (results.includes(cell) ||
+            outer.some((u) => leafReads.get(u)!.some((r) => r.name === cell)))
         )
           outs.push(cell);
       }
@@ -778,6 +791,10 @@ export function compileProcess(
       if (p.constants) j.constants = p.constants;
     }
     j.transitions = trans.get(c) ?? [];
+    for (const x of t.items.get(c) ?? []) {
+      const s = stepOf(p, x);
+      if (s && offeredAgain(s)) j.transitions = [...j.transitions, [x, "reask", x]];
+    }
     j.states = (t.items.get(c) ?? []).map((x) =>
       stepOf(p, x) ? leafJson(stepOf(p, x)!) : composite(x),
     );
@@ -836,6 +853,12 @@ export function routeOrder(p: Process): string[] {
 export type { Edge };
 export { bare, ENGINE_EVENTS, paramOf };
 
+/** The cells a process gives back: those marked as results, and those its ends name. */
+const resultsOf = (p: Process) => {
+  const given = new Set((p.ends ?? []).flatMap((e) => e.outputs ?? []));
+  return new Set((p.cells ?? []).filter((c) => c.result || given.has(c.name)).map((c) => c.name));
+};
+
 /** A phase whose own steps go round (draft, ask, draft again): a stage of the source, whatever crosses it. */
 export function holdsLoop(p: Process, phase: string): boolean {
   const mine = p.steps.filter((s) => insidePhase(p, s.id, phase)).map((s) => s.id);
@@ -866,6 +889,7 @@ export function holdsLoop(p: Process, phase: string): boolean {
 export function prunePhases(p0: Process): { p: Process; dropped: string[] } {
   let p: Process = structuredClone(p0);
   const dropped: string[] = [];
+  const given = resultsOf(p0);
   for (let round = 0; round < 20; round++) {
     const t = treeOf(p);
     const users = new Map<string, Set<string>>();
@@ -894,7 +918,11 @@ export function prunePhases(p0: Process): { p: Process; dropped: string[] } {
           contract++;
           continue;
         }
-        if (inner.length >= 2 && !outer.length) {
+        // a cell made inside and handed on is the phase's result: hidden data too, as the validator counts it
+        const made =
+          inner.some((u) => writes.get(u)!.has(cell)) &&
+          (given.has(cell) || outer.some((u) => reads.get(u)!.has(cell)));
+        if (made || (inner.length >= 2 && !outer.length)) {
           shared++;
           continue;
         }
@@ -902,11 +930,6 @@ export function prunePhases(p0: Process): { p: Process; dropped: string[] } {
         if (
           inner.some((u) => reads.get(u)!.has(cell)) &&
           outer.some((u) => writes.get(u)!.has(cell))
-        )
-          contract++;
-        if (
-          inner.some((u) => writes.get(u)!.has(cell)) &&
-          outer.some((u) => reads.get(u)!.has(cell))
         )
           contract++;
       }

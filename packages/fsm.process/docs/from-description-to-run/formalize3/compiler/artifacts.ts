@@ -1,6 +1,6 @@
 // Model → prompts, stand-in rows (default rows from the output schemas, plus one row per agent visit of each
 // generated path), the generated paths themselves, and the fixtures of outside systems.
-import { allReads, askIdOf, toolsOf, withdrawIdOf } from "./chart.ts";
+import { allReads, askIdOf, offeredAgain, toolsOf, withdrawIdOf } from "./chart.ts";
 import {
   answerOf,
   cellOf,
@@ -95,7 +95,7 @@ export function promptOf(m: Model, p: Process, s: Step): string {
   for (const r of sys)
     lines.push(
       "",
-      `${r.description.trim().replace(/\.$/, "")} is reached with the \`${r.fake!.tool}\` command (Bash)${r.fake!.param && paramOf(p, r.fake!.param) ? `, on the resource the start parameter \`${r.fake!.param}\` names` : ""}.`,
+      `${r.description.trim().replace(/\.$/, "")} is reached with the \`${r.fake!.tool}\` command (Bash).`,
     );
   return `${lines.join("\n").trim()}\n`;
 }
@@ -790,16 +790,17 @@ export function generatePaths(
         const pw = patch
           ? { ...patchOf(root, patch, "vars"), ...patchOf(root, patch, "params") }
           : undefined;
-        witness(
-          root,
-          { ...(h.use ?? b?.example ?? {}), ...(pw ?? {}) },
-          env,
-          slot,
-          params,
-          notes,
-          false,
-          pinned,
-        );
+        if (!r.asGiven)
+          witness(
+            root,
+            { ...(h.use ?? b?.example ?? {}), ...(pw ?? {}) },
+            env,
+            slot,
+            params,
+            notes,
+            false,
+            pinned,
+          );
       } else if (s.kind === "spawn") {
         // asked of the first children whose ends lead the way the route goes
         const asked: boolean = r.child?.step === s.id && r.child.how === h.e.how && !steered;
@@ -903,6 +904,93 @@ export function generatePaths(
   return { paths, routes, notes: [...new Set(notes)] };
 }
 
+/** The most paths on which a form is asked again. */
+const ASKED_AGAIN = 3;
+
+/**
+ * Kept paths taken once more, each person first leaving blank a text their answer needs (`require`): the form is
+ * asked again and the same answer then goes on. Likewise a cancel is first declined, then taken. As few paths as hold every such form of the root.
+ */
+export function askedAgain(root: Process, kept: GenPath[]): GenPath[] {
+  const blankOf = (ps: PlanStep) => {
+    const s = stepOf(root, ps.step);
+    // who may cancel first lets the work go on
+    if (s && ps.how === "withdraw" && ps.visit === 1 && offeredAgain(s))
+      return { request: withdrawIdOf(s), decline: "Not for now." };
+    if (s?.kind !== "form" || ps.how !== "answer" || ps.visit !== 1 || !ps.answer?.value) return;
+    const a = (s.answers ?? []).find((x) => x.event === ps.event && !x.declined);
+    const free = (f: string) =>
+      typeof ps.answer!.value[f] === "string" &&
+      !(s.form!.fields ?? []).some((x) => x.name === f && x.enum);
+    const k = (a?.require ?? []).find(free);
+    return k ? { ...ps.answer, value: { ...ps.answer.value, [k]: " " } } : undefined;
+  };
+  const keyOf = (ps: PlanStep) => `${ps.step}:${ps.how}`;
+  const out: GenPath[] = [];
+  const done = new Set<string>();
+  const able = kept.filter(
+    (g) => !g.speculative && !g.plan.some((x) => x.how === "deadline" || x.how === "wait"),
+  );
+  while (out.length < ASKED_AGAIN) {
+    const todo = (g: GenPath) =>
+      new Set(g.plan.filter((x) => !done.has(keyOf(x)) && blankOf(x)).map(keyOf)).size;
+    const best = able.reduce<GenPath | undefined>(
+      (b, g) => (todo(g) > (b ? todo(b) : 0) ? g : b),
+      undefined,
+    );
+    if (!best) break;
+    const name = `${best.name}-asked-again`;
+    const json: Json = structuredClone(best.json);
+    const answers: Json[] = [...(best.json.answers ?? [])];
+    const route: string[] = [...(json.route ?? [])];
+    const steps: string[] = [];
+    const visits: Json = {};
+    for (const ps of best.plan) {
+      const blank = done.has(keyOf(ps)) ? undefined : blankOf(ps);
+      const at = answers.indexOf(ps.answer);
+      const hop = route.indexOf(`${ps.step}:${ps.event}`);
+      if (!blank || at < 0 || hop < 0) continue;
+      done.add(keyOf(ps));
+      steps.push(ps.step);
+      answers.splice(at, 0, blank);
+      route.splice(hop, 0, `${ps.step}:reask`);
+      visits[ps.step] = best.plan.filter((x) => x.step === ps.step).length + 1;
+      // what the form showed at its nth opening it shows one later, and at the first both times
+      const s = stepOf(root, ps.step)!;
+      const id = s.kind === "form" ? askIdOf(s) : "";
+      const shown = Object.entries<Json>(json.forms ?? {})
+        .map(([k, v]) => ({ k, v, n: Number(k.split("#")[1]) }))
+        .filter((x) => x.k.startsWith(`${id}#`));
+      for (const x of shown.sort((a, b) => b.n - a.n)) json.forms[`${id}#${x.n + 1}`] = x.v;
+    }
+    if (!steps.length) break;
+    // the same way without the blanks holds these checks but for the visits
+    best.json.visits = {
+      ...(best.json.visits ?? {}),
+      ...Object.fromEntries(steps.map((x) => [x, best.plan.filter((y) => y.step === x).length])),
+    };
+    json.answers = answers;
+    json.route = route;
+    json.visits = { ...(json.visits ?? {}), ...visits };
+    const rows = JSON.parse(
+      JSON.stringify(best.rows).replaceAll(
+        `"path":${JSON.stringify(best.name)}`,
+        `"path":${JSON.stringify(name)}`,
+      ),
+    );
+    const { insteadOf: _, shows: __, ...rest } = best;
+    out.push({
+      ...rest,
+      name,
+      why: `${best.why}; asked again first (a needed answer left blank, a cancel declined): ${steps.map((x) => `\`${x}\``).join(", ")}`,
+      json,
+      rows,
+      speculative: true,
+    });
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Fixtures
 
@@ -945,12 +1033,16 @@ export function fixtures(m: Model): Record<string, string> {
       );
       (commits[g] ?? []).forEach((c, i) => {
         const date = `2026-01-01T00:${String(i + 1).padStart(2, "0")}:00Z`;
-        L.push(`git checkout -q -B ${JSON.stringify(c.branch ?? "main")}`);
-        for (const [path, text] of Object.entries(c.files ?? {}))
+        // without a branch of its own a commit follows the one before it
+        if (c.branch) L.push(`git checkout -q -B ${JSON.stringify(c.branch)}`);
+        for (const [named, text] of Object.entries(c.files ?? {})) {
+          // paths are the repository's own; one that names its folder first, as the fake's `files` do, is the same file
+          const path = named.startsWith(`${g}/`) ? named.slice(g.length + 1) : named;
           L.push(
             `mkdir -p "$(dirname ${JSON.stringify(path)})"`,
             `printf '%s' ${shq(text)} > ${JSON.stringify(path)}`,
           );
+        }
         L.push(
           "git add -A",
           `GIT_AUTHOR_DATE=${date} GIT_COMMITTER_DATE=${date} $G commit -q --allow-empty -m ${shq(c.message)}`,

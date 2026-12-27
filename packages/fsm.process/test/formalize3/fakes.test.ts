@@ -21,6 +21,10 @@ const model = {
         tool: "gh",
         git: "repo",
         files: { "repo/README.md": "# Shop\n" },
+        commits: [
+          { branch: "feature", message: "Add a price", files: { "price.js": "1\n" } },
+          { message: "Round it", files: { "repo/price.js": "2\n" } },
+        ],
         responses: [
           { match: "^issue comment (\\d+)", keep: "comment{{1}}", stdout: "commented on #{{1}}" },
           { match: "^issue view (\\d+)", stdout: '{"number":{{1}},"last":"{{kept.comment12}}"}' },
@@ -53,10 +57,15 @@ describe("a fake command", () => {
 });
 
 describe("a fake repository", () => {
-  it("has an origin that takes a push", () => {
+  it("has its commits on the branch they name, and an origin that takes a push", () => {
     execFileSync("sh", ["setup.sh"], { cwd: root });
     const git = (...args: string[]) =>
       execFileSync("git", args, { cwd: join(root, "repo"), encoding: "utf8", stdio: "pipe" });
+    expect(git("log", "--format=%s", "main..feature").trim().split("\n")).toEqual([
+      "Round it",
+      "Add a price",
+    ]);
+    expect(git("show", "feature:price.js")).toBe("2\n");
     git("checkout", "-q", "-b", "fix");
     git("push", "-q", "origin", "fix");
     expect(git("ls-remote", "--heads", "origin")).toMatch(

@@ -171,6 +171,21 @@ export function completeness(m0: Model): Item[] {
 
   // roles: every role acts; every outside system is reached and faked; agent tiers fit the work, not the role
   for (const r of m.roles) {
+    // what a call to the fake leaves behind, that no later answer shows
+    const answers = r.fake?.responses ?? [];
+    const read = JSON.stringify(answers.map((x) => [x.when, x.unless, x.stdout]));
+    const unread = answers.flatMap((x) => [
+      ...(x.sets && !read.includes(x.sets) ? [x.sets] : []),
+      ...(x.keep && !read.includes(`{{kept.${x.keep.split("{{")[0]}`) ? [x.keep] : []),
+    ]);
+    if (unread.length)
+      add(
+        "fake-unread",
+        "fix",
+        `roles.${r.id}.fake.responses`,
+        srcOf(r),
+        `the fake ${r.id} takes ${[...new Set(unread)].join(", ")} and no later answer shows it: an agent that reads its change back sees nothing done`,
+      );
     const steps = allSteps.filter(
       ({ s }) => s.role === r.id || [...(s.uses ?? []), ...(s.also ?? [])].includes(r.id),
     );
@@ -347,6 +362,32 @@ export function completeness(m0: Model): Item[] {
             srcOf(s),
             `${s.id}'s check on ${o.event} has no counterExample: give the likeliest mistake it must refuse (cell → value), which a generated path plays as the answer the run sends back`,
           );
+
+      // a branch for a parameter left out, which its default fills
+      for (const b of s.branches ?? [])
+        for (const x of b.when.matchAll(
+          /(?:(?:vars|params)\.(\w+)\s*==\s*""|size\((?:vars|params)\.(\w+)\)\s*==\s*0)/g,
+        )) {
+          const prm = (p.parameters ?? []).find((y) => y.name === (x[1] ?? x[2]));
+          if (prm?.default?.length)
+            add(
+              "default-hides",
+              "fix",
+              `${field}.branches.${b.event}.when`,
+              b.when.slice(0, 160),
+              `${s.id} sends ${b.event} when ${prm.name} is empty, but its default is not: a run that leaves it out never goes there. Give an empty default (and the sample as \`example\`)`,
+            );
+        }
+
+      // an outcome that holds whatever happens
+      if (/\bknown to be\b.*\bor\b|\bknown whether or not\b/i.test(s.outcome))
+        add(
+          "outcome-always",
+          "fix",
+          `${field}.outcome`,
+          s.outcome.slice(0, 160),
+          `${s.id}'s outcome holds whatever happens ("X or not X"): name the fact it settles, one that could be false`,
+        );
 
       // a verdict the outcome names, kept in no cell on every answer
       const told = s.answers ?? [];

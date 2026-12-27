@@ -479,3 +479,38 @@ describe("a form several roles may answer", () => {
     expect(chart.roles).toContain("deputy");
   });
 });
+
+describe("a needed answer left blank", () => {
+  it("is asked for again on a path of its own", async () => {
+    const m = asked([], ["ended"], {
+      next: { asked: "ended", stopped: "stopped" },
+      writes: ["kind"],
+      form: {
+        kind: "questions",
+        message: "Which kind?",
+        fields: [{ name: "kind", type: "string", description: "The kind." }],
+      },
+      answers: [
+        {
+          event: "asked",
+          description: "The asker named it.",
+          require: ["kind"],
+          message: "Name the kind.",
+          set: { kind: "answer.kind" },
+        },
+        { event: "stopped", declined: true, description: "The asker stopped." },
+      ],
+    });
+    m.processes[0].cells = [
+      { name: "kind", kind: "var", schema: { type: "string" }, description: "Its kind." },
+    ];
+    const out = await compiled(m);
+    expect(out.problems).toEqual([]);
+    const [again] = Object.entries(out.paths).filter(([n]) => n.endsWith("-asked-again"));
+    expect(again[1].route).toEqual(["Ask:reask", "Ask:ended"]);
+    expect(again[1].answers.map((a: { value: { kind: string } }) => a.value.kind.trim())).toEqual([
+      "",
+      expect.stringMatching(/./),
+    ]);
+  });
+});

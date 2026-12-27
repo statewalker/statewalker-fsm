@@ -125,6 +125,29 @@ describe("the findings", () => {
     expect(added()).toEqual([]);
   });
 
+  it("name an outcome that always holds, and a change to a fake no answer shows", () => {
+    const m = talkModel();
+    m.processes[0].steps[1].outcome = "The talk is known to be long or not.";
+    m.roles.push({
+      id: "tracker",
+      kind: "system",
+      description: "The tracker.",
+      src: "the tracker",
+      fake: {
+        tool: "gh",
+        responses: [
+          { match: "^close", sets: "closed" },
+          { match: "^comment (\\d+)", keep: "comment{{1}}" },
+          { match: "^view", stdout: "{{kept.comment12}}" },
+        ],
+      },
+    });
+    const found = completeness(m);
+    expect(found.map((i) => i.rule)).toContain("outcome-always");
+    const unread = found.find((i) => i.rule === "fake-unread");
+    expect(unread?.text).toMatch(/takes closed and/);
+  });
+
   it("ask nothing about a departure: no answer makes the model say what it cannot", () => {
     const m = talkModel();
     m.departures = [{ what: "Their own chair reviews it.", why: "a form is for a role", src: "x" }];

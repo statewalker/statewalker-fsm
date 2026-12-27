@@ -44,6 +44,8 @@ export const PER_ROUND = 10;
 const ADVICE = /^(PHASE|EVENT)$/;
 /** True of the model, but no field of it can say otherwise: an agent's second visit may leave its evidence as it was. */
 const NOT_FIXABLE = new Set(["stale-evidence"]);
+/** What follows a failure: a question of its own, whatever words of the source stand by it. */
+const FAILURE = new Set(["agent-failure", "child-failure", "system-failure"]);
 const slug = (x: string) => x.trim().toLowerCase().replace(/\s+/g, "-");
 
 export function findingsOf(m: Model, logs: Logs, items: Item[] = completeness(m)): Finding[] {
@@ -143,7 +145,13 @@ export function questionsOf(m: Model, fs: Finding[]): { questions: Question[]; l
   const asks = (src?: string) => !!src && own.some((q) => q.src?.includes(src));
   const mine = own.filter((q) => !answered.has(q.id));
   const made = fs
-    .filter((f) => f.to === "owner" && !answered.has(f.id) && !asks(f.src) && !settled(f))
+    .filter(
+      (f) =>
+        f.to === "owner" &&
+        !answered.has(f.id) &&
+        (!asks(f.src) || FAILURE.has(f.rule)) &&
+        !settled(f),
+    )
     .sort((a, b) => (b.affects ?? 1) - (a.affects ?? 1))
     .map((f) => ({ id: f.id, question: f.text, ...(f.src ? { src: f.src } : {}) }));
   const all: Question[] = [];

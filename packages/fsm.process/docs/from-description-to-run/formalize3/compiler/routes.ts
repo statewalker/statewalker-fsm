@@ -450,6 +450,8 @@ export type Route = {
   patchEvent?: string;
   /** Kept only when the routes of these names are dropped as not realizable. */
   insteadOf?: string[];
+  /** The start parameters' examples lead it: no decision's example changes a value. */
+  asGiven?: boolean;
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -1023,6 +1025,38 @@ function replay(p: Process, start: Node, hops: Hop[]): Node | undefined {
   return n;
 }
 
+/**
+ * The way the start parameters' own examples lead, every person and agent giving their first answer. `sent`: what
+ * the decisions were seen to send, by `Step#visit`; the others are taken by their first branch until a replay tells.
+ */
+export function asGivenRoute(p: Process, sent: Record<string, string>): Route | undefined {
+  const visits: Record<string, number> = {};
+  const hops: Hop[] = [];
+  let at: string | undefined = entryStep(p, p.start ?? p.steps[0].id);
+  while (at && hops.length < 80) {
+    const s: Step = stepOf(p, at)!;
+    visits[at] = (visits[at] ?? 0) + 1;
+    const known: string | undefined = sent[`${at}#${visits[at]}`];
+    const e: Edge | undefined = movesOf(p, s).find((x) =>
+      known
+        ? x.event === known
+        : ["answer", "outcome", "branch", "join", "write", "wait"].includes(x.how),
+    );
+    if (!e || visits[at] > 6) return undefined;
+    hops.push({ e, visit: visits[at] });
+    at = e.to ? entryStep(p, e.to) : undefined;
+  }
+  const last = hops.at(-1)?.e;
+  if (!last || last.to) return undefined;
+  return {
+    name: "as-given",
+    why: "the start parameters' examples lead the way, every person and agent giving their first answer",
+    hops,
+    end: last.end ?? last.event,
+    asGiven: true,
+  };
+}
+
 /** A route that takes another event at one of its decisions, then goes on from there to an end. */
 export function strayRoute(p: Process, r: Route, at: number, event: string): Route | undefined {
   const start: Node = { step: r.hops[0].e.step, counts: {}, visits: {} };
@@ -1127,6 +1161,9 @@ export function childTargets(c: Process): { why: string; name: string; target: T
       add(`\`${e.step}\` sends \`${e.event}\` back to \`${to}\` twice`, e.step, e.event, 2);
   }
   for (const e of moves) add(`\`${e.step}\` sends \`${e.event}\``, e.step, e.event, 1);
+  for (const s of c.steps)
+    if (s.kind === "agent")
+      add(`the check sends \`${s.id}\`'s malformed answer back once`, s.id, "revise", 1);
   return out;
 }
 
