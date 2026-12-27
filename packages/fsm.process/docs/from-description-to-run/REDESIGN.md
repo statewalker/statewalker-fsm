@@ -8,7 +8,7 @@ The redesign that [ANALYSIS.md](ANALYSIS.md) leads to. It keeps what measured be
 - **from C:** resuming one session.
 
 It drops Formalize v1's analysis stages (cast, states, code, plan, detail, paths). This is a draft for review, not a
-decision.
+decision. [PROTOTYPES.md](PROTOTYPES.md) tests its hypotheses cheaply before the full version is built.
 
 ## The principle
 
@@ -129,6 +129,56 @@ Measured on the same eight scenarios, fresh evaluators, with every run isolated 
    with per-call costs (a resumed session reports cumulative totals).
 5. **Evaluation:** run all eight scenarios twice, isolated. Compare with the skill (180), A4 (177), B3 (174) and D4
    (167). Then the new domains: legal procedures, company creation, house building.
+
+## The supervisor
+
+The formalizer's failures were failures of ownership. A value written by one stage, wrong, and only seen by another
+that could not change it: v1.3 s3's tier, which three children saw and none could send back. F1's faults appeared
+where separately designed parts were joined. The fix is one owner of every decision that spans parts: a
+**supervisor**.
+
+**In the formalizer**, the `Model` session is the supervisor:
+
+- **It holds the global context:** the whole source, the model, the contracts between sub-processes, and the
+  owner's answers.
+- **It alone decides** anything that crosses a boundary: roles, shared cells, contracts, ends.
+- **Sub-process sessions model only their part.** When their part needs something the contract doesn't give, they
+  end `escalated` with the question. The supervisor answers it, from its context or by asking the owner. It changes
+  the contract if it must, and re-spawns only the parts the change touches.
+- **Escalation is an event with a route,** never a retry.
+
+**In the business processes the formalizer generates**, the same pattern applies where the source has interacting
+parts:
+
+- **The supervisor is the state at the common parent** that owns the shared cells. The data-scope rule already
+  places those cells there.
+- **It spawns the children** (sections of a report, the reviews of a change, the steps of onboarding), receives their
+  escalations and makes the decisions they share: a person's form, or an agent with the global context.
+- **The formalizer adds a supervisor only when** at least two spawned children share cells, or a child's question can
+  change the parent's contract. A linear process doesn't need one and shouldn't pay for it.
+
+**What keeps the FSM guarantee:** the supervisor's decisions are recorded as events and written into cells, never
+held only in an agent's conversation. A run then replays from its events to the same state, whatever the
+supervisor's agent remembered.
+
+**What the engine needs:**
+
+- **A child end carrying a question:** an `escalated` end whose output is the question.
+- **The parent re-spawning a child with new parameters:** this exists (keys per visit, `skipIf`).
+- **A resumable agent session per supervisor instance,** with per-call cost (the adapter's resume mode, below).
+
+**The rules the formalizer learnt about itself, applied to every process it generates:** the formalizer is itself a
+business process, and these rules come from its failures:
+
+1. **Every check has a route back to the state that owns the value it checks.**
+2. **Every bounded loop names the end its last failure takes.**
+3. **A value is validated where it is written, not where it is read.**
+4. **Every end's outputs are written on every route into it.**
+5. **Every outside system has a fake for the tests and a failure outcome in the chart.**
+6. **Small models only do mechanical steps.** Judgement goes to an agent with the context it needs, or to a person.
+7. **A decision that several parts share has one owner,** the supervisor, and is recorded in a cell.
+
+Before any of this is built, [PROTOTYPES.md](PROTOTYPES.md) tests it (P5, P6).
 
 ## What changes for the skill
 
