@@ -45,7 +45,13 @@ export type Child = {
   /** `Process/Step` of each form whose deadline passed, its own children's too. */
   late: string[];
 };
-export type Played = { children: Child[]; shared: Record<string, string>; stuck?: string };
+export type Played = {
+  children: Child[];
+  shared: Record<string, string>;
+  /** The stand-in rows the way of a child's own children counts on: kept only where that way is taken. */
+  emitted: Emitted[];
+  stuck?: string;
+};
 
 type Emitted = { process: string; step: string; row: Row };
 type State = {
@@ -362,6 +368,7 @@ export function playChildren(
             {
               shared: got.shared,
               answers: [...st.answers, ...got.children.flatMap((c) => c.answers)],
+              emitted: [...st.emitted, ...got.emitted],
               kids: [...st.kids, ...got.children.flatMap((c) => [c, ...c.kids])],
               late: [...st.late, ...got.children.flatMap((c) => c.late)],
               ...(wish.target ? { taken: st.taken + needed(wish.target) } : {}),
@@ -416,6 +423,7 @@ export function playChildren(
       (p.parameters ?? []).filter((x) => x.default !== undefined).map((x) => [x.name, x.default]),
     );
   let shared = shared0;
+  const emitted: Emitted[] = [];
   const out: (Child | undefined)[] = spawns.map(() => undefined);
   const engineEnd = (e: string) => ENGINE_EVENTS.includes(e);
   const joined = (e: string) => wish.ends.includes(e);
@@ -447,7 +455,8 @@ export function playChildren(
     );
     if (!hit) return false;
     shared = hit.shared;
-    for (const x of hit.emitted) {
+    emitted.push(...hit.emitted);
+    for (const x of depth ? [] : hit.emitted) {
       g.rows[x.process] ??= {};
       g.rows[x.process][x.step] ??= [];
       const rows = g.rows[x.process][x.step];
@@ -471,6 +480,7 @@ export function playChildren(
   const stuck = (what: string): Played => ({
     children: [],
     shared: shared0,
+    emitted: [],
     stuck: `${spawns[0]?.process ?? "a child"} ${what}${deepest.length ? ` (${deepest.join(" > ").slice(-300)})` : ""}`,
   });
 
@@ -507,7 +517,7 @@ export function playChildren(
         return stuck(`does not reach ${wish.ends.join(" or ")}`);
     }
   }
-  return { children: out as Child[], shared };
+  return { children: out as Child[], shared, emitted };
 }
 
 /** Every step a child and its own children took. */

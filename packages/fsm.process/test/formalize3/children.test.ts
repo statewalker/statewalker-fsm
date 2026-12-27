@@ -390,6 +390,17 @@ describe("a spawn's children", () => {
     const out = await compiled(m);
     expect(out.problems).toEqual([]);
     const ways = Object.values(out.paths).flatMap((p) => p.route);
+    // one row for each visit of a child's step: the player takes the first, whichever the compiler counted on
+    for (const [name, text] of Object.entries(out.files)) {
+      if (!name.endsWith("scripted/standins.json")) continue;
+      for (const rows of Object.values(JSON.parse(text)) as {
+        when?: object;
+        attempt?: number;
+      }[][]) {
+        const keys = rows.filter((r) => r.when).map((r) => JSON.stringify([r.when, r.attempt]));
+        expect(new Set(keys).size).toBe(keys.length);
+      }
+    }
     // the order's loop spent, two levels down
     expect(ways.some((x: string) => /^root\.\d+\.\d+\/Look:thrown$/.test(x))).toBe(true);
     expect(ways.some((x: string) => /^root\.\d+\/CheckAll:refused$/.test(x))).toBe(true);
