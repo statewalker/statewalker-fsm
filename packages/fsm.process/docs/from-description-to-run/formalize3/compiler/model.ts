@@ -190,6 +190,8 @@ export type Process = {
   constants?: Json;
   phases?: Phase[];
   start?: string;
+  /** Step → the event it sends first on the way the example parameters lead, where that is not its first. */
+  trial?: Record<string, string>;
   steps: Step[];
   ends: End[];
   loops?: Loop[];
@@ -313,7 +315,13 @@ function allMoves(p: Process, s: Step): Edge[] {
     const alike = (a: FormAnswer) =>
       (s.answers ?? []).filter((x) => x.event === a.event && !x.declined).length > 1;
     for (const [i, a] of (s.answers ?? []).entries()) {
-      if (a.declined) add(a.event, "decline", setTargets(a.set));
+      if (a.declined)
+        add(
+          a.event,
+          "decline",
+          setTargets(a.set),
+          loops.find((x) => x.event === a.event),
+        );
       else withLoops(a.event, "answer", setTargets(a.set), alike(a) ? i : undefined);
     }
     if (s.deadline) add(s.deadline.event, "deadline", []);
@@ -445,6 +453,12 @@ export function modelProblems(m: Model): string[] {
           out.push(
             `${at("")}: the start parameter ${prm.name} has no default: give it an example (a realistic value the generated paths and the real-agent run start from)`,
           );
+    for (const [id, ev] of Object.entries(p.trial ?? {})) {
+      const s = stepOf(p, id);
+      if (!s) out.push(`${at("")}: trial names ${id}, no step`);
+      else if (!movesOf(p, s).some((e) => e.event === ev))
+        out.push(`${at(id)}: trial sends ${ev}, which the step does not`);
+    }
     if (p.start && !ids.has(p.start)) out.push(`${at("")}: start ${p.start} is no step or phase`);
     const placed = new Map<string, string>();
     for (const ph of p.phases ?? [])
@@ -779,6 +793,7 @@ export function normalizeEvents(p0: Process): { p: Process; renamed: string[] } 
           if (l.event === ev) l.event = to;
           if (l.exhausted.event === ev) l.exhausted.event = to;
         }
+      if (p.trial?.[s.id] === ev) p.trial[s.id] = to;
       delete s.next[ev];
       s.next[to] = to;
       // the texts an agent reads name the event it returns

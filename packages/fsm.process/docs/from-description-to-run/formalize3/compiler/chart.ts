@@ -312,21 +312,23 @@ function rulesOf(m: Model, p: Process, s: Step): Json[] {
   // bounded loops: the exhausted event, before the event it bounds, once the count reaches the bound
   for (const l of p.loops ?? []) {
     if (l.step !== s.id) continue;
-    const at = rules.findIndex((r) => r.event === l.event);
-    if (at < 0) continue;
-    const r = rules[at];
-    const ex: Json = {
-      event: l.exhausted.event,
-      description: l.exhausted.description,
-      when: `${r.when} && ${counter(l.id)} >= ${l.bound}`,
-    };
-    if (l.exhausted.set || r.set)
-      ex.set = Object.fromEntries(
-        Object.entries(l.exhausted.set ?? {}).map(([k, v]) => [k, guardFiles(v)]),
-      );
-    r.when = `${r.when} && ${counter(l.id)} < ${l.bound}`;
-    r.set = { ...(r.set ?? {}), [l.id]: `${counter(l.id)} + 1` };
-    rules.splice(at, 0, ex);
+    // every rule that sends it: a decline that goes round is a round too
+    for (let at = rules.length - 1; at >= 0; at--) {
+      const r = rules[at];
+      if (r.event !== l.event) continue;
+      const ex: Json = {
+        event: l.exhausted.event,
+        description: l.exhausted.description,
+        when: `${r.when} && ${counter(l.id)} >= ${l.bound}`,
+      };
+      if (l.exhausted.set || r.set)
+        ex.set = Object.fromEntries(
+          Object.entries(l.exhausted.set ?? {}).map(([k, v]) => [k, guardFiles(v)]),
+        );
+      r.when = `${r.when} && ${counter(l.id)} < ${l.bound}`;
+      r.set = { ...(r.set ?? {}), [l.id]: `${counter(l.id)} + 1` };
+      rules.splice(at, 0, ex);
+    }
   }
   if (s.withdraw) {
     rules.push({

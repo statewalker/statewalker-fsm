@@ -226,7 +226,9 @@ export function simulate(
     let spawned = 0;
     let reason = "";
     let broken: string | undefined;
+    let now: (typeof g.plan)[number] | undefined;
     for (const ps of g.plan) {
+      now = ps;
       const table = tables[ps.step];
       const leaf = leaves[ps.step];
       if (!table) {
@@ -418,7 +420,7 @@ export function simulate(
       reason = String(out.proposal?.facts?.reason ?? "");
     }
     if (broken) {
-      const at = g.plan.find((x) => broken!.startsWith(`${x.step} `));
+      const at = now && broken.startsWith(`${now.step} `) ? now : undefined;
       const leaf = at ? leaves[at.step] : undefined;
       if (leaf?.agent && ["revise", "checkFailed"].includes(at!.how))
         findings.add(

@@ -291,6 +291,11 @@ export function playChildren(
             });
       if (wanted === "failed") go("failed", { emitted: [...st.emitted, emit(FAILS)] });
       const bad = malformedRow(p, s, s.outcomes![0].event, visit);
+      // what an earlier step left stands in for a value the answer leaves out: only an unknown event is refused then
+      const first = s.outcomes![0];
+      const there = (c: string) => st.vars[c] !== undefined || st.files[c] !== undefined;
+      if (first.requires?.length && bad.outputs?.event === first.event && !first.counterExample)
+        if (first.requires.every(there)) bad.outputs = { event: `${first.event}Unchecked` };
       if (wanted === "revise") go("revise", { emitted: [...st.emitted, emit(bad)] });
       if (wanted === "checkFailed" || goal.spendRounds) {
         const rounds = s.rounds ?? 3;

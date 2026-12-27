@@ -199,13 +199,15 @@ export async function compile(
   }
   const names = new Set(sim.kept.map((g) => g.name));
   // two paths with the same data on the same way are one
+  const keyOf = (g: GenPath) =>
+    JSON.stringify([g.json, JSON.stringify(g.rows).replaceAll(JSON.stringify(g.name), '""')]);
   const same = new Set<string>();
   const kept = sim.kept.filter((g) => {
     if (g.insteadOf?.some((n) => names.has(n))) return false;
-    const rows = JSON.stringify(g.rows).replaceAll(JSON.stringify(g.name), '""');
-    const key = JSON.stringify([g.json, rows]);
+    const key = keyOf(g);
     return !same.has(key) && !!same.add(key);
   });
+  const asGiven = given && kept.find((g) => keyOf(g) === keyOf(given))?.name;
   // of two ways to one thing, the one not taken is no news
   const spare = new Set(
     proposed.paths.flatMap((g) => {
@@ -318,7 +320,7 @@ export async function compile(
         JSON.stringify(g.json.params?.[prm.name]) === JSON.stringify(prm.example),
     );
   const happy =
-    success.find((g) => g.name === "as-given") ??
+    success.find((g) => g.name === asGiven) ??
     success.find((g) => firstOutcomes(g) && baseParams(g)) ??
     success.find(firstOutcomes) ??
     success.find(baseParams) ??
@@ -503,9 +505,10 @@ function report(m: Model, work: string) {
   const fails = found.filter((f) => f.to === "writer" || f.to === "compiler");
   const passes = summary.split("\n").filter((l) => /^PASS/.test(l)).length;
   const verified = !fails.length;
+  const trialled = /^PASS/m.test(read("logs/check/summary-claude.txt"));
   L.push("# RESULT", "");
   L.push(
-    `${verified ? "Verified" : "**Unverified**"}: ${m.processes.length} process(es) compiled by the Formalize3 compiler from \`model.json\` (${c.stats?.modelLines ?? "?"} lines) into ${c.stats?.generatedFiles ?? "?"} files (${c.stats?.generatedLines ?? "?"} lines). ${passes} generated path(s) pass${fails.length ? `; ${fails.length} finding(s) below` : ""}. The library is never edited by hand: every file but RESULT.md is the compiler's output for this model.`,
+    `${verified ? (trialled ? "Verified, with a real-agent trial" : "Verified with stand-ins, no real agent tried") : "**Unverified**"}: ${m.processes.length} process(es) compiled by the Formalize3 compiler from \`model.json\` (${c.stats?.modelLines ?? "?"} lines) into ${c.stats?.generatedFiles ?? "?"} files (${c.stats?.generatedLines ?? "?"} lines). ${passes} generated path(s) pass${fails.length ? `; ${fails.length} finding(s) below` : ""}. The library is never edited by hand: every file but RESULT.md is the compiler's output for this model.`,
     "",
   );
   L.push(

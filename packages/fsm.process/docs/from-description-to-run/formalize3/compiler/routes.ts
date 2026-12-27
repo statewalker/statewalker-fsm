@@ -1040,7 +1040,9 @@ export function asGivenRoute(p: Process, sent: Record<string, string>): Route | 
     const e: Edge | undefined = movesOf(p, s).find((x) =>
       known
         ? x.event === known
-        : ["answer", "outcome", "branch", "join", "write", "wait"].includes(x.how),
+        : visits[s.id] === 1 && p.trial?.[s.id]
+          ? x.event === p.trial[s.id]
+          : ["answer", "outcome", "branch", "join", "write", "wait"].includes(x.how),
     );
     if (!e || visits[at] > 6) return undefined;
     hops.push({ e, visit: visits[at] });

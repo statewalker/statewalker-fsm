@@ -63,10 +63,20 @@ export function promptOf(m: Model, p: Process, s: Step): string {
       lines.push(
         `- Write the file \`${c.name}\`: ${c.description}${c.headings?.length ? ` It has the headings ${c.headings.map((h) => `\`## ${h}\``).join(", ")}.` : ""} Read it first when it exists (Write refuses to replace a file you have not read).`,
       );
-    else
+    else {
+      // a value one event needs and no other names: sent along with another, it would tell a later step a falsehood
+      const all = s.outcomes ?? [];
+      const using = all.filter((o) => JSON.stringify([o.requires, o.check, o.set]).includes(w));
+      const only =
+        using.length &&
+        using.length < all.length &&
+        all.every((o) => !(w in (o.example ?? {})) || using.includes(o))
+          ? ` Only with ${using.map((o) => `\`${o.event}\``).join(" or ")}: leave it out with any other event.`
+          : "";
       lines.push(
-        `- Return the variable \`${c.name}\` through \`submit_outputs\`: ${c.description} ${shapeOf(c.schema)}`,
+        `- Return the variable \`${c.name}\` through \`submit_outputs\`: ${c.description} ${shapeOf(c.schema)}${only}`,
       );
+    }
   }
   lines.push(`- Return the variable \`event\` through \`submit_outputs\`, one of:`);
   for (const o of s.outcomes ?? []) {
@@ -166,18 +176,20 @@ export function outcomeRow(
   // each round's text its own, so a path shows which one a later step took
   if (i > 1)
     for (const [k, v] of Object.entries(files))
-      if (typeof v === "string") files[k] = marked(v, `Round ${i}.`);
+      if (typeof v === "string" && !example?.[k]) files[k] = marked(v, `Round ${i}.`);
   const row: Row = { outputs };
   if (Object.keys(files).length) row.files = files;
   return row;
 }
-/** A document's text with a line of its own, under its title or first; data (JSON, a table) is left as it is. */
+/** A document's text with a line of its own, under its title or last (a check may test how it starts); data (JSON, a table) is left as it is. */
 const marked = (text: string, line: string) =>
   /^# /.test(text)
     ? text.replace(/^(# [^\n]*\n)/, `$1\n${line}\n`)
-    : /^\s*([[{|<]|---|## )/.test(text) || !text.includes("\n")
-      ? text
-      : `${line}\n\n${text}`;
+    : /^\n*## /.test(text)
+      ? text.replace(/^(\n*## [^\n]*\n)/, `$1\n${line}\n`)
+      : /^\s*([[{|<]|---)/.test(text) || !text.includes("\n")
+        ? text
+        : `${text.replace(/\n*$/, "")}\n\n${line}\n`;
 export function malformedRow(p: Process, s: Step, event: string, visit = 1): Row {
   const o = (s.outcomes ?? []).find((x) => x.event === event) ?? s.outcomes![0];
   if (o.check && o.counterExample)
@@ -199,6 +211,8 @@ export const defaultRow = (p: Process, s: Step): Row => {
       x.default === undefined &&
       x.schema?.type === "string" &&
       !x.schema.enum &&
+      // a path is the same for all, and another on each machine
+      !/^[/$~.]|\n/.test(String(x.example ?? "")) &&
       (s.reads ?? []).includes(x.name),
   );
   for (const [k, v] of Object.entries(row.files ?? {}))
@@ -783,6 +797,13 @@ export function generatePaths(
             const c = cellOf(root, w);
             if (c?.kind === "file" && c.headings?.length && (o.requires ?? []).includes(w))
               files[w] = c.headings.map((x) => `\n## ${x}`);
+            else if (c?.kind === "file" && (o.requires ?? []).includes(w)) {
+              // no headings to look for: the first line of what the stand-in wrote
+              const said = String(row.files?.[w] ?? "")
+                .split("\n")
+                .find((x) => x.trim() && !x.includes("{{"));
+              if (said) files[w] = [said.trim()];
+            }
           }
         }
         ps.row = row;

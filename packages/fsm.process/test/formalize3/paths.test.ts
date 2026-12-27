@@ -1,7 +1,11 @@
 // The generated paths: which routes are found when several decisions read one value, and that
 // two ways to send one event each get a path.
 import { afterAll, describe, expect, it } from "vitest";
-import type { Model, Step } from "../../docs/from-description-to-run/formalize3/compiler/model.ts";
+import {
+  type Model,
+  modelProblems,
+  type Step,
+} from "../../docs/from-description-to-run/formalize3/compiler/model.ts";
 import { compiled, dropCache } from "./helpers.ts";
 
 afterAll(dropCache);
@@ -551,5 +555,77 @@ describe("a form a step leads to with a reason", () => {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: a model's template
     const own = "Which kind? ${state.reason}";
     expect((await shown(own)).match(/state\.reason/g)).toHaveLength(1);
+  });
+});
+
+describe("a review two answers send round", () => {
+  const model = () => {
+    const m = asked(
+      [
+        {
+          id: "Review",
+          kind: "form",
+          role: "asker",
+          description: "Review the request.",
+          outcome: "The review's decision is known.",
+          src: SRC,
+          reads: ["kind"],
+          form: { kind: "approval", message: "Is it right?" },
+          answers: [
+            { event: "accepted", description: "It is right.", when: { decision: "approve" } },
+            { event: "changes", description: "It is not.", when: { decision: "reject" } },
+            { event: "changes", declined: true, description: "It is not worth an answer." },
+          ],
+          next: { accepted: "ended", changes: "Ask", tooMany: "gaveUp" },
+        } as Step,
+      ],
+      ["ended", "gaveUp"],
+    );
+    m.processes[0].steps[0].next.asked = "Review";
+    m.processes[0].loops = [
+      {
+        id: "rounds",
+        step: "Review",
+        event: "changes",
+        bound: 1,
+        exhausted: { event: "tooMany", description: "Asked for changes once already." },
+        src: SRC,
+      },
+    ];
+    return m;
+  };
+
+  it("counts both, and stops at the bound by either", async () => {
+    const out = await compiled(model());
+    expect(out.problems).toEqual([]);
+    const table = out.read("processes/Request/process.fsm.json").states[1].events;
+    const sent = table.filter((r: { event: string }) => r.event !== "ended");
+    // the bound's own end takes the end's name
+    expect(sent.map((r: { event: string }) => r.event)).toEqual([
+      "gaveUp",
+      "changes",
+      "gaveUp",
+      "changes",
+    ]);
+    for (const r of sent) expect(r.when).toContain("rounds");
+  });
+
+  it("goes the way its trial names", async () => {
+    const m = model();
+    m.processes[0].trial = { Review: "changes" };
+    const out = await compiled(m);
+    expect(out.problems).toEqual([]);
+    expect(out.paths["as-given"].answers.map((a: { value: object }) => a.value)).toEqual([
+      expect.objectContaining({ kind: expect.any(String) }),
+      expect.objectContaining({ decision: "reject" }),
+      expect.objectContaining({ kind: expect.any(String) }),
+      { decision: "approve" },
+    ]);
+  });
+
+  it("refuses a trial event the step does not send", () => {
+    const m = model();
+    m.processes[0].trial = { Review: "lost" };
+    expect(modelProblems(m).join()).toMatch(/trial sends lost/);
   });
 });
