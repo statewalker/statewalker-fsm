@@ -521,3 +521,15 @@ What the s6–s8 evaluators found that v1.3 does not fix, for v1.4:
 - Report retried a MAPPING lint line it could not fix three times (s8). Send it to the owning WritePhase; the lint reads "at or below" as a disjunction.
 - Revise on ROUTE MODEL findings after Merge (65 on s7, 38 on s8).
 - Drop exported processes that no root spawns (s7 PrepareRepository).
+
+## v1.3 s3 (triage skill): 1 / 24, Draw failed on a plan value
+
+- **What happened:** Plan wrote the root `agent` block with `tier: "standard"`, which is no tier (edge, small, normal, big). Every Detail child copies that block into its `<Phase>Alone` test wrapper, so all three phases failed validate with `A6 ... agent.tier: "standard" is not a tier`.
+  - The children each named the plan as the cause ("BLOCKED on the plan, not on this phase") and retried three times anyway.
+  - The run ended DrawFailed, never back at Plan.
+  - Those 9 WritePhase calls cost $4.89 of the run's $8.59.
+- **v1.4 candidates from it:**
+  1. `planProblems` (Formalize/lib/merge.ts) checks `agent.tier`/`agent.effort` against the engine's lists, and Plan.md names the values.
+  2. A fault on a Detail wrapper's plan-copied root fires `planFault` (no retries), routed `["Detail","planFault","Plan"]`.
+  3. An advisory alone costs no Detail try, and States requires every bounded agent loop to name the end its last failure takes.
+- **The pattern:** this is the same seam failure as v1.2: a value one stage writes is checked only by a later stage, which cannot fix it.

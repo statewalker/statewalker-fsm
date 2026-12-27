@@ -5,7 +5,7 @@
 set -u; tag=$1; sc=$2; S=/tmp/claude-0/s/095379950585/scratchpad
 REPO=/home/user/statewalker-fsm; R=${RUNROOT:-$REPO}; CLI=$R/packages/fsm.process/scripts/cli.mjs
 E=$REPO/packages/fsm.process/docs/from-description-to-run/evals; F=$R/packages/fsm.process/docs/from-description-to-run/formalize
-W=$S/fzi/$tag/$sc; rm -rf $W; mkdir -p $W/expert; H=$W/home; SRC=$E/scenarios/$sc/source.md
+W=$S/fzi/$tag/$sc; rm -rf $W; mkdir -p $W/expert; H=$W/home; cp $E/scenarios/$sc/source.md $W/source.md; SRC=$W/source.md  # a copy: the scenario folder holds the evaluator key (expectations.md)
 python3 - "$F/paths/real-s1.params.json" "$SRC" "$W/out" > $W/params.json <<'PY'
 import json,sys; p=json.load(open(sys.argv[1])); p["source"]=sys.argv[2]; p["target"]=sys.argv[3]
 import os
