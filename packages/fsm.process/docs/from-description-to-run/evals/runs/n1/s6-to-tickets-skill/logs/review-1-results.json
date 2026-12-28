@@ -1,0 +1,64 @@
+{
+  "round": 1,
+  "part": "results",
+  "fix": [
+    {
+      "severity": "high",
+      "simple": true,
+      "where": "ToTickets/Gather",
+      "text": "The start reference cannot be fetched, the run asks once, and the user gives the plan itself. Gather is told \"When givenReference is set use it, else reference\" and to return nothingFound if a reference cannot be fetched, so it fetches the dead reference again. With askRounds already 1, the run ends nothingToBreakDown and the supplied plan is never broken down.",
+      "source": "ask once for a working reference or the plan itself. If there is still nothing, end with nothing drafted or published.",
+      "fix": "Tell Gather that once the user has given givenPlan or givenReference, the start reference is no longer fetched, and that a given plan is enough to write plan.md."
+    },
+    {
+      "severity": "high",
+      "simple": false,
+      "where": "ToTickets/PublishIssues",
+      "text": "Any real tracker is `trackerKind == tracker`, yet Gather and PublishIssues are told to reach it with `gh`, refs are to be written as `#41`, and an existing source issue must start with `#`. In a project configured for Linear or another non-GitHub tracker, the source issue cannot be read and the tickets cannot be published there as configured.",
+      "source": "**A real issue tracker (GitHub, Linear, …)** → publish one issue per ticket in dependency order (blockers first)",
+      "fix": "Pass the configured tracker's own operations (its tracker doc) to Gather and PublishIssues instead of fixing `gh`, and accept that tracker's identifier form."
+    },
+    {
+      "severity": "medium",
+      "simple": true,
+      "where": "ToTickets/PublishIssues",
+      "text": "Both `published` and `refused` pass only if parentAfter equals the snapshot taken at Gather. If someone else relabels or renames the parent during the quiz, which may wait for days, or the tracker is down so it cannot be read back, every honest answer fails the check. PublishIssuesStopped then drops the created issues' identifiers, and each resume fails the same way.",
+      "source": "Do NOT close or modify any parent issue.",
+      "fix": "Snapshot the parent again just before publishing, do not require the read-back on `refused`, and report an outside change to the parent instead of refusing the record."
+    },
+    {
+      "severity": "medium",
+      "simple": true,
+      "where": "ToTickets/Partial",
+      "text": "After PublishIssues or WriteFiles gives no accepted answer (a crash, or three refused answers) with issues or files already created, `published` is reset to the last accepted list, often empty. partial.md then says \"None confirmed\" and lists the created tickets under \"Not published\". The user who stops there is told tickets are not there when they are; only the error line hints to look.",
+      "source": "listing which tickets are published (with their identifiers), which are not, and the tracker's error",
+      "fix": "On the stopped routes, head that list \"Not confirmed, may already exist\", or have a step read the tracker or folder and record what is there before partial.md is written."
+    },
+    {
+      "severity": "medium",
+      "simple": true,
+      "where": "ToTickets/PublishIssues",
+      "text": "The shared integration branch exists only in the `sharedBranch` and `kind` fields. Neither the quiz nor the ticket text written by PublishIssues or WriteFiles carries it, and Draft is not told to put it in delivers or criteria. An agent grabbing a migrate batch does not know to work on the shared branch, or that green is promised only at the integrate ticket.",
+      "source": "let them share an integration branch that all block a final integrate-and-verify ticket; green is promised only there.",
+      "fix": "Have both publish prompts, and the quiz list, state for each sharedBranch ticket that it lands on the refactor's integration branch and that green is promised only at the integrate ticket."
+    },
+    {
+      "severity": "medium",
+      "simple": true,
+      "where": "ToTickets/PublishIssues",
+      "text": "An issue can be created and then fail at its blocking link, sub-issue link or label. On retry the prompt says to create only those not created, and the check reads only the returned record. The run can end published while that issue lacks its native edge, parent link or label.",
+      "source": "Use the platform's native blocking relationship where it has one; otherwise set each ticket's \"Blocked by\" to the blocking issues. If the source was an existing issue, make each ticket its sub-issue",
+      "fix": "Tell PublishIssues to read back every existing ticket issue and add any missing blocking link, sub-issue link or label before recording it as published."
+    },
+    {
+      "severity": "low",
+      "simple": true,
+      "where": "ToTickets/PublishIssues",
+      "text": "The label check is `p.label == vars.label || params.triageLabels.contains(p.label)`, a substring test. An empty label, or another label of the vocabulary such as a needs-triage one, passes, so the run can end published with tickets not marked ready. WriteFiles has the same test.",
+      "source": "Apply the `ready-for-agent` triage label unless instructed otherwise",
+      "fix": "Require a non-empty label equal to vars.label, or to the tracker's exact spelling of it taken from the vocabulary as a whole entry."
+    }
+  ],
+  "open": [],
+  "unfounded": []
+}

@@ -1,0 +1,41 @@
+{
+  "round": 2,
+  "part": "results",
+  "fix": [
+    {
+      "severity": "high",
+      "simple": true,
+      "where": "ToTickets/Gather, ToTickets/PublishIssues",
+      "text": "The tracker finding (results.2) is only half put right: both prompts now say to operate the tracker as trackerDoc says, but both still end with \"Reach the tracker with the `gh` command (Bash). The configured issue tracker.\" In a Linear or other non-GitHub project the agent holds two contradicting orders, and one that follows the last cannot read the source issue or publishes outside the configured tracker.",
+      "source": "**A real issue tracker (GitHub, Linear, …)** → publish one issue per ticket in dependency order (blockers first)",
+      "fix": "Remove the closing `gh` line from both prompts, or make it say that `gh` applies only where trackerDoc is empty."
+    },
+    {
+      "severity": "medium",
+      "simple": true,
+      "where": "ToTickets/PublishIssues",
+      "text": "An issue can be created and then fail at its blocking link, sub-issue link or label. The step records only complete tickets and returns refused, and no instruction asks it to name the half-made issue. After the retries, partial.md has listConfirmed true and lists that ticket under \"Not published\" without its identifier, so a user who finishes by hand creates a duplicate.",
+      "source": "",
+      "fix": "Tell PublishIssues to name in trackerError the identifier of every issue that exists but is not recorded as published, and what it lacks."
+    },
+    {
+      "severity": "low",
+      "simple": true,
+      "where": "ToTickets/PublishIssues",
+      "text": "parentBefore is now read afresh on every attempt and is not required on a refusal, so a change that an earlier, refused or stopped attempt made to the parent becomes the new baseline and parentNote says `none`. The prompt also orders any note of a difference to say \"that it was not you\", whether or not that is known, and the check then lets the run end published.",
+      "source": "Do NOT close or modify any parent issue.",
+      "fix": "Keep the first parentBefore across retries and resumes and compare against it, and have parentNote state what changed without asserting who changed it."
+    }
+  ],
+  "open": [
+    {
+      "severity": "medium",
+      "simple": false,
+      "where": "ToTickets/PublishIssues",
+      "text": "The label fix removed triageLabels from both publishing steps, so `label` is now only the user's word or readyLabel, whose default is `ready-for-agent`. Where the vocabulary spells the ready label differently and the starter passes triageLabels but not readyLabel, nothing maps one to the other: the agent is told to apply `ready-for-agent` exactly as spelled, and the check demands it. WriteFiles writes the same literal as Status.",
+      "source": "The issue tracker and triage label vocabulary should have been provided to you.",
+      "fix": "Resolve `label` from the vocabulary before publishing (give the step triageLabels and accept only the whole entry that means ready-for-agent), keeping the equality check against that resolved value."
+    }
+  ],
+  "unfounded": []
+}
