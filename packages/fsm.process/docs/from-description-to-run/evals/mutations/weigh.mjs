@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CONTRACTS, materialOf, partsOf } from "../../formalize3/compiler/review.ts";
+import { materialOf } from "../../formalize3/compiler/review.ts";
 
 const [library, out, ...named] = process.argv.slice(2);
 const m = JSON.parse(readFileSync(join(library, "model.json"), "utf8"));
@@ -21,11 +21,7 @@ const all = named.flatMap((n) => {
 // the same order each time, and none that tells who said what
 const hash = (s) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 all.sort((a, b) => hash(a.text) - hash(b.text));
-const files = {};
-for (const part of partsOf(library))
-  for (const [p, t] of Object.entries(materialOf(library, m, part)))
-    if (part === CONTRACTS ? p !== "contracts.json" : !/^started/.test(p))
-      files[part === CONTRACTS ? p : `${part}/${p}`] = t;
+const files = materialOf(library, m);
 const schema = {
   type: "object",
   required: ["verdicts"],

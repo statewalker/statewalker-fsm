@@ -1,12 +1,12 @@
 {
   "key": "ReviewPart",
-  "description": "Review one part of a compiled library in isolation: the contracts against the source, or one process against its contract.",
+  "description": "Review a compiled library in one respect: follow one kind of thread through all its processes to its end.",
   "outcome": "logs/review-<round>-<part>.json in the target folder holds each finding with who acts on it.",
   "goal": "The writer corrects what matters before the library is used, and the owner sees what is left.",
   "acceptance": [
     {
       "says": "Every finding names a state, a severity and a fix.",
-      "provenBy": "ReviewPart/JudgeProcess",
+      "provenBy": "ReviewPart/Judge",
       "how": "a check on what the reviewer returns"
     },
     {
@@ -31,31 +31,22 @@
         "description": "What the process's owner settled where the source is open."
       },
       {
-        "path": "contracts.json",
-        "description": "The contract of every process."
-      },
-      {
-        "path": "contract.json",
-        "description": "What this process promises: goal, acceptance criteria, parameters, ends, results."
-      },
-      {
-        "path": "process.fsm.json",
-        "description": "The process as generated."
-      },
-      {
-        "path": "started-processes.json",
-        "description": "The contracts of the processes it starts."
+        "path": "library.md",
+        "description": "Every process as generated: its contract, its state machine, what each agent state is told."
       },
       {
         "path": "changes.md",
         "description": "On a later review: what the last one sent back, and what changed since."
-      },
-      {
-        "path": "prompts.md",
-        "description": "What each agent state is told."
       }
     ],
     "variables": [
+      {
+        "name": "thread",
+        "description": "What this reader follows, and how.",
+        "schema": {
+          "type": "string"
+        }
+      },
       {
         "name": "findings",
         "description": "What the reviewer found.",
@@ -101,29 +92,24 @@
   },
   "transitions": [
     ["", "*", "Gather"],
-    ["Gather", "contractsGathered", "JudgeContracts"],
-    ["Gather", "processGathered", "JudgeProcess"],
+    ["Gather", "gathered", "Judge"],
     ["Gather", "failed", ""],
-    ["JudgeContracts", "reviewed", "Sort"],
-    ["JudgeContracts", "revise", "JudgeContracts"],
-    ["JudgeContracts", "checkFailed", ""],
-    ["JudgeContracts", "failed", ""],
-    ["JudgeProcess", "reviewed", "Sort"],
-    ["JudgeProcess", "revise", "JudgeProcess"],
-    ["JudgeProcess", "checkFailed", ""],
-    ["JudgeProcess", "failed", ""],
+    ["Judge", "reviewed", "Sort"],
+    ["Judge", "revise", "Judge"],
+    ["Judge", "checkFailed", ""],
+    ["Judge", "failed", ""],
     ["Sort", "sorted", ""],
     ["Sort", "failed", ""]
   ],
   "states": [
     {
       "key": "Gather",
-      "description": "Put in the reviewer's folder what this part is judged by, and nothing else.",
-      "outcome": "The folder holds the part's files.",
-      "goal": "The reviewer judges one part by its own contract, with no other part's insides or reasons in view.",
+      "description": "Put in the reviewer's folder the source and the library, and nothing the writer says of them.",
+      "outcome": "The folder holds the source, the owner's answers and every process; thread says what to follow.",
+      "goal": "The reviewer judges what the library does by the source, untouched by the writer's reasons.",
       "acceptance": [
         {
-          "says": "A process's reviewer gets neither the source nor the insides of the processes it starts.",
+          "says": "The reviewer is given nothing the writer says of the library.",
           "provenBy": "ReviewPart/Gather",
           "how": "code works it out at Gather"
         }
@@ -137,7 +123,7 @@
           },
           {
             "name": "part",
-            "description": "contracts, or the process to review."
+            "description": "The kind of thread: words, bounds or results."
           }
         ]
       },
@@ -158,28 +144,8 @@
             "required": false
           },
           {
-            "path": "contracts.json",
-            "description": "The contract of every process.",
-            "required": false
-          },
-          {
-            "path": "contract.json",
-            "description": "What this process promises: goal, acceptance criteria, parameters, ends, results.",
-            "required": false
-          },
-          {
-            "path": "process.fsm.json",
-            "description": "The process as generated.",
-            "required": false
-          },
-          {
-            "path": "started-processes.json",
-            "description": "The contracts of the processes it starts.",
-            "required": false
-          },
-          {
-            "path": "prompts.md",
-            "description": "What each agent state is told.",
+            "path": "library.md",
+            "description": "Every process as generated: its contract, its state machine, what each agent state is told.",
             "required": false
           },
           {
@@ -190,34 +156,27 @@
         ],
         "variables": [
           {
-            "name": "event",
-            "description": "Which kind of part it is.",
+            "name": "thread",
+            "description": "What this reader follows, and how.",
             "schema": {
-              "type": "string",
-              "enum": ["contracts", "process"]
-            },
-            "required": false
+              "type": "string"
+            }
           }
         ]
       },
       "events": [
         {
-          "event": "contractsGathered",
-          "description": "The source, the answers and the contracts are in the folder.",
-          "when": "outputs.event == \"contracts\""
-        },
-        {
-          "event": "processGathered",
-          "description": "The process and its contract are in the folder.",
-          "when": "true"
+          "event": "gathered",
+          "description": "The source, the answers and the library are in the folder.",
+          "when": "has(outputs.thread) && outputs.thread != \"\""
         }
       ]
     },
     {
-      "key": "JudgeContracts",
-      "description": "Find what the source demands and no contract promises, and what a contract promises against the source.",
+      "key": "Judge",
+      "description": "Follow one kind of thread through every process, on the rare routes as on the common one, and find where it breaks.",
       "outcome": "findings lists every fault found, with its severity, the source's words and a fix; it is empty when there is none.",
-      "goal": "Each process can then be made and reviewed by its contract alone.",
+      "goal": "What the source asks for reaches its end on every route.",
       "acceptance": [
         {
           "says": "A finding that quotes the source quotes words it has.",
@@ -227,6 +186,12 @@
       ],
       "roles": ["reviewer"],
       "inputs": {
+        "variables": [
+          {
+            "name": "thread",
+            "description": "What this reader follows, and how."
+          }
+        ],
         "files": [
           {
             "path": "source.md",
@@ -237,8 +202,8 @@
             "description": "What the process's owner settled where the source is open."
           },
           {
-            "path": "contracts.json",
-            "description": "The contract of every process."
+            "path": "library.md",
+            "description": "Every process as generated: its contract, its state machine, what each agent state is told."
           },
           {
             "path": "changes.md",
@@ -248,7 +213,8 @@
         ]
       },
       "agent": {
-        "tools": ["Read", "Grep"],
+        "tier": "normal",
+        "tools": [],
         "timeout": 1200000
       },
       "outputs": {
@@ -284,110 +250,7 @@
                   },
                   "source": {
                     "type": "string",
-                    "description": "The words it goes against, copied exactly: the source's or the contract's; empty where the process contradicts itself."
-                  },
-                  "fix": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": "What would make it right."
-                  }
-                }
-              }
-            }
-          }
-        ]
-      },
-      "events": [
-        {
-          "event": "reviewed",
-          "description": "The reviewer has judged the processes.",
-          "when": "has(outputs.findings)",
-          "message": "Return `findings`, an empty list when nothing is wrong."
-        }
-      ],
-      "rounds": {
-        "max": 2,
-        "onExhausted": "checkFailed"
-      }
-    },
-    {
-      "key": "JudgeProcess",
-      "description": "Find where a process does not keep its contract, or contradicts itself.",
-      "outcome": "findings lists every fault found, with its severity, the source's words and a fix; it is empty when there is none.",
-      "goal": "Whoever starts the process can rely on its contract without looking inside.",
-      "acceptance": [
-        {
-          "says": "A finding that quotes the contract quotes words it has.",
-          "provenBy": "ReviewPart/Sort",
-          "how": "code works it out at Sort"
-        }
-      ],
-      "roles": ["reviewer"],
-      "inputs": {
-        "files": [
-          {
-            "path": "contract.json",
-            "description": "What this process promises: goal, acceptance criteria, parameters, ends, results."
-          },
-          {
-            "path": "process.fsm.json",
-            "description": "The process as generated."
-          },
-          {
-            "path": "started-processes.json",
-            "description": "The contracts of the processes it starts.",
-            "required": false
-          },
-          {
-            "path": "prompts.md",
-            "description": "What each agent state is told.",
-            "required": false
-          },
-          {
-            "path": "changes.md",
-            "description": "On a later review: what the last one sent back, and what changed since.",
-            "required": false
-          }
-        ]
-      },
-      "agent": {
-        "tools": ["Read", "Grep"],
-        "timeout": 1200000
-      },
-      "outputs": {
-        "files": [],
-        "variables": [
-          {
-            "name": "findings",
-            "description": "What is wrong, the most severe first; an empty list when nothing is.",
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": ["severity", "simple", "where", "text", "source", "fix"],
-                "properties": {
-                  "severity": {
-                    "type": "string",
-                    "enum": ["critical", "high", "medium", "low"]
-                  },
-                  "simple": {
-                    "type": "boolean",
-                    "description": "Whether the fix is a small change in one place."
-                  },
-                  "where": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": "Process/State, or the process."
-                  },
-                  "text": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": "What is wrong, and what a run then does."
-                  },
-                  "source": {
-                    "type": "string",
-                    "description": "The words it goes against, copied exactly: the source's or the contract's; empty where the process contradicts itself."
+                    "description": "The source's words it goes against, copied exactly; empty where the processes contradict themselves."
                   },
                   "fix": {
                     "type": "string",
@@ -434,7 +297,7 @@
           },
           {
             "name": "part",
-            "description": "contracts, or the process to review."
+            "description": "The kind of thread: words, bounds or results."
           },
           {
             "name": "findings",
@@ -466,7 +329,7 @@
                   },
                   "source": {
                     "type": "string",
-                    "description": "The words it goes against, copied exactly: the source's or the contract's; empty where the process contradicts itself."
+                    "description": "The source's words it goes against, copied exactly; empty where the processes contradict themselves."
                   },
                   "fix": {
                     "type": "string",

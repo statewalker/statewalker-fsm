@@ -1,9 +1,11 @@
-// The review of a compiled library by readers who did not write it, one for each part, none seeing another's:
-//   contracts   the source and the owner's answers against the contracts of all processes, with nothing of their insides
-//   <Process>   one process as it was generated against its own contract, with the contracts of the processes it starts
-//               (black boxes), and nothing of the source
-// A contract is what a process promises: its goal, acceptance criteria, parameters, ends and results. Critical findings
-// and those with a simple fix go to the writer at once, the rest is listed in RESULT.md.
+// The review of a compiled library by readers who did not write it, none seeing another's findings. Each reads the source,
+// the owner's answers and every process as it was generated, and nothing the writer says of it, and follows one kind of
+// thread through all the processes to its end:
+//   words     what people say: requests, answers, reasons, refusals
+//   bounds    what is promised or bounded: limits, deadlines, orders, exceptions
+//   results   what the work finds or makes: documents, decisions, records, messages
+// Most grave faults lie between two states or processes, each right by itself. Critical findings and those with a simple
+// fix go to the writer at once, the rest is listed in RESULT.md.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Json, Model } from "./model.ts";
@@ -16,7 +18,7 @@ export type ReviewFinding = {
   /** `Process/State`, or the process. */
   where: string;
   text: string;
-  /** The words it goes against, verbatim: the source's, or the contract's. Empty where a process contradicts itself. */
+  /** The source's words it goes against, verbatim. Empty where the processes contradict themselves. */
   source: string;
   fix: string;
 };
@@ -29,8 +31,15 @@ export type Reviewed = {
   unfounded: ReviewFinding[];
 };
 
-/** The part that reads the source against the contracts. */
-export const CONTRACTS = "contracts";
+/** What each reader follows. */
+export const THREADS: Record<string, string> = {
+  words:
+    "**What people say**: each request, answer, choice, reason, note and refusal. From the source and the forms, list every one a person can give, on each answer a form allows, blank ones too. Follow each: which cell keeps it, on this answer and on the others of the same form; what later step reads it; whether it reaches everybody the source says must act on it or be told. A value lost, overwritten, kept from an earlier round, or read by nobody is a finding; so is an answer the next steps do not carry out.",
+  bounds:
+    '**What is promised or bounded**: each limit, count, deadline, wait, order ("before", "never", "only after"), permission and exception. List every one of the source. Follow each: where it is counted or tested; what the value is at the first round, at the bound, after a stop and when the loop is entered again; what happens on silence. Follow every failure and every early exit also: what is then left undone, and whether the steps after it act as if it were done.',
+  results:
+    "**What the work finds or makes**: each document, verdict, list, record, message and change outside. List every one the source asks for. Follow each: who makes it and from what; on which routes it is missing or old; which record must name it, on the failed routes too; who must be shown it before they decide, and whether they are. Something done outside and then forgotten by the run is a finding; so is a report that says something was done where it was not.",
+};
 
 const one = (t: unknown) => String(t ?? "").replace(/\s*\n\s*/g, " ⏎ ");
 
@@ -78,39 +87,29 @@ export function contractOf(work: string, name: string): Json {
   };
 }
 
-const startedBy = (s: Json): string[] => [
-  ...(s.spawns ?? []).map((x: Json) => (typeof x === "string" ? x : x.process)),
-  ...(s.states ?? []).flatMap(startedBy),
-];
+/** The parts of a library's review: one for each kind of thread. */
+export const partsOf = (work: string) => (processesOf(work).length ? Object.keys(THREADS) : []);
 
-/** The parts of a library's review. */
-export const partsOf = (work: string) => [CONTRACTS, ...processesOf(work)];
-
-/** What the reader of one part is given, by path. */
-export function materialOf(work: string, m: Model, part: string): Record<string, string> {
-  const list = (names: string[]) => `${packed(names.map((x) => contractOf(work, x)))}\n`;
-  if (part === CONTRACTS)
-    return {
-      "source.md": readFileSync(join(work, "source.md"), "utf8"),
-      "answers.md": answersText(m),
-      "contracts.json": list(processesOf(work)),
-    };
-  const at = join(work, "processes", part);
-  const chart = readJson(join(at, "process.fsm.json"));
-  const out: Record<string, string> = {
-    "contract.json": `${packed(contractOf(work, part))}\n`,
-    "process.fsm.json": `${packed(chart)}\n`,
+/** What every reader is given, by path. */
+export function materialOf(work: string, m: Model): Record<string, string> {
+  const library = processesOf(work).flatMap((name) => {
+    const at = join(work, "processes", name);
+    const prompts = join(at, "prompts");
+    const files: [string, string][] = [
+      ["contract.json", packed(contractOf(work, name))],
+      ["process.fsm.json", packed(readJson(join(at, "process.fsm.json")))],
+      ...(existsSync(prompts) ? readdirSync(prompts).sort() : []).map((f): [string, string] => [
+        `prompts/${f}`,
+        readFileSync(join(prompts, f), "utf8").trimEnd(),
+      ]),
+    ];
+    return files.map(([p, text]) => `<file path="${name}/${p}">\n${text}\n</file>\n`);
+  });
+  return {
+    "source.md": readFileSync(join(work, "source.md"), "utf8"),
+    "answers.md": answersText(m),
+    "library.md": library.join("\n"),
   };
-  const started = [...new Set(startedBy(chart))].sort();
-  if (started.length) out["started-processes.json"] = list(started);
-  const prompts = join(at, "prompts");
-  // one file, each prompt as it is: an agent state's inputs are named files
-  const all = (existsSync(prompts) ? readdirSync(prompts).sort() : []).map(
-    (f) =>
-      `<prompt file="prompts/${f}">\n${readFileSync(join(prompts, f), "utf8").trimEnd()}\n</prompt>\n`,
-  );
-  if (all.length) out["prompts.md"] = all.join("\n");
-  return out;
 }
 
 /** What the owner settled: a reviewer who does not know would call their decisions mistakes. */
@@ -167,7 +166,7 @@ export const reviewText = (r: Reviewed): string =>
   r.fix
     .map(
       (f, i) =>
-        `[${idOf(r, i)}] ${f.severity}, ${f.where}: ${one(f.text)}${f.source ? ` ${r.part === CONTRACTS ? "The source" : "The contract"}: "${one(f.source)}".` : ""} Suggested: ${one(f.fix)}\n`,
+        `[${idOf(r, i)}] ${f.severity}, ${f.where}: ${one(f.text)}${f.source ? ` The source: "${one(f.source)}".` : ""} Suggested: ${one(f.fix)}\n`,
     )
     .join("");
 
@@ -191,7 +190,7 @@ export function reviewReport(reviews: Reviewed[]): string[] {
   const line = (f: ReviewFinding) =>
     `- ${f.severity} \`${f.where}\`: ${one(f.text)}${f.source ? ` (it says: "${one(f.source)}")` : ""} Suggested: ${one(f.fix)}`;
   L.push(
-    "One reader compared the source with the contracts of the processes (goal, acceptance criteria, parameters, ends, results), seeing nothing of their insides. One reader for each process compared it, as generated, with its own contract, seeing neither the source nor the insides of the processes it starts.",
+    "Three readers who did not write the library read the source and every process as generated, each following one kind of thread to its end: what people say (words), what is promised or bounded (bounds), what the work finds or makes (results).",
     "",
     "| round | read | sent to the writer | left open | dropped (quote what is not there) |",
     "| --- | --- | --- | --- | --- |",

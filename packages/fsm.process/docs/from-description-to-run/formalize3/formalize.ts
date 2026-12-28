@@ -28,7 +28,6 @@ import { findingsOf, questionsOf, readLogs, writerText } from "./compiler/findin
 import { type Json, type Model, spreadStops } from "./compiler/model.ts";
 import {
   allContested,
-  CONTRACTS,
   contested,
   materialOf,
   partsOf,
@@ -36,6 +35,7 @@ import {
   reviewsOf,
   reviewText,
   sorted,
+  THREADS,
 } from "./compiler/review.ts";
 
 /** This folder: formalize.mjs says where it is, as a bundle no longer knows. */
@@ -119,23 +119,17 @@ function codeStates(opts: {
     await writeFile(at("model.json"), text);
     return JSON.parse(text);
   };
-  /** The parts the next review reads, their files kept: on a later round, those that changed or had something to fix. */
+  /** The parts the next review reads, the files kept: on a later round, those that had something to fix, not contested. */
   const toReview = async (m: Model, round: number) => {
-    const parts: string[] = [];
+    const kept = at(`logs/reviewed/${round}`);
+    await mkdir(kept, { recursive: true });
+    for (const [path, text] of Object.entries(materialOf(target, m)))
+      await writeFile(join(kept, path), text);
     const before = reviewsOf(target).filter((r) => r.round === round - 1);
-    for (const part of partsOf(target)) {
-      let changed = false;
-      for (const [path, text] of Object.entries(materialOf(target, m, part))) {
-        const file = at(`logs/reviewed/${round}/${part}/${path}`);
-        await mkdir(dirname(file), { recursive: true });
-        await writeFile(file, text);
-        const old = at(`logs/reviewed/${round - 1}/${part}/${path}`);
-        changed ||= !existsSync(old) || (await readFile(old, "utf8")) !== text;
-      }
+    return partsOf(target).filter((part) => {
       const last = before.find((r) => r.part === part);
-      if (changed || !last || !allContested(m, last)) parts.push(part);
-    }
-    return parts;
+      return !last || !allContested(m, last);
+    });
   };
   type Code = (call: AgentCall, options: { signal: AbortSignal }) => Promise<AgentResult>;
   const states: Record<string, Code> = {
@@ -217,13 +211,13 @@ function codeStates(opts: {
 
     async Gather(call, { signal }) {
       const [round, part] = [Number(call.inputs.round), String(call.inputs.part)];
-      const kept = at(`logs/reviewed/${round}/${part}`);
-      for (const f of await readdir(kept, { recursive: true }))
-        if (/\.\w+$/.test(f)) await write(call, f, await readFile(join(kept, f), "utf8"));
+      const kept = at(`logs/reviewed/${round}`);
+      for (const f of await readdir(kept))
+        await write(call, f, await readFile(join(kept, f), "utf8"));
       const m: Model = JSON.parse(await readFile(at("model.json"), "utf8"));
       const last = reviewsOf(target).find((r) => r.round === round - 1 && r.part === part);
       if (last) {
-        const args = ["-rNU1", `../${round - 1}/${part}`, "."];
+        const args = ["-rNU1", `../${round - 1}`, "."];
         const { out } = await run("diff", args, signal, {}, kept);
         await write(
           call,
@@ -231,16 +225,15 @@ function codeStates(opts: {
           `# What the last review sent back\n\n${reviewText(last) || "Nothing.\n"}\n# What the writer contests, and why\n\n${contested(m, part)}\n# What changed since in the files you are given\n\n${out || "Nothing.\n"}`,
         );
       }
-      return { outputs: { event: part === CONTRACTS ? "contracts" : "process" } };
+      return { outputs: { thread: THREADS[part] } };
     },
 
     async Sort(call) {
       const [round, part] = [Number(call.inputs.round), String(call.inputs.part)];
       const found = (call.inputs.findings ?? []) as ReviewFinding[];
-      const kept = at(`logs/reviewed/${round}/${part}`);
+      const kept = at(`logs/reviewed/${round}`);
       let given = "";
-      for (const f of await readdir(kept, { recursive: true }))
-        if (/\.\w+$/.test(f)) given += `${await readFile(join(kept, f), "utf8")}\n`;
+      for (const f of await readdir(kept)) given += `${await readFile(join(kept, f), "utf8")}\n`;
       const review = sorted(found, given, round, part);
       await writeFile(
         at(`logs/review-${round}-${part}.json`),
@@ -296,6 +289,25 @@ function codeStates(opts: {
   return scriptedAdapter({ standIns: states });
 }
 
+/** A reviewer gets its files in the prompt: opening them one by one takes a turn each, and a tool cuts long ones. */
+export const withFiles = (adapter: AgentAdapter): AgentAdapter => ({
+  ...adapter,
+  async *run(call, options) {
+    if (call.source.state !== "Judge") {
+      yield* adapter.run(call, options);
+      return;
+    }
+    let files = "";
+    for (const f of ["source.md", "answers.md", "changes.md", "library.md"])
+      if (await call.files.exists(`/${f}`))
+        files += `\n<file path="${f}">\n${(await read(call, f)).trimEnd()}\n</file>\n`;
+    yield* adapter.run(
+      { ...call, prompt: `${call.prompt}\n\n# The files, whole\n${files}` },
+      options,
+    );
+  },
+});
+
 /** Runs Formalize3 on a source, or goes on with the run its home holds, up to its end or an open question. */
 export async function formalize(options: FormalizeOptions): Promise<Formalized> {
   const source = resolve(options.source);
@@ -311,9 +323,10 @@ export async function formalize(options: FormalizeOptions): Promise<Formalized> 
       createAgents({
         adapters: {
           code: codeStates({ source, target, light: options.light, commands: options.commands }),
-          claude:
+          claude: withFiles(
             options.writer ??
-            cliAdapter({ preset: "claude", sessionsDir: join(home, "sessions"), tmpDir: home }),
+              cliAdapter({ preset: "claude", sessionsDir: join(home, "sessions"), tmpDir: home }),
+          ),
         },
         default: "claude",
         ...(options.tiers ? { tiers: options.tiers } : {}),

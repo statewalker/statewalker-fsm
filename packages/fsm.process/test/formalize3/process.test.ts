@@ -144,9 +144,9 @@ describe("Formalize3", () => {
     expect(said[2].findings).toMatch(/^\[trial:real-/);
   });
 
-  it("has the contracts reviewed against the source and each process against its contract, each apart, and again after the fix", async () => {
+  it("has the library read by three readers who each follow one kind of thread, and those who found something again after the fix", async () => {
     const said: Said[] = [];
-    const seen: Record<string, Record<string, string>[]> = {};
+    const seen: Record<string, { files: string[]; prompt: string }[]> = {};
     const finding = {
       severity: "critical",
       simple: false,
@@ -154,66 +154,47 @@ describe("Formalize3", () => {
       text: "x",
       fix: "y",
     };
-    const reviewer = (kind: string, quote: string) => async (call: AgentCall) => {
+    const Judge = async (call: AgentCall) => {
       expect(call.agent.session).toBeUndefined();
-      const files: Record<string, string> = {};
-      for await (const e of call.files.list("/", { recursive: true })) {
-        let text = "";
-        for await (const b of call.files.read(e.path)) text += new TextDecoder().decode(b);
-        files[e.path] = text;
-      }
-      seen[kind] = [...(seen[kind] ?? []), files];
+      const files: string[] = [];
+      for await (const e of call.files.list("/", { recursive: true })) files.push(e.path);
+      const kind = /What people say/.test(String(call.inputs.thread)) ? "words" : "other";
+      seen[kind] = [...(seen[kind] ?? []), { files: files.sort(), prompt: call.prompt }];
       const findings = [
-        { ...finding, source: quote },
+        { ...finding, source: "The chair reads the proposal" },
         { ...finding, source: "The chair sings the proposal" },
         { ...finding, severity: "high", source: "" },
       ];
-      return { outputs: { findings: files["/changes.md"] ? [] : findings } };
+      return {
+        outputs: { findings: kind === "words" && seen.words.length === 1 ? findings : [] },
+      };
     };
     const target = join(dir, "t");
-    const model = talk();
     const out = await formalize({
       source,
       target,
       trial: false,
-      writer: scriptedAdapter({
-        standIns: {
-          ...plays([model], said),
-          JudgeContracts: reviewer("contracts", "The chair reads the proposal"),
-          JudgeProcess: reviewer(
-            "process",
-            String((model.processes as { goal: string }[])[0]?.goal),
-          ),
-        },
-      }),
+      writer: scriptedAdapter({ standIns: { ...plays([talk()], said), Judge } }),
       commands: { check: checked("PASS       accepted (accepted)") },
     });
     expect(out.end).toBe("formalized");
     expect(said.map((s) => s.state)).toEqual(["Model", "Fix"]);
-    const [byContracts, byProcess] = String(said[1]?.findings).trim().split("\n").sort().reverse();
-    expect(byContracts).toBe(
-      '[review:1.contracts.1] critical, Talk/Chair: x The source: "The chair reads the proposal". Suggested: y',
+    expect(String(said[1]?.findings).trim()).toBe(
+      '[review:1.words.1] critical, Talk/Chair: x The source: "The chair reads the proposal". Suggested: y',
     );
-    expect(byProcess).toMatch(/^\[review:1\.\w+\.1\] critical, Talk\/Chair: x The contract: /);
-    // the first sees no process, the second no source
-    expect(Object.keys(seen.contracts[0]).sort()).toEqual([
-      "/answers.md",
-      "/contracts.json",
-      "/source.md",
-    ]);
-    expect(seen.contracts[0]["/contracts.json"]).not.toContain("transitions");
-    const talks = seen.process.filter((f) => f["/contract.json"].includes('"process": "Talk"'));
-    expect(talks).toHaveLength(2);
-    expect(Object.keys(talks[0]).sort()).toEqual([
-      "/contract.json",
-      "/process.fsm.json",
-      "/prompts.md",
-      "/started-processes.json",
-    ]);
-    expect(talks[0]["/started-processes.json"]).not.toContain("transitions");
-    expect(talks[1]["/changes.md"]).toContain(".1] critical, Talk/Chair: x");
+    // the two who found nothing are not asked again
+    expect(seen.other).toHaveLength(2);
+    expect(seen.words).toHaveLength(2);
+    expect(seen.other[0].files).toEqual(["/answers.md", "/library.md", "/source.md"]);
+    // the files stand in the prompt: the source, every process, and what each agent is told
+    const [first, again] = seen.words.map((x) => x.prompt);
+    expect(first).toContain("The chair reads the proposal");
+    expect(first).toContain('<file path="Talk/process.fsm.json">');
+    expect(first).toContain('<file path="Talk/prompts/Draft.md">');
+    expect(first).not.toContain("What the last review sent back");
+    expect(again).toContain(".1] critical, Talk/Chair: x");
     const result = readFileSync(join(target, "RESULT.md"), "utf8");
-    expect(result).toContain("| 1 | contracts | 1 | 1 | 1 |");
+    expect(result).toContain("| 1 | words | 1 | 1 | 1 |");
   });
 
   it("sends a model that does not compile back at most twice, then ends unverified", async () => {

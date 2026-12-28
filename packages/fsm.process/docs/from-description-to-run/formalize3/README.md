@@ -23,8 +23,8 @@ The LLM writes **one model, once**, in one session that sees the whole source; c
 | `compiler/completeness.ts` | the model's missing elements, one line each: `ASK` (a question to the owner) or `FIX` (the model claims something the chart cannot hold) |
 | `compiler/findings.ts` | every check's output as one list, each finding addressed to the writer, the owner, the compiler or nobody; a round's questions |
 | `compiler/acceptance.ts` | the goal and the acceptance criteria of each stage: what proves a criterion (a check, a judge, a person, code), and what is wrong with them |
-| `compiler/review.ts` | the review: a process's contract, what the reader of each part is given, who acts on each finding, RESULT.md's part |
-| `processes/ReviewPart/` | the review of one part: Gather, JudgeContracts or JudgeProcess, Sort |
+| `compiler/review.ts` | the review: what each reader follows and is given, who acts on each finding, RESULT.md's part |
+| `processes/ReviewPart/` | the review in one respect: Gather, Judge, Sort |
 | `compiler/docs.ts` | `MAPPING.md` (stages, routes, Cast, Goals: in the skill's lint format) |
 | `compiler/short.ts` | test copies of a library whose timers pass at once: the pure waits in one copy, the forms' deadlines too in another, which runs only the paths a deadline ends |
 | `compiler/schema-check.ts` | a small JSON Schema validator |
@@ -75,15 +75,16 @@ The process, each phase, each form and each agent step has a `goal` (what it is 
 
 ## The review
 
-A process's goal, acceptance criteria, parameters, ends and results are its **contract**. A library that passes its checks is reviewed part by part, each in a `ReviewPart` run of its own with a new conversation, all at the same time:
+A library that passes its checks is read by three readers who did not write it, each in a `ReviewPart` run of its own with a new conversation, all at the same time. Each gets the source, the owner's answers and every process as generated, in its prompt, and nothing the writer says of them. Each follows one kind of thread through all the processes, from where it starts to its end:
 
-- **contracts**: the source and the owner's answers against the contracts of all processes, with nothing of their insides. A demand no contract carries is a finding, since nobody else looks for it.
-- **each process**: its files as generated (`process.fsm.json`, the prompts) against its own contract, with the contracts of the processes it starts as black boxes. Its reviewer sees neither the source nor another process's insides, so what the source led the writer to believe does not colour the reading.
+- **words**: what people say: requests, answers, reasons, refusals, through to whoever must act on them;
+- **bounds**: what is promised or bounded: limits, deadlines, orders and exceptions, on silence and after a stop too;
+- **results**: what the work finds or makes, through to whoever must be shown it and the record that must name it.
 
-A part has to be a process of its own: an agent state is given a copy of every file of its process. On a later round only the parts that changed, or had something to fix, are read again.
+Most grave faults lie between two states or processes, each right by itself. On three first drafts with 51 real faults, 12 of them grave, these readers found 32 and 11, with 14 false alarms; readers of one process each against its contract found 24 and 6, with 34 (one run each, judged by one strong reader). A library too large for one reader would need the latter again.
 
-- **critical** findings, and any with a **simple** fix, go to the writer at once, in one round with whatever the checks left; the rest is listed in RESULT.md, each worth an issue. A finding that quotes words its reader was not given is dropped.
-- At most two reviews (`maxReviews`); in the second each reader sees what the first sent back, what the writer contests and what changed.
+- **critical** findings, and any with a **simple** fix, go to the writer at once, in one round with whatever the checks left; the rest is listed in RESULT.md, each worth an issue. A finding that quotes words the source does not have is dropped.
+- At most two reviews (`maxReviews`); in the second only the readers who sent something back read again, with what they sent, what the writer contests and what changed.
 - `--light`: the writer hands in a draft that compiles after two full checks, and fixes what the checks and the review found together.
 
 ## Failures and refusals
