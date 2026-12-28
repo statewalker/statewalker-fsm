@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { type AgentCall, scriptedAdapter } from "../../../../src/agents/index.ts";
 import { cliAdapter } from "../../../../src/node/index.ts";
 import { formalize } from "../../formalize3/formalize.ts";
+import { layered } from "./layers.ts";
 import { numbered, VARIANTS } from "./variants.ts";
 
 const [name, scenario, out] = process.argv.slice(2);
@@ -69,6 +70,7 @@ const overlay = (base: AgentCall["files"], over: Record<string, string | null>) 
 const log = join(out, "checks.txt");
 let sec = 0;
 let done = false;
+let spent: Awaited<ReturnType<typeof layered>> | undefined;
 
 async function* model(call: AgentCall, options: { signal: AbortSignal }) {
   const paths = [
@@ -94,6 +96,25 @@ appendFileSync(${JSON.stringify(log)}, "#CHECK\\n" + r.stdout);
 process.stdout.write(r.stdout + r.stderr); process.exit(r.status ?? 1);
 `;
   if (v.convert) next["kit/convert.mjs"] = v.convert;
+  if (v.layers) {
+    const kit = Object.entries({ ...files, ...next }).filter(([, t]) => t !== null);
+    const asked = Object.fromEntries(kit) as Record<string, string>;
+    for (const x of ["seams.mjs", "cast.mjs"])
+      asked[`kit/${x}`] = readFileSync(join(process.env.MUTATIONS_DIR!, x), "utf8");
+    const work = join(out, "work");
+    const t = Date.now();
+    spent = await layered(work, asked, {
+      way: v.layers,
+      model: String(call.agent.model),
+      effort: String(call.agent.effort),
+    });
+    sec = Math.round((Date.now() - t) / 1000);
+    await call.files.write("/model.json", [
+      enc.encode(readFileSync(join(work, "model.json"), "utf8")),
+    ]);
+    yield { type: "result", outputs: { event: "modelled" } } as never;
+    return;
+  }
   const mine = overlay(call.files, next);
   const prompt = v.prompt ? v.prompt(call.prompt) : call.prompt;
   if (v.prompt && prompt === call.prompt)
@@ -165,7 +186,14 @@ const records = readdirSync(join(target, ".formalize/runs"), { recursive: true, 
   .filter((l) => l.includes('"type":"agent"'))
   .map((l) => JSON.parse(l))
   .filter((r) => r.state === "Model");
-const used: Record<string, number> = records.at(-1)?.usage ?? {};
+const used: Record<string, number> = spent
+  ? {
+      costUsd: spent.cost,
+      outputTokens: spent.out,
+      cacheReadTokens: spent.read,
+      cacheWriteTokens: spent.written,
+    }
+  : (records.at(-1)?.usage ?? {});
 const summary = text("logs/check/summary.txt");
 const m = JSON.parse(text("model.json") || "{}");
 const row = {

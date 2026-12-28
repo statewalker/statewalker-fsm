@@ -13,6 +13,8 @@ export type Variant = {
   prompt?: (text: string) => string;
   /** The body of a module run before each check, in the writer's folder: it leaves model.json. */
   convert?: string;
+  /** The model is written by layers: contracts between blocks, then the insides. */
+  layers?: "one" | "fork" | "roles";
   agent?: { effort?: "low" | "medium" | "high"; tier?: string };
 };
 
@@ -176,6 +178,21 @@ if (!existsSync("kit/told")) { writeFileSync("kit/told", ""); const left = Objec
       `${t.replace("4. `source.md`: the process to model. Read it whole.", "4. `source.md`: the process to model, each sentence with its number (`[@12]`). Read it whole.")}\n\nIn every \`src\`, cite the sentence by its number instead of quoting it (\`"src": "@12"\`, or \`"@12 @13"\`): the check puts the words in.`,
   },
 
+  layers: {
+    aspect: "unit of work",
+    says: "Blocks and the contracts between them first, proven by code; then the same session fills them in.",
+    layers: "one",
+  },
+  roles: {
+    aspect: "unit of work",
+    says: "The main roles, their behaviour and what passes between them first; secondary roles inside, layer by layer.",
+    layers: "roles",
+  },
+  "layers-fork": {
+    aspect: "unit of work",
+    says: "The same contracts; each block is written by its own fork, against its contract, and code merges them.",
+    layers: "fork",
+  },
   low: { aspect: "model", says: "The same model at low effort.", agent: { effort: "low" } },
   normal: { aspect: "model", says: "The normal tier writes.", agent: { tier: "normal" } },
 };
