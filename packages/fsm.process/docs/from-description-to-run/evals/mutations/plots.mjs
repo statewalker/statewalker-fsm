@@ -122,11 +122,70 @@ export const sceneSeams = (p) =>
     ends: new Set(list(p.ends).map((e) => e.event)),
     start: p.start,
   });
+/** `plots.mjs blocks`: the scenes are the blocks of the main process in contracts.json, by the same names and ways out. */
+export function sceneBlocks(p, c) {
+  const out = [];
+  const main = list(c.processes)[0];
+  const blocks = new Map(list(main?.blocks).map((b) => [b.id, b]));
+  for (const s of list(p.scenes)) {
+    const b = blocks.get(s.id);
+    if (!b) {
+      out.push(`the scene ${s.id} is no block of ${main?.name}`);
+      continue;
+    }
+    blocks.delete(s.id);
+    const exits = new Map(list(b.exits).map((e) => [e.event, e.to]));
+    for (const o of list(s.outcomes)) {
+      if (!exits.has(o.event)) out.push(`the block ${s.id} lacks the scene's outcome ${o.event}`);
+      else if (exits.get(o.event) !== o.then)
+        out.push(
+          `${s.id}.${o.event} leads to ${o.then} in the scene and ${exits.get(o.event)} in the block`,
+        );
+      exits.delete(o.event);
+    }
+    for (const e of exits.keys()) out.push(`the scene ${s.id} lacks the block's exit ${e}`);
+  }
+  for (const b of blocks.keys()) out.push(`the block ${b} is no scene`);
+  return out;
+}
+/** One storyline alone: `plots.mjs plot <id>`. Every state is reached and leads to a rest. */
+export function plotAlone(x, roles) {
+  const out = [];
+  for (const f of ["id", "about", "starts"]) if (!x[f]) out.push(`lacks ${f}`);
+  if (!list(x.moves).length || !list(x.rests).length) return [...out, "lacks moves or rests"];
+  const to = new Map();
+  for (const m of x.moves) {
+    if (!roles.has(m.by)) out.push(`${m.event} is made by ${m.by}, no role`);
+    if (!m.says) out.push(`${m.event} lacks says: when it is made and what holds then`);
+    for (const f of [m.from].flat()) to.set(f, [...(to.get(f) ?? []), m.to]);
+  }
+  const from = (s, seen = new Set()) => {
+    if (seen.has(s)) return seen;
+    seen.add(s);
+    for (const n of to.get(s) ?? []) from(n, seen);
+    return seen;
+  };
+  const reached = from(x.starts);
+  for (const s of new Set([...to.keys(), ...x.moves.map((m) => m.to)])) {
+    if (!reached.has(s)) out.push(`no move leads to ${s}`);
+    if (![...from(s)].some((r) => x.rests.includes(r))) out.push(`${s} never comes to rest`);
+  }
+  return out;
+}
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   let said;
   try {
-    const p = JSON.parse(readFileSync("plots.json", "utf8"));
-    said = [...plotProblems(p), ...(process.argv[2] === "contracts" ? sceneSeams(p) : [])];
+    const read = (f) => JSON.parse(readFileSync(f, "utf8"));
+    const [what, id] = process.argv.slice(2);
+    const p = read("plots.json");
+    said =
+      what === "plot"
+        ? plotAlone(read(`plots/${id}.json`), new Set(p.roles.map((r) => r.id)))
+        : [
+            ...plotProblems(p),
+            ...(what === "contracts" ? sceneSeams(p) : []),
+            ...(what === "blocks" ? sceneBlocks(p, read("contracts.json")) : []),
+          ];
   } catch (e) {
     said = [e.message];
   }
