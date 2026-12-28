@@ -1,8 +1,8 @@
 # Larger skills: flat against state machine
 
-**On these three larger skills the state machine did more of the skill's steps but did not do the job better: its result was never closer to the real one than the flat skill's, it was further off on two of six cases, and it cost 3 to 9 times as much.** The size of the skill did not change that. The one version that helped was in between: one call per stage, with somebody else checking the stage's result, reached the flat skill's result on the case where the state machine failed three times, for $0.84 against $1.13 to $1.33.
+**On these three larger skills the state machine did more of the skill's steps but did not do the job better: its result was never closer to the real one than the flat skill's, it was further off on two of six cases, and it cost 3 to 9 times as much where it finished.** No effect of the skill's size is visible, and three skills are too few to rule one out. The one version that helped was in between: one call per stage, with somebody else checking the stage's result, reached the flat skill's result on the case where the state machine failed three times, for $0.84 against $1.13 to $1.33.
 
-One fault in how Formalize3 writes its checks (fault 1 below) explains both runs that broke off, and every step that was sent back up to then. With one sentence that works around it, the statistics process ran to its end and was right too, at ten times the cost of the flat run.
+One fault in how Formalize3 writes its checks (fault 1 below) explains both runs that broke off, and all 15 times a step was sent back. With one sentence that works around it, the statistics process ran to its end and was right too, at ten times the cost of the flat run.
 
 ## Results
 
@@ -38,7 +38,7 @@ Modelling is paid once per skill, on top:
 | statistical-analysis | $4.93 | 11 min | 1 | 2,080 | 24 of 24 | 1 round | 3 |
 | fp-check | $9.50 | 26 min | 4 | 6,280 | 74 of 74 | 2 rounds | 6 |
 
-The cost of a model follows the number of processes it is cut into, not the lines of the skill: statistical-analysis has the most lines, and fp-check, a third of them, cost twice as much. All paths passed with stand-ins for all three, and that said nothing about the two runs that broke off.
+With three skills this is an impression only: the cost of a model went with the number of processes it was cut into, not with the lines of the skill. Statistical-analysis has the most lines; fp-check has a third of them and cost twice as much. All paths passed with stand-ins for all three, and that said nothing about the two runs that broke off.
 
 ## What happened, case by case
 
