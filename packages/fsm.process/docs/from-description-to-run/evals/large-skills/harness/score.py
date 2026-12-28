@@ -175,6 +175,11 @@ def statistics():
             got = (r.get("congruency_effect_by_soa") or {}).get(soa)
             checks[f"congruency effect at {soa}"] = near(got, v, 0, 7.5 if soa in ("-100",) else 3)
         for soa, sig in key["cse_significant"].items():
+            if soa in ("-50", "100"):
+                # near .05: significance turns on the correction for four tests, which the skill asks for, the paper
+                # did not make and the request does not settle
+                notes[f"sequence effect at {soa}: p"] = (r.get("cse_by_soa_p") or {}).get(soa)
+                continue
             p = (r.get("cse_by_soa_p") or {}).get(soa)
             checks[f"sequence effect at {soa}: significance"] = isinstance(p, (int, float)) and (p < 0.05) == sig
         for name in ("overall_sequence_effect", "sequence_effect_depends_on_soa"):
