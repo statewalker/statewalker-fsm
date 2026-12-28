@@ -632,7 +632,7 @@ export function modelProblems(m: Model): string[] {
           f.kind === "approval"
             ? ["decision", "comment"]
             : f.kind === "choice"
-              ? ["choice"]
+              ? ["choice", "comment"]
               : (f.fields ?? []).map((x) => x.name),
         );
         for (const a of s.answers ?? []) {

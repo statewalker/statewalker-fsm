@@ -23,12 +23,26 @@ const text = (name: string) => ({
   schema: { type: "string" },
   description: `The ${name}.`,
 });
+/** The talk example without its own way to tell of a stop. */
+const silentTalk = (): Model => {
+  const m = talkModel();
+  const p = m.processes[0];
+  delete p.stops;
+  p.steps = p.steps.filter((s) => s.id !== "Tell");
+  for (const s of p.steps) {
+    for (const ev of ["failed", "checkFailed"]) if (s.next[ev] === "Tell") delete s.next[ev];
+    if (s.kind === "agent") delete s.failures;
+  }
+  p.cells = p.cells?.filter((c) => !c.name.startsWith("stopped"));
+  p.ends = p.ends.filter((e) => e.event !== "workStopped");
+  return m;
+};
 /** The engine's reason, without the words a rule has for the agent: the compiler's, and Draft's own message. */
 const why =
   '(state.reason.startsWith("First see that ") || state.reason.startsWith("Return event ") || state.reason.startsWith("blurb.md needs a last line `Level: <level>` with the level y") ? "its answers did not pass the check" : state.reason)';
 /** The talk example whose blurb writer may stop: a file then says so, and the talk is declined. */
 const stopping = (change: (m: Model) => void = () => {}) => {
-  const m = talkModel();
+  const m = silentTalk();
   const p = m.processes[0];
   p.cells?.push(text("stopped"), {
     name: "stopped.md",
@@ -567,5 +581,60 @@ describe("a process's `stops`", () => {
     ]);
     expect(wrong([{ next: "Tell", set: { stopped: "outputs.x" } }])[0]).toContain("reads outputs");
     expect(wrong([rule, rule])[0]).toContain("never used");
+  });
+});
+
+describe("what nobody would be told", () => {
+  it("asks who hears of it when an agent of the first process stops, though nothing is lost yet", () => {
+    expect(completeness(talkModel()).map((x) => x.rule)).not.toContain("agent-failure");
+    const m = silentTalk();
+    m.processes[0].start = "Draft";
+    expect(completeness(m).find((x) => x.rule === "agent-failure")?.text).toMatch(
+      /^when an agent step of Talk .* who is told what stopped it/,
+    );
+  });
+
+  it("says where the words beside a decision or a choice are not kept", () => {
+    const m = talkModel();
+    expect(completeness(m).map((x) => x.rule)).not.toContain("words-unkept");
+    delete stepIn(m, "Committee").answers![0].set!.committeeNote;
+    const found = completeness(m).filter((x) => x.rule === "words-unkept");
+    expect(found).toHaveLength(1);
+    expect(found[0].text).toContain("nothing keeps it at Committee:approved");
+  });
+});
+
+describe("a choice", () => {
+  it("takes what the person writes beside it", async () => {
+    const m = talkModel();
+    const s = stepIn(m, "Committee");
+    s.form = {
+      ...s.form!,
+      kind: "choice",
+      options: [
+        { value: "approve", label: "Approve" },
+        { value: "reject", label: "Reject" },
+      ],
+    };
+    for (const a of s.answers!) {
+      if (a.when) a.when = { choice: (a.when as { decision: string }).decision };
+      if (a.set) a.set.committeeVerdict = a.set.committeeVerdict.replace("decision", "choice");
+    }
+    const { at } = await build(m);
+    const [ask] = Object.values(at("Committee").asks) as [{ schema: unknown }];
+    expect(ask.schema).toMatchObject({
+      properties: { choice: { enum: ["approve", "reject"] }, comment: { type: "string" } },
+      required: ["choice"],
+    });
+    expect(at("Committee").events[0].set.committeeNote).toContain(".value.comment");
+  });
+});
+
+describe("an agent that writes a file", () => {
+  it("is told to write it in its own folder, not beside the material", async () => {
+    const { out } = await build(talkModel());
+    expect(out.files["processes/Talk/prompts/Draft.md"]).toContain(
+      "Write the file `blurb.md` in your own working directory, by that name, never in a folder you were given",
+    );
   });
 });

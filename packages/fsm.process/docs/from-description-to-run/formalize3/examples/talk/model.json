@@ -155,6 +155,15 @@
           "src": "the programme committee's approval after the chair's"
         },
         {
+          "name": "committeeNote",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the committee wrote beside its verdict; empty when it wrote nothing.",
+          "src": "the programme committee's approval after the chair's"
+        },
+        {
           "name": "blurb.md",
           "kind": "file",
           "description": "The blurb: two or three sentences, then a line `Level: <level>`.",
@@ -194,6 +203,22 @@
           "description": "The programme entry: title, blurb and the co-speakers' bios.",
           "result": true,
           "src": "The programme entry is put together"
+        },
+        {
+          "name": "stopped",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Which step gave no result, and why.",
+          "src": "(engine) an agent that gives no usable answer"
+        },
+        {
+          "name": "stopped.md",
+          "kind": "file",
+          "description": "What stopped the work on the blurb, for the speaker who started the run.",
+          "src": "(engine) an agent that gives no usable answer",
+          "headings": ["What stopped", "What is done"]
         }
       ],
       "phases": [
@@ -488,7 +513,7 @@
             }
           ],
           "reads": ["title", "abstract", "minutes"],
-          "writes": ["committeeVerdict"],
+          "writes": ["committeeVerdict", "committeeNote"],
           "form": {
             "kind": "approval",
             "message": "The chair accepted \"${vars.title}\", ${string(vars.minutes)} minutes:\n\n${vars.abstract}"
@@ -501,7 +526,8 @@
                 "decision": "approve"
               },
               "set": {
-                "committeeVerdict": "answer.decision"
+                "committeeVerdict": "answer.decision",
+                "committeeNote": "has(answer.comment) ? answer.comment : ''"
               }
             },
             {
@@ -511,7 +537,8 @@
                 "decision": "reject"
               },
               "set": {
-                "committeeVerdict": "answer.decision"
+                "committeeVerdict": "answer.decision",
+                "committeeNote": "has(answer.comment) ? answer.comment : ''"
               }
             },
             {
@@ -550,7 +577,7 @@
               "by": "Review"
             }
           ],
-          "reads": ["title", "abstract", "minutes", "reviewNotes?", "blurb.md?"],
+          "reads": ["title", "abstract", "minutes", "reviewNotes?", "blurb.md?", "committeeNote?"],
           "writes": ["blurb.md", "level"],
           "brief": "Write the programme blurb of the talk from its title and abstract: two or three sentences for attendees, then a last line `Level: <level>`. When reviewNotes is set, read blurb.md and revise it to fix each note, keeping what the notes do not name. Say only what the abstract supports.",
           "outcomes": [
@@ -660,6 +687,26 @@
           "enters": {
             "scheduled": "talk.scheduled"
           }
+        },
+        {
+          "id": "Tell",
+          "kind": "write",
+          "src": "(engine) an agent that gives no usable answer",
+          "description": "Tell the speaker what stopped the work and what is done so far.",
+          "outcome": "stopped.md says which step stopped and why, and that the talk was accepted.",
+          "reads": ["title", "stopped"],
+          "writes": ["stopped.md"],
+          "files": [
+            {
+              "path": "stopped.md",
+              "content": "# ${vars.title}\n\n## What stopped\n\n${vars.stopped}\n\n## What is done\n\nThe talk is accepted; its blurb is not finished and no programme entry was made.\n"
+            }
+          ],
+          "event": "told",
+          "eventDescription": "The handler wrote stopped.md.",
+          "next": {
+            "told": "workStopped"
+          }
         }
       ],
       "loops": [
@@ -697,6 +744,13 @@
           "success": false,
           "src": "withdrawn when the speaker gives up",
           "outputs": []
+        },
+        {
+          "event": "workStopped",
+          "description": "An agent gave no usable answer; stopped.md says where the work stands.",
+          "success": false,
+          "src": "(engine) an agent that gives no usable answer",
+          "outputs": ["stopped.md"]
         }
       ],
       "entities": [
@@ -742,6 +796,14 @@
         {
           "name": "entry.md",
           "src": "The programme entry is put together"
+        }
+      ],
+      "stops": [
+        {
+          "next": "Tell",
+          "set": {
+            "stopped": "\"{{step}}: \" + state.reason"
+          }
         }
       ]
     },

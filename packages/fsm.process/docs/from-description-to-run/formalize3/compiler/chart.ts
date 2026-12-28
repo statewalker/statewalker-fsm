@@ -795,7 +795,18 @@ function formAsk(m: Model, s: Step, why = false, before: string[] = []): Json {
     }
     ask.schema = { type: "object", properties: props, required: req };
   }
-  if (f.kind === "choice") ask.options = f.options;
+  if (f.kind === "choice") {
+    ask.options = f.options;
+    // people say more than they choose ("mitigate: I have done the EU hosts"): the form takes those words too
+    ask.schema = {
+      type: "object",
+      properties: {
+        choice: { type: "string", title: "Choice", enum: f.options!.map((o) => o.value) },
+        comment: { type: "string", title: "Comment", description: "Anything to add." },
+      },
+      required: ["choice"],
+    };
+  }
   if (f.defaults)
     ask.defaults = Object.fromEntries(
       Object.entries(f.defaults).map(([k, v]) => [k, guardFiles(v)]),

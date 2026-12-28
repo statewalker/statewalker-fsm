@@ -75,7 +75,7 @@ export function promptOf(m: Model, p: Process, s: Step): string {
     const c = cellOf(p, w)!;
     if (c.kind === "file")
       lines.push(
-        `- Write the file \`${c.name}\`: ${c.description}${c.headings?.length ? ` It has the headings ${c.headings.map((h) => `\`## ${h}\``).join(", ")}.` : ""} Read it first when it exists (Write refuses to replace a file you have not read).`,
+        `- Write the file \`${c.name}\` in your own working directory, by that name, never in a folder you were given (nobody looks for it there): ${c.description}${c.headings?.length ? ` It has the headings ${c.headings.map((h) => `\`## ${h}\``).join(", ")}.` : ""} Read it first when it exists (Write refuses to replace a file you have not read).`,
       );
     else {
       // a value one event needs and no other names: sent along with another, it would tell a later step a falsehood

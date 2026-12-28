@@ -49,7 +49,11 @@ const small = () => ({
           next: { written: "done" },
         },
       ],
-      ends: [{ event: "done", description: "The note is there.", src: "a note", success: true }],
+      stops: [{ next: "gaveUp" }],
+      ends: [
+        { event: "done", description: "The note is there.", src: "a note", success: true },
+        { event: "gaveUp", description: "No note was made.", src: "(engine) an agent that stops" },
+      ],
     },
   ],
 });

@@ -38,7 +38,7 @@ export const THREADS: Record<string, string> = {
   bounds:
     '**What is promised or bounded**: each limit, count, deadline, wait, order ("before", "never", "only after"), permission and exception. List every one of the source. Follow each: where it is counted or tested; what the value is at the first round, at the bound, after a stop and when the loop is entered again; what happens on silence. Follow every failure and every early exit also: what is then left undone, and whether the steps after it act as if it were done.',
   results:
-    "**What the work finds or makes**: each document, verdict, list, record, message and change outside. List every one the source asks for. Follow each: who makes it and from what; on which routes it is missing or old; which record must name it, on the failed routes too; who must be shown it before they decide, and whether they are. Something done outside and then forgotten by the run is a finding; so is a report that says something was done where it was not.",
+    "**What the work finds or makes**: each document, verdict, list, record, message and change outside. List every one the source asks for. Follow each: who makes it and from what; on which routes it is missing or old; which record must name it, on the failed routes too; who must be shown it before they decide, and whether they are. Something done outside and then forgotten by the run is a finding; so is a report that says something was done where it was not. So is what a step finds still wrong or left out, when it ends in a note and no decision reads it: the run then ends as done, with the remainder in its own report.",
 };
 
 const one = (t: unknown) => String(t ?? "").replace(/\s*\n\s*/g, " ⏎ ");

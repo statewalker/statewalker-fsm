@@ -451,6 +451,7 @@ export function completeness(m0: Model): Item[] {
           Object.values(x.next ?? {}).some((to) => endOf(p, to)?.success === false),
       );
     const failing: { s: Step; effect: boolean; lost: string[] }[] = [];
+    const wordless: string[] = [];
     const staleOf: string[] = [];
     const mergedAt = new Map<string, string[]>();
     for (const s of p.steps) {
@@ -661,6 +662,10 @@ export function completeness(m0: Model): Item[] {
       }
 
       if (s.kind === "form") {
+        if (s.form?.kind === "choice" || s.form?.kind === "approval")
+          for (const x of s.answers ?? [])
+            if (!x.declined && !/\banswer\.comment\b/.test(JSON.stringify(x.set ?? {})))
+              wordless.push(`${s.id}:${x.event}`);
         const decl = (s.answers ?? []).filter((a) => a.declined);
         if (!decl.length)
           add(
@@ -721,7 +726,8 @@ export function completeness(m0: Model): Item[] {
         const unrouted = ["failed", "checkFailed"].filter((x) => sendsTo(s, x) === undefined);
         const effect = (s.uses ?? []).length > 0;
         const lostResults = results.filter((c) => inn.has(c.name)).map((c) => c.name);
-        if (unrouted.length && (effect || lostResults.length || handsOver))
+        // the root's end is all the person who started it sees: `checkFailed` alone tells them nothing
+        if (unrouted.length && (effect || lostResults.length || handsOver || !isChild))
           failing.push({ s, effect, lost: lostResults });
         if (effect && (s.outcomes ?? []).length < 2 && s.next.failed === undefined)
           for (const u of s.uses ?? [])
@@ -898,6 +904,15 @@ export function completeness(m0: Model): Item[] {
             );
     }
 
+    if (wordless.length)
+      add(
+        "words-unkept",
+        "fix",
+        `${p.name}.steps[${[...new Set(wordless.map((x) => x.split(":")[0]))].join(",")}].answers`,
+        "",
+        `a person may write beside what they choose ("mitigate: the EU hosts are done already"), and nothing keeps it at ${wordless.slice(0, 8).join(", ")}${wordless.length > 8 ? ", …" : ""}: \`set\` a cell from \`answer.comment\` in each, and let the steps read it that act on the answer or record what happened`,
+        wordless.length,
+      );
     if (failing.length) {
       failing.sort((a, b) => b.lost.length - a.lost.length);
       const childNote =
@@ -909,7 +924,7 @@ export function completeness(m0: Model): Item[] {
         "ask",
         `${p.name}.steps[${failing.map((x) => x.s.id).join(",")}].next.failed`,
         srcOf(failing[0].s),
-        `when an agent step of ${p.name} fails or cannot give a valid answer, the whole run ends failed${childNote}: is that right for each, or does one keep what was done (a report, a hand-off)? ${failing
+        `when an agent step of ${p.name} fails or cannot give a valid answer, the whole run ends failed${childNote}: who is told what stopped it and what was done so far, and is that right for each, or does one keep what was done (a report, a hand-off)? ${failing
           .slice(0, 6)
           .map(
             (x) =>

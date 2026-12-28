@@ -19,13 +19,7 @@ describe("the talk example", () => {
 
   it("generates a path to each end of the root process", () => {
     const ends = new Set(Object.values(talk.paths).map((p) => p.expect));
-    expect([...ends].sort()).toEqual([
-      "checkFailed",
-      "declined",
-      "failed",
-      "scheduled",
-      "withdrawn",
-    ]);
+    expect([...ends].sort()).toEqual(["declined", "scheduled", "withdrawn", "workStopped"]);
   });
 
   it("gives the same bytes for the same model", async () => {
@@ -77,6 +71,7 @@ describe("the talk example", () => {
     const draft = p.steps.find((s) => s.id === "Draft");
     if (!draft) throw new Error("no Draft");
     draft.next.failed = "declined";
+    delete draft.failures;
     const c = await compiled(m);
     expect(c.problems).toEqual([]);
     expect(
