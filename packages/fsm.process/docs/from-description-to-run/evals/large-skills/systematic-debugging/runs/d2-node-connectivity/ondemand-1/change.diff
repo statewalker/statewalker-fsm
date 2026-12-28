@@ -1,0 +1,92 @@
+diff --git a/networkx/algorithms/approximation/connectivity.py b/networkx/algorithms/approximation/connectivity.py
+index 236f728..f9224a6 100644
+--- a/networkx/algorithms/approximation/connectivity.py
++++ b/networkx/algorithms/approximation/connectivity.py
+@@ -191,22 +191,44 @@ def node_connectivity(G, s=None, t=None):
+         def neighbors(v):
+             return itertools.chain(G.predecessors(v), G.successors(v))
+ 
++        # Isolating a node only requires removing all its predecessors or all
++        # its successors, so the bound is the smaller of the two. Self-loops
++        # and parallel edges do not count.
++        def degree(v):
++            return min(len(set(G.predecessors(v)) - {v}), len(set(G[v]) - {v}))
++
++        # Local node connectivity is not symmetric in a digraph, so pairs with
++        # v have to be checked in both directions.
++        def non_adjacent_pairs(v):
++            for w in set(G) - set(G.successors(v)) - {v}:
++                yield v, w
++            for w in set(G) - set(G.predecessors(v)) - {v}:
++                yield w, v
++
+     else:
+         connected_func = nx.is_connected
+         iter_func = itertools.combinations
+         neighbors = G.neighbors
+ 
++        # Self-loops and parallel edges do not count
++        def degree(v):
++            return len(set(G[v]) - {v})
++
++        def non_adjacent_pairs(v):
++            for w in set(G) - set(neighbors(v)) - {v}:
++                yield v, w
++
+     if not connected_func(G):
+         return 0
+ 
+     # Choose a node with minimum degree
+-    v, minimum_degree = min(G.degree(), key=itemgetter(1))
++    v, minimum_degree = min(((n, degree(n)) for n in G), key=itemgetter(1))
+     # Node connectivity is bounded by minimum degree
+     K = minimum_degree
+     # compute local node connectivity with all non-neighbors nodes
+     # and store the minimum
+-    for w in set(G) - set(neighbors(v)) - {v}:
+-        K = min(K, local_node_connectivity(G, v, w, cutoff=K))
++    for x, y in non_adjacent_pairs(v):
++        K = min(K, local_node_connectivity(G, x, y, cutoff=K))
+     # Same for non adjacent pairs of neighbors of v
+     for x, y in iter_func(neighbors(v), 2):
+         if y not in G[x] and x != y:
+diff --git a/networkx/algorithms/approximation/tests/test_connectivity.py b/networkx/algorithms/approximation/tests/test_connectivity.py
+index 887db20..f93274c 100644
+--- a/networkx/algorithms/approximation/tests/test_connectivity.py
++++ b/networkx/algorithms/approximation/tests/test_connectivity.py
+@@ -197,3 +197,35 @@ class TestAllPairsNodeConnectivityApprox:
+         nbunch = [0, 2, 3]
+         C = approx.all_pairs_node_connectivity(G, nbunch=nbunch)
+         assert len(C) == len(nbunch)
++
++
++@pytest.mark.parametrize(
++    ("edges", "expected"),
++    [
++        # node 1 cannot reach the node of minimum degree
++        ([(0, 2), (2, 1)], 0),
++        # same, with an edge from the node of minimum degree to the unreachable side
++        ([(0, 1), (1, 2), (2, 1), (0, 2)], 0),
++        # in-degree plus out-degree is larger than the connectivity
++        ([(0, 1), (1, 0), (0, 2), (2, 0), (1, 2), (2, 1)], 2),
++    ],
++)
++def test_directed_node_connectivity_lower_bound(edges, expected):
++    G = nx.DiGraph(edges)
++    assert nx.node_connectivity(G) == expected
++    assert approx.node_connectivity(G) == expected
++
++
++@pytest.mark.parametrize(
++    "graph_type", [nx.Graph, nx.DiGraph, nx.MultiGraph, nx.MultiDiGraph]
++)
++@pytest.mark.parametrize("extra", ["self-loops", "repeated edges"])
++def test_node_connectivity_ignores_self_loops_and_parallel_edges(graph_type, extra):
++    # Neither changes the node connectivity, which is 2 for these graphs
++    G = nx.complete_graph(3, graph_type)
++    if extra == "self-loops":
++        G.add_edges_from((n, n) for n in list(G))
++    else:
++        G.add_edges_from(list(G.edges()))
++    assert nx.node_connectivity(G) == 2
++    assert approx.node_connectivity(G) == 2

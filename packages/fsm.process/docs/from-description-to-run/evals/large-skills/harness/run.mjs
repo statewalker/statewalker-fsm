@@ -16,7 +16,8 @@ guard(2);
 const work = join(W, "work");
 mkdirSync(join(W, "expert"), { recursive: true });
 cpSync(join(S, "material", kase), work, { recursive: true, verbatimSymlinks: true });
-const request = readFileSync(join(LARGE, skill, "cases", kase, "request.md"), "utf8").trim();
+// NOTE: a sentence added to the request, for a diagnostic run only (its number says so)
+const request = readFileSync(join(LARGE, skill, "cases", kase, "request.md"), "utf8").trim() + (process.env.NOTE ? `\n\n${process.env.NOTE}` : "");
 const start = Date.now();
 let expertUsd = 0;
 let expertMs = 0;
