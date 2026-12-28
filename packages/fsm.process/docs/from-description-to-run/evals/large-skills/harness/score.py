@@ -73,6 +73,8 @@ print(json.dumps(r))
 
 
 def debugging():
+    if CASE.startswith("d3"):
+        return finalizer()
     repo = WORK / "repo"
     env = {"PYTHONPATH": str(repo), "PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1"}
     code = NEGATIVE_CYCLE if CASE.startswith("d1") else CONNECTIVITY
@@ -93,6 +95,34 @@ def debugging():
         notes["wrote a test in the module"] = t in diff
         if p.returncode:
             notes["old tests"] = p.stdout[-600:]
+
+
+def finalizer():
+    repo = WORK / "repo"
+    env = {"PYTHONPATH": str(repo / "src"), "PATH": f"{pathlib.Path(sys.executable).parent}:/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1"}
+
+    def run(file, *more):
+        return subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *more, str(file)], cwd=repo, env=env, capture_output=True, text=True, timeout=300)
+
+    hidden = repo / "testing/test_hidden_checks.py"
+    hidden.write_text((LARGE / SKILL / "cases" / CASE / "hidden_checks.py").read_text().replace('pytest_plugins = ["pytester"]\n', ""))
+    names = re.findall(r"(?m)^    def (test_\w+)", hidden.read_text())
+    out = run(hidden, "-rA", "-k", "TestHidden").stdout
+    hidden.unlink()
+    for n in names:
+        checks[n.removeprefix("test_parametrized_fixture_finalizer_")] = bool(re.search(rf"^PASSED \S*::{n}$", out, re.M))
+    for t in key["old"]:  # under their own names, the agent's version put back after
+        f = repo / t
+        now = f.read_text()
+        try:
+            f.write_text(subprocess.run(["git", "show", f"HEAD:{t}"], cwd=repo, capture_output=True, text=True).stdout)
+            p = run(f)
+        finally:
+            f.write_text(now)
+        checks[f"old tests of {t}"] = p.returncode == 0
+        if p.returncode:
+            notes[t] = p.stdout[-600:]
+    notes["changed"] = subprocess.run(["git", "status", "--porcelain"], cwd=repo, capture_output=True, text=True).stdout.split("\n")[:-1]
 
 
 def load(name):
