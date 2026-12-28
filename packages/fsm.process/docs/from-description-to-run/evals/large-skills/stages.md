@@ -3,8 +3,6 @@
 Written by `harness/table.py`. A machine's stage is a state, with the engine's own cost; time runs from the record before it. On the flat side a stage is a step of the judge's list; `items` are the numbered actions of the record it spans, out of which its share can be estimated.
 
 ```
-
-
 d1-negative-cycle flat 1
   step 1   done      tries 1 items 3-3
   step 2   done      tries 1 items 2-3
@@ -166,6 +164,15 @@ s2-flanker-soa machine 1
 s2-flanker-soa machine 2
   Frame                      calls 3 sent back 2 failed 0 $0.354 86 s
   InspectData                calls 3 sent back 2 failed 1 $0.892 215 s
+
+s2-flanker-soa machine w1
+  Frame                      calls 1 sent back 0 failed 0 $0.108 34 s
+  InspectData                calls 1 sent back 0 failed 0 $0.464 136 s
+  SelectTest                 calls 1 sent back 0 failed 0 $0.314 79 s
+  CheckAssumptions           calls 1 sent back 0 failed 0 $0.496 94 s
+  RunTest                    calls 1 sent back 0 failed 0 $0.876 247 s
+  WeighNull                  calls 1 sent back 0 failed 0 $0.711 179 s
+  WriteReport                calls 1 sent back 0 failed 0 $0.939 267 s
 
 v1-webdav-symlink flat 1
   step 1   done      tries 1 items 53-53
