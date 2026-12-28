@@ -14,7 +14,7 @@ export type Variant = {
   /** The body of a module run before each check, in the writer's folder: it leaves model.json. */
   convert?: string;
   /** The model is written by layers: contracts between blocks, then the insides. */
-  layers?: "one" | "fork" | "roles" | "grow" | "plots";
+  layers?: "one" | "fork" | "roles" | "grow" | "plots" | "scenes";
   agent?: { effort?: "low" | "medium" | "high"; tier?: string };
 };
 
@@ -248,6 +248,11 @@ if (!existsSync("kit/told")) { writeFileSync("kit/told", ""); const left = Objec
     aspect: "unit of work",
     says: "A very simple version first, modelled and run; each next version adds a ring of detail and loses nothing.",
     layers: "grow",
+  },
+  scenes: {
+    aspect: "unit of work",
+    says: "Storylines aligned in scenes; each scene is a block with a contract, then opened layer by layer.",
+    layers: "scenes",
   },
   plots: {
     aspect: "unit of work",

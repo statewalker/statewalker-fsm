@@ -4,6 +4,7 @@
 //     scenes: [{ id, on, says, outcomes: [{ event, says, moves: ["plot.event"], then }] }], start, ends }
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { seamProblems } from "./seams.mjs";
 
 const list = (x) => x ?? [];
 export function plotProblems(p) {
@@ -101,10 +102,31 @@ export function plotProblems(p) {
   for (const e of ends) if (!reached.has(e)) out.push(`no scene leads to the end ${e}`);
   return out;
 }
+/** `plots.mjs contracts`: each scene is also a block: it needs data, its outcomes give data, and it says when it is done. */
+export const sceneSeams = (p) =>
+  seamProblems("scenes", {
+    blocks: list(p.scenes).map((s) => ({
+      ...s,
+      description: s.says,
+      outcome: s.says,
+      src: "scene",
+      exits: list(s.outcomes).map((o) => ({
+        event: o.event,
+        description: o.says,
+        to: o.then,
+        gives: o.gives,
+      })),
+    })),
+    given: new Set(list(p.given)),
+    cells: new Set(list(p.data)),
+    ends: new Set(list(p.ends).map((e) => e.event)),
+    start: p.start,
+  });
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   let said;
   try {
-    said = plotProblems(JSON.parse(readFileSync("plots.json", "utf8")));
+    const p = JSON.parse(readFileSync("plots.json", "utf8"));
+    said = [...plotProblems(p), ...(process.argv[2] === "contracts" ? sceneSeams(p) : [])];
   } catch (e) {
     said = [e.message];
   }

@@ -96,6 +96,28 @@ ${CHECK}
 
 Work quickly, from these files only.`;
 
+const put = (t: string, a: string, b: string) => {
+  if (!t.includes(a)) throw new Error(`the prompt no longer says: ${a}`);
+  return t.replace(a, () => b);
+};
+/** Storylines aligned in scenes, where each scene is also a block with a contract, opened layer by layer. */
+const SCENES = [
+  ["ends }`.\n", "ends, given, data }`.\n"],
+  [
+    "`ends`: `[{ event, description }]`.",
+    '`ends`: `[{ event, description }]`.\n\n**The contracts.** Each scene is also a block the others see only from outside. `given` names the parameters, `data` the data that passes between scenes. Give each scene its `goal`, its `acceptance` (`[{ says }]`, the facts that hold when it is done) and its `needs` (data or parameters; `"x?"` when a route may come without it), and each outcome what it `gives`. Nothing about how a scene does it.',
+  ],
+  ["Run `node kit/plots.mjs` until", "Run `node kit/plots.mjs contracts` until"],
+  [
+    "it plays every order of the scenes.",
+    "it plays every order of the scenes, and follows what each route has given.",
+  ],
+  [
+    "**The model.** Then write `model.json`: a scene is a step, or a phase where several steps make it;",
+    "**The inside of each scene.** Then write `model.json`, scene by scene, holding each to its contract and treating the others as black boxes: a scene is a step, or a phase with the scene's goal and acceptance where several steps make it; one that needs more than about seven steps is split first into inner scenes with contracts of their own (nested phases);",
+  ],
+].reduce((t, [a, b]) => put(t, a, b), PLOTS);
+
 const FIRST = `${READ}
 
 ${CONTRACTS}
@@ -122,7 +144,8 @@ export async function layered(
       | "fork"
       | "roles"
       | "grow"
-      | "plots" /** What another guide changes in the prompt. */;
+      | "plots"
+      | "scenes" /** What another guide changes in the prompt. */;
     say?: (t: string) => string;
     model: string;
     effort: string;
@@ -172,7 +195,10 @@ export async function layered(
   const json = (p: string) => JSON.parse(readFileSync(join(dir, p), "utf8"));
 
   if (options.way !== "fork")
-    await ask("all", say({ one: ONE, roles: ROLES, grow: GROW, plots: PLOTS }[options.way]));
+    await ask(
+      "all",
+      say({ one: ONE, roles: ROLES, grow: GROW, plots: PLOTS, scenes: SCENES }[options.way]),
+    );
   else {
     const first = await ask("contracts", say(FIRST));
     const contracts = json("contracts.json");
