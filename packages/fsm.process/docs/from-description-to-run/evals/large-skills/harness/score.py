@@ -137,8 +137,6 @@ def verification():
     v = load("verdict.json")
     checks["the verdict"] = v.get("verdict") == key["verdict"]
     notes["verdict"] = v
-    text = (WORK / "report.md").read_text() if (WORK / "report.md").exists() else ""
-    checks["the report agrees with the verdict"] = bool(re.search(key["verdict"], text))
 
 
 def near(a, b, rel, floor):

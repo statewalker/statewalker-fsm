@@ -1,0 +1,178 @@
+diff --git a/src/_pytest/fixtures.py b/src/_pytest/fixtures.py
+index 61427c7..af1a53a 100644
+--- a/src/_pytest/fixtures.py
++++ b/src/_pytest/fixtures.py
+@@ -1210,6 +1210,8 @@ class FixtureDef(Generic[FixtureValue]):
+         # Can change if the fixture is executed with different parameters.
+         self.cached_result: _FixtureCachedResult[FixtureValue] | None = None
+         self._finalizers: Final[list[Callable[[], object]]] = []
++        # The request which the current value was set up with.
++        self._cached_request: SubRequest | None = None
+ 
+         # Whether this fixture was defined with autouse=True.
+         self._autouse: Final = _autouse
+@@ -1245,6 +1247,7 @@ class FixtureDef(Generic[FixtureValue]):
+         # value and remove all finalizers because they may be bound methods
+         # which will keep instances alive.
+         self.cached_result = None
++        self._cached_request = None
+         self._finalizers.clear()
+         if len(exceptions) == 1:
+             raise exceptions[0]
+@@ -1272,17 +1275,7 @@ class FixtureDef(Generic[FixtureValue]):
+ 
+         # Check for (and return) cached value/exception.
+         if self.cached_result is not None:
+-            request_cache_key = self.cache_key(request)
+-            cache_key = self.cached_result[1]
+-            try:
+-                # Attempt to make a normal == check: this might fail for objects
+-                # which do not implement the standard comparison (like numpy arrays -- #6497).
+-                cache_hit = bool(request_cache_key == cache_key)
+-            except (ValueError, RuntimeError):
+-                # If the comparison raises, use 'is' as fallback.
+-                cache_hit = request_cache_key is cache_key
+-
+-            if cache_hit:
++            if self._is_cache_hit(self.cache_key(request)):
+                 if self.cached_result[2] is not None:
+                     exc, exc_tb = self.cached_result[2]
+                     raise exc.with_traceback(exc_tb)
+@@ -1316,6 +1309,7 @@ class FixtureDef(Generic[FixtureValue]):
+             )
+         )
+ 
++        self._cached_request = request
+         ihook = request.node.ihook
+         try:
+             # Setup the fixture, run the code in it, and cache the value
+@@ -1332,10 +1326,50 @@ class FixtureDef(Generic[FixtureValue]):
+     def cache_key(self, request: SubRequest) -> object:
+         return getattr(request, "param", None)
+ 
++    def _is_cache_hit(self, request_cache_key: object) -> bool:
++        """Whether the cached value can be used for the given cache key."""
++        assert self.cached_result is not None
++        cache_key = self.cached_result[1]
++        try:
++            # Attempt to make a normal == check: this might fail for objects
++            # which do not implement the standard comparison (like numpy arrays -- #6497).
++            return bool(request_cache_key == cache_key)
++        except (ValueError, RuntimeError):
++            # If the comparison raises, use 'is' as fallback.
++            return request_cache_key is cache_key
++
+     def __repr__(self) -> str:
+         return f"<FixtureDef argname={self.argname!r} scope={self.scope!r} baseid={self.baseid!r}>"
+ 
+ 
++def get_outdated_fixture_finalizers(
++    nextitem: nodes.Item,
++) -> Iterator[Callable[[], None]]:
++    """Yield finalizers for the active fixtures which nextitem requests with a
++    different parameter.
++
++    Without this they would only be finalized once nextitem's setup requests
++    them, and their output and errors would be reported for nextitem.
++    """
++    fixtureinfo: FuncFixtureInfo | None = getattr(nextitem, "_fixtureinfo", None)
++    if fixtureinfo is None:
++        return
++    callspec: CallSpec | None = getattr(nextitem, "callspec", None)
++    params = callspec.params if callspec is not None else {}
++    # Reversed, to finalize in the opposite order of setup.
++    for argname in reversed(fixtureinfo.names_closure):
++        # The last definition is the one in use. The ones before it are only
++        # used if the overriding fixture requests its own name.
++        for fixturedef in reversed(fixtureinfo.name2fixturedefs.get(argname, ())):
++            request = fixturedef._cached_request
++            if request is not None and not fixturedef._is_cache_hit(
++                params.get(argname)
++            ):
++                yield functools.partial(fixturedef.finish, request)
++            if argname not in fixturedef.argnames:
++                break
++
++
+ class RequestFixtureDef(FixtureDef[FixtureRequest]):
+     """A custom FixtureDef for the special "request" fixture.
+ 
+diff --git a/src/_pytest/runner.py b/src/_pytest/runner.py
+index 16a3406..ebeefb3 100644
+--- a/src/_pytest/runner.py
++++ b/src/_pytest/runner.py
+@@ -645,7 +645,8 @@ class SetupState:
+ 
+     def teardown_exact(self, nextitem: Item | None) -> None:
+         """Teardown the current stack up until reaching nodes that nextitem
+-        also descends from.
++        also descends from, then the remaining fixtures which nextitem requests
++        with a different parameter.
+ 
+         When nextitem is None (meaning we're at the last item), the entire
+         stack is torn down.
+@@ -670,6 +671,17 @@ class SetupState:
+                 msg = f"errors while tearing down {node!r}"
+                 exceptions.append(BaseExceptionGroup(msg, these_exceptions[::-1]))
+ 
++        # Only now, as the finalizers above may still use these fixtures.
++        if nextitem is not None:
++            # Imported here to avoid a circular import.
++            from _pytest.fixtures import get_outdated_fixture_finalizers
++
++            for fin in get_outdated_fixture_finalizers(nextitem):
++                try:
++                    fin()
++                except TEST_OUTCOME as e:
++                    exceptions.append(e)
++
+         if len(exceptions) == 1:
+             raise exceptions[0]
+         elif exceptions:
+diff --git a/testing/python/fixtures.py b/testing/python/fixtures.py
+index 391dcac..9a54aad 100644
+--- a/testing/python/fixtures.py
++++ b/testing/python/fixtures.py
+@@ -3400,6 +3400,42 @@ class TestFixtureMarker:
+         )
+         assert result.ret == 0
+ 
++    def test_parametrized_fixture_finalized_in_teardown_before_next_param(
++        self, pytester: Pytester
++    ) -> None:
++        """A higher-scoped fixture which the next item requests with another
++        parameter is finalized in the current item's teardown, so that its
++        output and errors are reported there."""
++        pytester.makepyfile(
++            """
++            import pytest
++
++            @pytest.fixture(scope="module", params=["A", "B"])
++            def ola(request):
++                param = request.param
++
++                def fin():
++                    print(f"{param} finalizer")
++                    if param == "A":
++                        raise RuntimeError("A finalizer failed")
++
++                request.addfinalizer(fin)
++                return param
++
++            def test_me(ola):
++                pass
++            """
++        )
++        result = pytester.runpytest()
++        result.assert_outcomes(passed=2, errors=1)
++        result.stdout.fnmatch_lines(
++            [
++                "*ERROR at teardown of test_me?A?*",
++                "*Captured stdout teardown*",
++                "A finalizer",
++            ]
++        )
++
+     def test_fixture_finalizer(self, pytester: Pytester) -> None:
+         pytester.makeconftest(
+             """
