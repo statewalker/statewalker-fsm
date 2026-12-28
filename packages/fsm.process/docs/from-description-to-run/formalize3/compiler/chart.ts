@@ -519,9 +519,11 @@ function rulesOf(m: Model, p: Process, s: Step): Json[] {
       const asks = [
         ...(a.message
           ? [a.message]
-          : a.require?.length || typeof a.when === "string"
-            ? [`Fill in ${(a.require ?? []).join(", ") || "the answer"}: it may not be left blank.`]
-            : []),
+          : a.require?.length
+            ? [`Fill in ${a.require.join(", ")}: it may not be left blank.`]
+            : typeof a.when === "string"
+              ? [`This answer does not fit what is known so far: ${a.description}`]
+              : []),
         ...(dates.length
           ? [`Write ${dates.map((d) => d.name).join(", ")} as a date: 2030-01-31.`]
           : []),

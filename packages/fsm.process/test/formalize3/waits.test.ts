@@ -238,6 +238,34 @@ describe("a test copy's timers", () => {
   });
 });
 
+describe("an answer refused for what is known elsewhere", () => {
+  const refusing = (message?: string) => {
+    const m = leave();
+    const yes = m.processes[0].steps[1].answers!.find((a) => a.event === "approved")!;
+    yes.when = 'answer.decision == "approve" && vars.days > 0';
+    delete yes.require;
+    if (message) yes.message = message;
+    else delete yes.message;
+    return m;
+  };
+  const about = (m: Model) => completeness(m).filter((i) => i.rule === "answer-message");
+
+  it("is a finding until the answer says what is wrong", () => {
+    expect(about(refusing()).map((i) => i.text)).toEqual([
+      expect.stringMatching(/by what days holds/),
+    ]);
+    expect(about(refusing("Ask for at least one day."))).toEqual([]);
+  });
+
+  it("does not tell the person to fill in what they filled in", async () => {
+    const chart = (await compiled(refusing())).read("processes/Leave/process.fsm.json");
+    const rule = leaf(chart, "Approve").events.find(
+      (r: { event: string }) => r.event === "approved",
+    );
+    expect(rule.message).toMatch(/^This answer does not fit what is known so far: /);
+  });
+});
+
 describe("a cancel at any point", () => {
   let out: Compiled;
   beforeAll(async () => {

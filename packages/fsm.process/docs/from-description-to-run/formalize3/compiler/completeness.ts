@@ -176,6 +176,22 @@ export function completeness(m0: Model): Item[] {
   const spawnedBy = (name: string) =>
     allSteps.filter(({ s }) => s.kind === "spawn" && s.spawn?.process === name);
 
+  // an answer refused for what was written elsewhere says so: the person filled in all they were asked for
+  for (const { p, s } of allSteps)
+    for (const x of s.answers ?? []) {
+      if (typeof x.when !== "string" || x.message) continue;
+      const known = [
+        ...new Set([...x.when.matchAll(/\b(?:vars|params)\.(\w+)/g)].map((y) => y[1])),
+      ];
+      if (known.length)
+        add(
+          "answer-message",
+          "fix",
+          `${p.name}.steps[${s.id}].answers[${x.event}]`,
+          srcOf(s),
+          `${s.id} refuses ${x.event} by what ${known.join(", ")} hold${known.length === 1 ? "s" : ""}, and does not tell the person so: give the answer a \`message\` that says what is missing or wrong, and where`,
+        );
+    }
   // roles: every role acts; every outside system is reached and faked; agent tiers fit the work, not the role
   for (const r of m.roles) {
     // what a call to the fake leaves behind, that no later answer shows
