@@ -166,6 +166,21 @@ export const VARIANTS: Record<string, Variant> = {
     }),
     prompt: (t) => types(t).replace(/3\. `kit\/talk[^\n]*\n4\. /, "3. "),
   },
+  "scenes-page3": {
+    layers: "scenes",
+    aspect: "guidance",
+    says: "Scenes with contracts, written with the short guide.",
+    kit: (f) => ({
+      ...compact(f),
+      "kit/GUIDE.md":
+        readFileSync(join(HERE, "page.md"), "utf8") +
+        readFileSync(join(HERE, "page-patterns.md"), "utf8") +
+        readFileSync(join(HERE, "page-outcomes.md"), "utf8"),
+      "kit/talk/model.json": null,
+      "kit/talk/source.md": null,
+    }),
+    prompt: (t) => types(t).replace(/3\. `kit\/talk[^\n]*\n4\. /, "3. "),
+  },
   examples: {
     aspect: "guidance",
     says: "No guide: the types and two worked examples.",

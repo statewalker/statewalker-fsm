@@ -60,6 +60,25 @@ describe("the findings", () => {
     expect(listedOf(talkModel(), at(TRIES + 1)).map((f) => f.id)).toEqual(all);
   });
 
+  it("never give up one cause that stops much of the process", () => {
+    const at = (more: number) =>
+      findingsOf(
+        talkModel(),
+        {
+          ...CLEAN,
+          compile: JSON.stringify({
+            data: [
+              `COVER   Talk/Review: no generated path sends accepted (a path made for it stops: Draft sends revise, not drafted): give the outcomes examples that lead there. The same stops ${more} more: Talk/Publish (no generated path sends published)`,
+            ],
+          }),
+          tries: TRIES + 1,
+        },
+        [],
+      );
+    expect(to(at(25), "writer")).toEqual(["cover:Talk/Review"]);
+    expect(to(at(2), "writer")).toEqual([]);
+  });
+
   it("do not ask again what follows an agent's failure, whatever its steps are called since", () => {
     const m = talkModel();
     const f = findingsOf(m, CLEAN, [item("agent-failure", "ask", "Talk.steps[Draft].next.failed")]);

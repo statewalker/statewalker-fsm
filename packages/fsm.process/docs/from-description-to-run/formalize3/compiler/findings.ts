@@ -62,10 +62,14 @@ const FAILURE = new Set(["agent-failure", "child-failure", "system-failure"]);
  * the generator too weak: past them the branch is listed as untested, or the writer would go on trying variants.
  */
 export const TRIES = 3;
+/** How many branches one finding speaks for: itself, and those the same cause stops. */
+const speaksFor = (f: Finding) => 1 + Number(/The same stops (\d+) more/.exec(f.text)?.[1] ?? 0);
+/** One example that stops this many branches leaves most of the process unproven: that is never given up. */
+const MANY = 6;
 const untestedRule = (f: Finding) =>
   f.rule === "rule-no-case" ||
   // an end of a process no path reaches is not given up: `Talk`, where a branch is `Talk/Review`
-  (f.rule === "cover" && f.where.includes("/"));
+  (f.rule === "cover" && f.where.includes("/") && speaksFor(f) < MANY);
 const slug = (x: string) => x.trim().toLowerCase().replace(/\s+/g, "-");
 
 export function findingsOf(m: Model, logs: Logs, items: Item[] = completeness(m)): Finding[] {
@@ -255,7 +259,7 @@ function main() {
     console.log(JSON.stringify({ questions, left: left.map((q) => q.id) }, null, 2));
   } else if (flag === "--writer") {
     process.stdout.write(writerText(fs));
-    const left = fs.filter((f) => f.untested).length;
+    const left = fs.filter((f) => f.untested).reduce((n, f) => n + speaksFor(f), 0);
     if (left)
       console.log(
         `note: ${left} branch(es) have no generated test, which the report lists: leave them`,
