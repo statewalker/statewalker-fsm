@@ -280,6 +280,11 @@ if (!existsSync("kit/told")) { writeFileSync("kit/told", ""); const left = Objec
     says: "Scenes first; a session for each finds the storylines in it, code joins their pieces, one session stitches them; then the insides side by side.",
     layers: "stitch",
   },
+  "stitch-alone": {
+    aspect: "unit of work",
+    says: "As stitch, and each scene is compiled and checked alone before the scenes are joined.",
+    layers: "stitch-alone",
+  },
   staged: {
     aspect: "unit of work",
     says: "Storylines and scenes in one session; then a session for each scene's inside, side by side.",

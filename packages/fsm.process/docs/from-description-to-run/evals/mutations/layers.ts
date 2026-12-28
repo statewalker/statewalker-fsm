@@ -9,12 +9,13 @@
 //   zoom         each block one step held to its contract, opened only where one step cannot keep it
 //   stitch       the scenes first, each then written by a fork; code joins the pieces of each storyline, one session stitches them,
 //                then each scene's inside by a fork
+//   stitch-alone the same, each scene's inside compiled and checked alone (alone.ts) by the fork that wrote it
 //   layers       one session does both
 //   layers-fork  each block is written by its own fork of the session that wrote the contract; code merges them
 
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { merged } from "./merged.ts";
 import { stitched } from "./stitch.mjs";
@@ -212,12 +213,17 @@ const STITCH = (notes: string[]) =>
 const inside = (
   id: string,
   scene?: Json,
+  alone = false,
 ) => `**The next layer: the inside of the block \`${id}\`**, and of no other. The other blocks are black boxes: rely on nothing of them but their contracts. Write one file:
 
 - \`blocks/${id}.json\` when about seven steps or fewer do it: \`{ steps, phases?, cells?, loops?, stops?, roles?, assumptions? }\`, in the model's own shape. The first step is where the block starts. A step's \`next\` names a step or phase of this block, or \`"exit:<event>"\` for an exit of its contract; every exit is taken. \`cells\` declares only what the block keeps to itself: those of the contract exist already. Prefix no ids; make them specific enough to be unique in the process. A step that starts another process relies on that process's contract. Then run \`node kit/seams.mjs block ${id}\` until it prints \`seams: ok\`.
 - else \`blocks/${id}.split.json\`: \`{ cells?, blocks }\`: two to five inner blocks with contracts as before, the first being where it starts; an inner exit's \`to\` is an inner block's id, or the event of one of ${id}'s own exits. Then run \`node kit/seams.mjs split ${id}\` until it prints \`seams: ok\`, and stop: others write their insides.
 
-Hold to the guide's rules for every step you write (goals, acceptance, outcomes, examples, fakes, rule cases). ${scene ? `\n\nIt is a scene of \`plots.json\`, with ${scene.on.join(", ")} on stage: its steps make the storylines' moves each outcome names${existsSync(scene.dir) ? ", by the rules in `plots/`" : ""}.` : ""} Edit no other file.`;
+Hold to the guide's rules for every step you write (goals, acceptance, outcomes, examples, fakes, rule cases). ${scene ? `\n\nIt is a scene of \`plots.json\`, with ${scene.on.join(", ")} on stage: its steps make the storylines' moves each outcome names${existsSync(scene.dir) ? ", by the rules in `plots/`" : ""}.` : ""} ${
+  alone
+    ? `\n\nThen check it **alone**: \`node kit/scene.mjs ${id}\` compiles it as a process of its own, with what it needs coming in from outside in every value it may have, and its exits as the ends. Fix all it prints before you run it again, until it prints \`ok\`; after four runs leave what is left. Where the contract is wrong and not the inside (it needs what a route in may lack), say so in one sentence in \`blocks/${id}.seam.txt\` and go on.`
+    : ""
+} Edit no other file.`;
 
 const last = `The blocks were written, each against its contract, and merged into \`model.json\`. Run \`node kit/check.mjs\` and fix \`model.json\` until it prints \`model: ok\`: each finding is one line, \`[id] what is wrong\`: fix its cause, not the wording that triggered it, and put one you judge wrong in the model's \`departures\` with \`finding: "<id>"\` and why. Fix all it prints before you run it again. Read of the model only the parts you need.`;
 
@@ -234,6 +240,7 @@ export async function layered(
       | "scenes"
       | "staged"
       | "stitch"
+      | "stitch-alone"
       | "stage"
       | "zoom"
       | "held" /** What another guide changes in the prompt. */;
@@ -285,7 +292,9 @@ export async function layered(
     });
   const json = (p: string) => JSON.parse(readFileSync(join(dir, p), "utf8"));
 
-  const STAGE = ["stage", "staged", "stitch"].includes(options.way);
+  const ALONE = options.way === "stitch-alone";
+  const STITCHED = ALONE || options.way === "stitch";
+  const STAGE = ["stage", "staged", "stitch", "stitch-alone"].includes(options.way);
   if (options.way !== "fork" && !STAGE)
     await ask(
       "all",
@@ -304,15 +313,7 @@ export async function layered(
   else {
     let first = await ask(
       "contracts",
-      say(
-        options.way === "stage"
-          ? PLAYBILL
-          : options.way === "stitch"
-            ? SCENARIO
-            : STAGE
-              ? STAGED
-              : FIRST,
-      ),
+      say(options.way === "stage" ? PLAYBILL : STITCHED ? SCENARIO : STAGE ? STAGED : FIRST),
     );
     // forks at a time
     let busy = 0;
@@ -337,7 +338,7 @@ export async function layered(
       );
       first = await ask("scenes", DIRECT, { id: bill, fork: false });
     }
-    if (options.way === "stitch") {
+    if (STITCHED) {
       mkdirSync(join(dir, "scenes"), { recursive: true });
       const bill = json("plots.json");
       const from = first;
@@ -364,7 +365,7 @@ export async function layered(
     const write = async (id: string, from: string): Promise<void> => {
       const mine = await slot(() => {
         const s = scenes.get(id);
-        return ask(id, inside(id, s && { ...s, dir: join(dir, "plots") }), {
+        return ask(id, inside(id, s && { ...s, dir: join(dir, "plots") }, ALONE), {
           id: from,
           fork: true,
         });
@@ -387,7 +388,14 @@ export async function layered(
         1,
       )}\n`,
     );
-    await ask("join", last, { id: first, fork: false });
+    // what the insides found wrong with their contracts goes to the one who sees them all
+    const seams = readdirSync(join(dir, "blocks"))
+      .filter((f) => f.endsWith(".seam.txt"))
+      .map((f) => `- ${f.split(".")[0]}: ${readFileSync(join(dir, "blocks", f), "utf8").trim()}`);
+    const told = seams.length
+      ? `\n\nWhat the scenes' writers found wrong with their contracts, not mended yet:\n${seams.join("\n")}`
+      : "";
+    await ask("join", last + told, { id: first, fork: false });
   }
   // a conversation's price holds that of the one it was forked from or resumes
   const own = (c: Json, i: number) => {

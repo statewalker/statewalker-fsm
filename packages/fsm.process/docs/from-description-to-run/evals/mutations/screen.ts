@@ -116,6 +116,15 @@ process.stdout.write(r.stdout + r.stderr); process.exit(r.status ?? 1);
     const asked = Object.fromEntries(kit) as Record<string, string>;
     for (const x of ["seams.mjs", "cast.mjs", "plots.mjs", "grown.mjs", "held.mjs"])
       asked[`kit/${x}`] = readFileSync(join(process.env.MUTATIONS_DIR!, x), "utf8");
+    // a block alone: compiled by the version under test
+    asked["kit/scene.mjs"] =
+      `// Checks one scene alone: scene.mjs <id>, in the folder of contracts.json.
+import { spawnSync } from "node:child_process";
+import { appendFileSync } from "node:fs";
+const r = spawnSync("node", ["--no-warnings", ${JSON.stringify(join(process.env.MUTATIONS_DIR!, "alone.ts"))}, process.argv[2], ${JSON.stringify(join(process.env.FORMALIZE3_DIR!, "check-model.sh"))}], { encoding: "utf8" });
+appendFileSync(${JSON.stringify(join(out, "scenes.txt"))}, "#SCENE " + process.argv[2] + "\\n" + r.stdout);
+process.stdout.write(r.stdout + r.stderr); process.exit(r.status ?? 1);
+`;
     const work = join(out, "work");
     const t = Date.now();
     spent = await layered(work, asked, {
