@@ -86,11 +86,26 @@ export function loadModel(file: string): { model?: Model; problems: string[] } {
   }
   const schema = JSON.parse(readFileSync(join(here, "../model.schema.json"), "utf8"));
   const sp = validateSchema(schema, written);
-  if (sp.length) return { model: written, problems: sp.map((x) => `schema: ${x}`) };
-  const stops = stopProblems(written);
-  if (stops.length) return { model: written, problems: stops };
-  const model = spreadStops(written);
-  return { model, problems: modelProblems(model) };
+  const problems = sp.map((x) => `schema: ${x}`);
+  // everything that can be said of the model is said at once; past a wrong shape, a check may stumble
+  const past = <T>(f: () => T, none: T): T => {
+    if (!problems.length) return f();
+    try {
+      return f();
+    } catch {
+      return none;
+    }
+  };
+  problems.push(...past(() => stopProblems(written), []));
+  const model = past(() => spreadStops(written), written);
+  problems.push(...past(() => modelProblems(model), []));
+  if (!problems.length) return { model, problems };
+  // the library is not compiled from it: what the model alone shows of the later checks
+  const data = past(() => dataFindings(model), []);
+  const logs = { compile: JSON.stringify({ data }), strict: "", setup: "", summary: "none" };
+  const later = past(() => findingsOf(model, logs).filter((x) => x.to === "writer"), []);
+  problems.push(...later.map((x) => `[${x.id}] ${x.text}`));
+  return { model, problems };
 }
 
 /** Advisory findings: a read not written on every route into its reader, a phase whose steps share no cell. */

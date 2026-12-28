@@ -165,7 +165,11 @@ function codeStates(opts: {
 
     async Compile(call, { signal }) {
       const refused = async (lines: string[]) => {
-        await write(call, "findings.txt", lines.map((l) => `[model] ${l}\n`).join(""));
+        await write(
+          call,
+          "findings.txt",
+          lines.map((l) => (l.startsWith("[") ? `${l}\n` : `[model] ${l}\n`)).join(""),
+        );
         return { outputs: { problems: Math.max(1, lines.length), questions: 0 } };
       };
       let m: Model;

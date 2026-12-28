@@ -7,6 +7,17 @@ export function validateSchema(root: S, value: unknown): string[] {
   const resolve = (s: S): S => (s.$ref ? resolve(root.$defs[s.$ref.replace("#/$defs/", "")]) : s);
   const typeOf = (v: unknown) =>
     v === null ? "null" : Array.isArray(v) ? "array" : Number.isInteger(v) ? "integer" : typeof v;
+  /** What an object of this shape takes, for whoever guessed: `after?: string, event: string`. */
+  const takes = (s0: S, but: string[] = []) => {
+    const s = resolve(s0);
+    const need = new Set(s.required ?? []);
+    const props = Object.entries<S>(s.properties ?? {}).filter(([k]) => !but.includes(k));
+    return props
+      .map(
+        ([k, x]) => `${k}${need.has(k) ? "" : "?"}: ${[resolve(x).type ?? "any"].flat().join("|")}`,
+      )
+      .join(", ");
+  };
   const check = (s0: S, v: unknown, at: string, sink: string[]) => {
     const s = resolve(s0);
     if (s.type) {
@@ -15,7 +26,8 @@ export function validateSchema(root: S, value: unknown): string[] {
         ? s.type.includes(t)
         : s.type === t || (s.type === "number" && t === "integer");
       if (!ok) {
-        sink.push(`${at}: expected ${s.type}, got ${t}`);
+        const shape = s.type === "object" && s.properties ? ` ({ ${takes(s)} })` : "";
+        sink.push(`${at}: expected ${s.type}${shape}, got ${t}`);
         return;
       }
     }
@@ -40,10 +52,17 @@ export function validateSchema(root: S, value: unknown): string[] {
       for (const r of s.required ?? []) if (!(r in o)) sink.push(`${at}: missing ${r}`);
       for (const [k, x] of Object.entries(o)) {
         if (s.properties && k in s.properties) check(s.properties[k], x, `${at}.${k}`, sink);
-        else if (s.additionalProperties === false) sink.push(`${at}: unknown property ${k}`);
         else if (s.additionalProperties && typeof s.additionalProperties === "object")
           check(s.additionalProperties, x, `${at}.${k}`, sink);
       }
+    }
+    if (v && typeof v === "object" && !Array.isArray(v) && s.additionalProperties === false) {
+      const strange = Object.keys(v).filter((k) => !s.properties || !(k in s.properties));
+      const left = takes(s, Object.keys(v));
+      if (strange.length)
+        sink.push(
+          `${at}: unknown ${strange.length > 1 ? "properties" : "property"} ${strange.join(", ")}${left ? ` (it also takes ${left})` : ""}`,
+        );
     }
     for (const a of s.allOf ?? []) check(a, v, at, sink);
     if (s.oneOf) {

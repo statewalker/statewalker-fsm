@@ -1,5 +1,7 @@
 // The intermediate model's types, its graph (every step's events and where each goes) and its semantic
 // checks: what the schema cannot say (targets exist, cells are declared, events leave a phase once).
+import { durationHint, parseDuration } from "../../../../src/definitions/timers.ts";
+
 export type Json = any;
 export type Role = {
   id: string;
@@ -572,10 +574,20 @@ export function modelProblems(m: Model): string[] {
       for (const e of es)
         for (const w of e.writes)
           if (!cells.has(w)) out.push(`${at(s.id)}: ${e.event} writes ${w}, which is no cell`);
+      // a step's events are named where they arise: say where, or the writer guesses names
+      const more =
+        s.kind === "form" && !s.deadline
+          ? '; silence sends one named in the step\'s `deadline`: { "after": "15m", "event": "…", "description": "…" }'
+          : s.kind === "agent" && !s.timeout
+            ? '; `timedOut` once the step has a `timeout`: "30m"'
+            : "";
+      for (const t of [s.timeout, s.deadline?.after, s.wait?.after])
+        if (typeof t === "string" && parseDuration(t) === undefined)
+          out.push(`${at(s.id)}: ${JSON.stringify(t)} is not a duration ${durationHint}`);
       for (const [ev, to] of Object.entries(s.next)) {
         if (!es.some((e) => e.event === ev))
           out.push(
-            `${at(s.id)}: next names ${ev}, which the step does not send (it sends ${es.map((e) => e.event).join(", ")})`,
+            `${at(s.id)}: next names ${ev}, which the step does not send (it sends ${es.map((e) => e.event).join(", ")}${more})`,
           );
         if (!ids.has(to) && !ends.has(to) && !ENGINE_EVENTS.includes(to))
           out.push(`${at(s.id)}: next ${ev} → ${to}: no step, phase or end of ${p.name}`);
