@@ -7,12 +7,8 @@ import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { startOf } from "../../docs/automation/engine/host.ts";
-import {
-  compile,
-  loadModel,
-} from "../../docs/from-description-to-run/formalize3/compiler/compile.ts";
 import { buildLibrary, type ProcessBundle } from "../../src/index.ts";
-import { nodeBundler } from "../../src/node/index.ts";
+import { nodeBundler, readLibrary } from "../../src/node/index.ts";
 import { bundleWorker } from "./harness.ts";
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
@@ -28,19 +24,11 @@ let operations: any;
 beforeAll(async () => {
   tmp = await mkdtemp(join(tmpdir(), "automation-do-"));
   operations = JSON.parse(await readFile(join(MADE, "operations.json"), "utf8"));
-  const { model, problems } = loadModel(join(MADE, "model.json"));
-  expect(problems).toEqual([]);
-  // biome-ignore lint/style/noNonNullAssertion: no problems, so a model
-  const { files } = await compile(model!, tmp, "source.md");
-  automation = JSON.parse(files["automation.json"]);
+  automation = JSON.parse(await readFile(join(MADE, "automation.json"), "utf8"));
+  const files = await readLibrary(join(MADE, "processes"));
+  // the wait before a call is tried again, short enough for a test
   const library = Object.fromEntries(
-    Object.entries(files)
-      .filter(([p]) => p.startsWith("processes/"))
-      // the wait before a call is tried again, short enough for a test
-      .map(([p, t]) => [
-        p.slice("processes/".length),
-        t.replace(/"\d+m": "(\w+Again)"/g, '"200ms": "$1"'),
-      ]),
+    Object.entries(files).map(([p, t]) => [p, t.replace(/"\d+m": "(\w+Again)"/g, '"200ms": "$1"')]),
   );
   const built = await buildLibrary(library, { bundler: nodeBundler() });
   expect(built.issues.filter((i) => (i as { level?: string }).level === "error")).toEqual([]);
