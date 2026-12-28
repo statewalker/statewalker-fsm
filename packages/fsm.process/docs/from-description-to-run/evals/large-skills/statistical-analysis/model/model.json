@@ -1,0 +1,2059 @@
+{
+  "title": "Statistical analysis",
+  "roles": [
+    {
+      "id": "requester",
+      "kind": "person",
+      "starts": true,
+      "description": "The person who made the request; answers questions about the study and its data.",
+      "src": "The person who made the request can be asked when a step needs them"
+    },
+    {
+      "id": "analyst",
+      "kind": "agent",
+      "tier": "normal",
+      "effort": "high",
+      "description": "Frames, inspects, tests and reports, following the statistical-analysis skill.",
+      "src": "Every agent works on that folder by its absolute path"
+    },
+    {
+      "id": "study folder",
+      "kind": "system",
+      "description": "The folder holding the material of the request and, under skill/, the skill's references and scripts. When it cannot be read or written, the step reaching it fails and the run ends failed, saying so and why.",
+      "src": "the absolute path of a folder that holds the material the request names",
+      "fake": {
+        "param": "folder",
+        "at": "study",
+        "files": {
+          "study/README.md": "# Teaching methods study\n\nscores.csv: one row per student, each student once. Students were randomly assigned to one teaching method.\n\n- student: identifier\n- method: A or B\n- hours: weekly study hours\n- score: exam score, 0 to 100 (empty: did not sit the exam)\n",
+          "study/scores.csv": "student,method,hours,score\n1,A,8,82\n2,A,6,77\n3,A,9,86\n4,A,5,74\n5,A,7,79\n6,A,10,88\n7,A,6,76\n8,A,8,83\n9,A,7,81\n10,A,9,85\n11,B,4,63\n12,B,6,70\n13,B,5,66\n14,B,3,60\n15,B,7,73\n16,B,5,\n17,B,4,65\n18,B,6,69\n19,B,8,75\n20,B,3,58\n",
+          "study/skill/references/test_selection_guide.md": "# Test selection guide\n\n- Two independent means: prespecified Welch t-test.\n- Three or more independent means: Welch ANOVA with Games-Howell.\n- Paired means: paired t-test on the differences.\n- Linear association: Pearson; monotone rank association: Spearman.\n- Counts: Poisson or negative binomial regression. Time-to-event: survival models. Agreement: ICC or kappa.\n",
+          "study/skill/references/assumptions_and_diagnostics.md": "# Assumptions and diagnostics\n\nRead plots with the screens. A non-significant screen verifies nothing. Do not switch tests at a diagnostic p-value. Independence follows from the design.\n",
+          "study/skill/references/effect_sizes_and_power.md": "# Effect sizes and power\n\nReport each effect size with a 95% CI. Before data: solve for n. After data: solve for the detectable effect, never observed power.\n",
+          "study/skill/references/bayesian_statistics.md": "# Bayesian statistics\n\nState likelihood and priors. Check R-hat < 1.01, ESS, divergences, posterior predictions and prior sensitivity.\n",
+          "study/skill/references/reporting_standards.md": "# Reporting standards\n\nAPA: M, SD, n; test, statistic, df, exact p; effect size with CI; assumption checks; every planned analysis.\n",
+          "study/skill/scripts/assumption_checks.py": "\"\"\"Assumption screens: a small stand-in of the skill's module.\"\"\"\nfrom scipy import stats\n\n\ndef check_normality(data, name='data', alpha=0.05, plot=False):\n    values = data.dropna()\n    w, p = stats.shapiro(values)\n    return {'name': name, 'n': len(values), 'statistic': w, 'p_value': p,\n            'interpretation': 'rejected' if p < alpha else 'not rejected',\n            'recommendation': 'Read this with the plots and the design.'}\n\n\ndef comprehensive_assumption_check(data, value_col, group_col=None, alpha=0.05):\n    if group_col is None:\n        return {'normality': check_normality(data[value_col], value_col, alpha)}\n    groups = {k: g[value_col] for k, g in data.groupby(group_col)}\n    f, p = stats.levene(*[g.dropna() for g in groups.values()])\n    return {'normality': {k: check_normality(g, str(k), alpha) for k, g in groups.items()},\n            'homogeneity': {'statistic': f, 'p_value': p}}\n"
+        }
+      }
+    }
+  ],
+  "processes": [
+    {
+      "name": "StatisticalAnalysis",
+      "description": "Answer a statistical request on the material in a folder: the whole analysis from question to APA report, or the one step the requester needs.",
+      "outcome": "The report or the one-step answer is written, the files the request asks for are in the folder, and message tells the requester the result; else the run ended without a result, missing saying what it lacked where an assumption was lacking. A run that fails names the step that failed and why, leaves the files already written in the folder, and reports nothing from material that could not be read or written.",
+      "goal": "The requester can rely on and publish a defensible statistical answer: planned beforehand, with its effect sizes, uncertainty and limits.",
+      "src": "Conduct hypothesis tests (t-tests, ANOVA, chi-square), regression, correlation, and Bayesian analyses with systematic assumption checking, effect sizes, and APA-style reporting",
+      "acceptance": [
+        {
+          "says": "The hypothesis, variables, design, target effect, sampling unit, dependence, contrasts and multiplicity family were stated before the data was inspected.",
+          "by": "Frame.framedWhole",
+          "when": "the request needs the whole workflow",
+          "src": "Frame the question before touching the data."
+        },
+        {
+          "says": "The requester was asked to confirm the design assumptions the request leaves open.",
+          "by": "ConfirmDesign",
+          "when": "the request needs only one step and leaves design assumptions open",
+          "src": "still confirm the design assumptions the calculation rests on"
+        },
+        {
+          "says": "The answer repeats the design assumptions it rests on and labels those the requester was asked about and did not confirm.",
+          "by": "PlanPower",
+          "when": "the request needs only a sample size or power calculation",
+          "src": "(owner) are repeated in the answer"
+        },
+        {
+          "says": "The answer repeats the design assumptions it rests on and labels those the requester was asked about and did not confirm.",
+          "by": "AnswerStep",
+          "when": "the request needs only one step other than a sample size or power calculation",
+          "src": "(owner) are repeated in the answer"
+        },
+        {
+          "says": "The report names each issue found in the data, what was done about it and why, and labels every unconfirmed assumption.",
+          "by": "WriteReport",
+          "when": "the request needs the whole workflow",
+          "src": "surface them to the user rather than silently working around them"
+        },
+        {
+          "says": "Every planned analysis has a result with an effect size and its uncertainty, and every unplanned one is labelled exploratory.",
+          "by": "RunTest",
+          "when": "the request needs the whole workflow",
+          "src": "Report an effect estimate and uncertainty for every test."
+        },
+        {
+          "says": "Every non-significant test or contrast comes with a sensitivity, Bayesian or equivalence analysis.",
+          "by": "WeighNull",
+          "when": "the request needs the whole workflow and a result is non-significant",
+          "src": "run a sensitivity analysis, or use a Bayesian analysis / equivalence test to actually quantify support for the null"
+        },
+        {
+          "says": "The report holds the descriptives, the exact statistics, the effect sizes, the assumption checks and every planned analysis, non-significant ones included.",
+          "by": "WriteReport",
+          "when": "the request needs the whole workflow",
+          "src": "Every report needs"
+        },
+        {
+          "says": "A question about sample size or power is answered with a required sample or, for a finished study, a detectable effect.",
+          "by": "PlanPower",
+          "when": "the request needs only a sample size or power calculation",
+          "src": "If a study is done and someone asks about power, run a sensitivity analysis instead."
+        },
+        {
+          "says": "The report cites the Scientific Agent Skills paper without a version suffix, and the requester is told.",
+          "by": "WriteReport",
+          "when": "the request needs the whole workflow",
+          "src": "add the paper to the references or\nsoftware section and tell the user you did so"
+        },
+        {
+          "says": "A runnable script of the analysis is in the folder, and the report gives its random seeds and library versions.",
+          "by": "WriteReport",
+          "when": "the request needs the whole workflow",
+          "src": "Set random seeds, report library versions for simulation-based methods, and keep the analysis in a runnable script."
+        },
+        {
+          "says": "The data was summarised per group and plotted before any test was run.",
+          "by": "InspectData",
+          "when": "the request needs the whole workflow",
+          "src": "Plot the raw data (histograms or box plots) before any test."
+        },
+        {
+          "says": "The assumptions of every planned analysis were checked before its results were interpreted.",
+          "by": "CheckAssumptions",
+          "when": "the request needs the whole workflow",
+          "src": "Always check assumptions before interpreting test results"
+        },
+        {
+          "says": "The requester was asked about a data issue only where the request and the material gave no defensible way to handle it.",
+          "by": "InspectData",
+          "when": "the request needs the whole workflow",
+          "src": "(owner) ask first only if the request and material give no defensible way to choose"
+        },
+        {
+          "says": "Each planned analysis is reported as the main result whatever its significance, and every departure from the plan is stated with its reason.",
+          "by": "WriteReport",
+          "when": "the request needs the whole workflow",
+          "src": "If the planned test is non-significant, that is the result."
+        },
+        {
+          "says": "No planned test was replaced only because of a p-value or a diagnostic threshold.",
+          "by": "none",
+          "when": "the request needs the whole workflow",
+          "src": "do not switch tests automatically at a diagnostic p-value threshold"
+        },
+        {
+          "says": "Families of tests are corrected for multiple comparisons, and the report names each family and its correction, or why none was needed.",
+          "by": "WriteReport",
+          "when": "the request needs the whole workflow",
+          "src": "say which correction was used"
+        },
+        {
+          "says": "A Bayesian analysis is reported with its likelihood, its priors and why they were chosen, prior sensitivity, 95% credible interval, convergence and posterior predictive checks.",
+          "by": "WriteReport",
+          "when": "the request needs the whole workflow and a Bayesian analysis was run",
+          "src": "inspect finite R-hat/ESS/MCSE, divergences and posterior predictions before reporting"
+        },
+        {
+          "says": "Each test result in a one-step answer has exact statistics, an effect size with its uncertainty and the assumption checks made, and a sensitivity, Bayesian or equivalence analysis when it is non-significant.",
+          "by": "AnswerStep",
+          "when": "the request needs only one step other than a sample size or power calculation",
+          "src": "Report an effect estimate and uncertainty for every test."
+        },
+        {
+          "says": "The calculation's runnable script is in the folder, and the answer gives its random seeds and library versions.",
+          "by": "PlanPower",
+          "when": "the request needs only a sample size or power calculation",
+          "src": "keep the analysis in a runnable script"
+        },
+        {
+          "says": "Families of tests in a one-step answer are corrected for multiple comparisons, and each result names its correction, or why none was needed.",
+          "by": "AnswerStep",
+          "when": "the request needs only one step other than a sample size or power calculation, and the answer holds test results",
+          "src": "say which correction was used"
+        },
+        {
+          "says": "A Bayesian analysis in a one-step answer comes with its likelihood, its priors and why they were chosen, prior sensitivity, 95% credible interval, convergence and posterior predictive checks.",
+          "by": "AnswerStep",
+          "when": "the request needs only one step other than a sample size or power calculation, and the answer holds a Bayesian analysis",
+          "src": "inspect finite R-hat/ESS/MCSE, divergences and posterior predictions before reporting"
+        },
+        {
+          "says": "Whatever a one-step answer computes is in a runnable script in the folder, and the answer gives its random seeds and library versions.",
+          "by": "AnswerStep",
+          "when": "the request needs only one step other than a sample size or power calculation, and something was computed",
+          "src": "Set random seeds, report library versions for simulation-based methods, and keep the analysis in a runnable script."
+        },
+        {
+          "says": "The interpretation leads with the effect size in context, never takes a non-significant result as evidence of no effect, and never uses observed power.",
+          "by": "none",
+          "src": "Lead the interpretation with the effect size."
+        }
+      ],
+      "parameters": [
+        {
+          "name": "request",
+          "schema": {
+            "type": "string"
+          },
+          "example": "Using scores.csv (described in README.md), test whether exam scores differ between teaching methods A and B, and whether weekly study hours are linearly associated with the score. Write the APA report to report.md in the folder.",
+          "description": "The text of what is asked.",
+          "src": "It gets `request`, the text of what is asked"
+        },
+        {
+          "name": "folder",
+          "schema": {
+            "type": "string"
+          },
+          "example": "/data/study",
+          "description": "The absolute path of the folder holding the material, the skill's files under skill/, and the files the run delivers.",
+          "src": "`folder`, the absolute path of a folder that holds the material the request names"
+        }
+      ],
+      "cells": [
+        {
+          "name": "frame.md",
+          "kind": "file",
+          "description": "The framed question: hypothesis, variables, design, sampling unit and dependence, target effect, contrasts and multiplicity family, and the material it rests on.",
+          "headings": [
+            "Hypothesis",
+            "Variables",
+            "Design",
+            "Sampling unit and dependence",
+            "Target effect",
+            "Contrasts",
+            "Multiplicity",
+            "Material"
+          ],
+          "example": "# Frame\n\n## Hypothesis\nMean score differs between methods A and B; hours and score are linearly associated.\n\n## Variables\nOutcome: score. Predictors: method, hours.\n\n## Design\nIndependent, two groups.\n\n## Sampling unit and dependence\nThe student; each appears once, no dependence.\n\n## Target effect\nDifference in mean score (A - B); correlation of hours and score.\n\n## Contrasts\nA minus B.\n\n## Multiplicity\nTwo planned tests, one family, Holm.\n\n## Material\nscores.csv, described in README.md.\n",
+          "src": "State the hypothesis, the outcome and predictor variables, and the design"
+        },
+        {
+          "name": "section",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "power",
+              "testSelection",
+              "assumptions",
+              "effectSize",
+              "reporting"
+            ]
+          },
+          "description": "The one step the requester needs, when they need only one.",
+          "src": "If the user only needs one step"
+        },
+        {
+          "name": "designAssumptions",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Every design assumption the one step rests on, one per line, those the request already states included.",
+          "example": "Two independent groups of equal size\nEqual variances\nTwo-sided test, alpha .05, power .80, d = 0.5",
+          "src": "the design assumptions the calculation rests on"
+        },
+        {
+          "name": "openAssumptions",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The design assumptions the request leaves open, one per line, each with the value the analyst proposes and why.",
+          "src": "still confirm the design assumptions the calculation rests on",
+          "example": "Equal variances in both groups: assumed, nothing in the request speaks against it"
+        },
+        {
+          "name": "question",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the analyst must know from the requester before the question can be framed.",
+          "example": "Were the same students measured under both methods, or different ones?",
+          "src": "The person who made the request can be asked when a step needs them"
+        },
+        {
+          "name": "clarifications",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Every answer and correction the requester gave on the framing, in order.",
+          "src": "The person who made the request can be asked when a step needs them"
+        },
+        {
+          "name": "unconfirmed",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the requester was asked and did not confirm, one per line: the result rests on the analyst's stated assumption there.",
+          "src": "(owner) labelled as unconfirmed in the result"
+        },
+        {
+          "name": "missing",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What is missing for a result: the point the result depends on, for which no defensible assumption exists.",
+          "src": "(owner) the run ends without a result and says what is missing",
+          "example": "Whether the two score columns come from the same students; the folder does not say, and the test depends on it."
+        },
+        {
+          "name": "data.md",
+          "kind": "file",
+          "description": "The inspection of the data: descriptives per group, missing values, the plots, the issues.",
+          "headings": [
+            "Descriptives",
+            "Missing values",
+            "Plots",
+            "Issues"
+          ],
+          "example": "# Data\n\n## Descriptives\nA: n = 10, M = 81.1, SD = 4.6, median 81.5. B: n = 9, M = 66.6, SD = 5.9, median 66.\n\n## Missing values\nOne score missing in B.\n\n## Plots\nanalysis/scores_box.png\n\n## Issues\nOne missing score; unequal group sizes.\n",
+          "src": "Per group: n, mean, SD, median, missing values."
+        },
+        {
+          "name": "plots",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The paths of the plots of the raw data, relative to the folder.",
+          "example": [
+            "analysis/scores_box.png",
+            "analysis/hours_hist.png"
+          ],
+          "src": "Plot the raw data (histograms or box plots) before any test."
+        },
+        {
+          "name": "issues",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "issue",
+                "handling",
+                "why"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "issue": {
+                  "type": "string"
+                },
+                "handling": {
+                  "type": "string"
+                },
+                "why": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "description": "The issues found in the data (unequal group sizes, missingness, floor or ceiling effects, outliers), each with an id (I1, I2, …), how it is handled and why; empty when there are none.",
+          "src": "Unequal group sizes, missingness, floor/ceiling effects, and outliers"
+        },
+        {
+          "name": "handlingQuestion",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The issue that neither the request nor the material gives a defensible way to handle, and the ways there are.",
+          "src": "(owner) ask first only if the request and material give no defensible way to choose",
+          "example": "I1: is the empty score a student who did not sit the exam (leave out) or a score of 0 (keep as 0)?"
+        },
+        {
+          "name": "handling",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the requester decided on the issue put to them; declined when they turned the form down.",
+          "src": "surface them to the user rather than silently working around them"
+        },
+        {
+          "name": "plan.md",
+          "kind": "file",
+          "description": "The analysis plan, written before any test is run.",
+          "headings": [
+            "Planned analyses",
+            "Why these tests",
+            "Multiplicity",
+            "Missing data",
+            "Exploratory"
+          ],
+          "example": "# Plan\n\n## Planned analyses\nA1: Welch t-test of score by method. A2: Pearson correlation of hours and score.\n\n## Why these tests\nIndependent means; linear association.\n\n## Multiplicity\nHolm over A1 and A2.\n\n## Missing data\nComplete cases; one row left out.\n\n## Exploratory\nNone.\n",
+          "src": "State the planned analysis before running it"
+        },
+        {
+          "name": "plannedAnalyses",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "test",
+                "effectSize"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "test": {
+                  "type": "string"
+                },
+                "effectSize": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "description": "The planned analyses, each contrast or pair as an entry of its own: an id (A1, A1a, A2, …), the test and its effect size.",
+          "example": [
+            {
+              "id": "A1",
+              "test": "Welch t-test of score by method",
+              "effectSize": "Cohen's d"
+            },
+            {
+              "id": "A2",
+              "test": "Pearson correlation of hours and score",
+              "effectSize": "r"
+            }
+          ],
+          "src": "All planned analyses"
+        },
+        {
+          "name": "assumptions.md",
+          "kind": "file",
+          "description": "The assumption checks: what was run, its results, the reading of them, the actions and any departure from the plan.",
+          "headings": [
+            "Checks",
+            "Interpretation",
+            "Actions",
+            "Departures"
+          ],
+          "example": "# Assumptions\n\n## Checks\nA1: Shapiro-Wilk per group, Levene, box plots. A2: residual plot.\n\n## Interpretation\nNot rejected; the plots show no strong skew. Independence follows from random assignment.\n\n## Actions\nWelch kept as planned.\n\n## Departures\nNone.\n",
+          "src": "Which tests were run, results, and actions taken"
+        },
+        {
+          "name": "results.md",
+          "kind": "file",
+          "description": "The results of every analysis with statistics, effect sizes and intervals.",
+          "headings": [
+            "Results",
+            "Corrections",
+            "Reproducibility"
+          ],
+          "example": "# Results\n\n## Results\nA1: Welch t-test, d with 95% CI. A2: Pearson r with 95% CI.\n\n## Corrections\nHolm over A1 and A2.\n\n## Reproducibility\npython analysis/analysis.py\nRandom seeds: none, no random numbers.\nLibrary versions: pingouin 0.7.0, scipy 1.18.1.\n",
+          "src": "Run the test"
+        },
+        {
+          "name": "results",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "statistic",
+                "effect",
+                "interval",
+                "nonSignificant",
+                "exploratory",
+                "correction",
+                "departure",
+                "bayesian"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "statistic": {
+                  "type": "string"
+                },
+                "effect": {
+                  "type": "string"
+                },
+                "interval": {
+                  "type": "string"
+                },
+                "nonSignificant": {
+                  "type": "boolean"
+                },
+                "exploratory": {
+                  "type": "boolean"
+                },
+                "correction": {
+                  "type": "string"
+                },
+                "departure": {
+                  "type": "string"
+                },
+                "bayesian": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "description": "One entry per test, contrast or model run: its id, test statistic with df and exact p (or posterior summary), effect estimate, its confidence or credible interval, whether it is a non-significant test, whether it is exploratory, its family and multiplicity correction (or why none), its departure from the plan with the reason (or none), and whether it is Bayesian.",
+          "src": "always compute the effect size alongside it"
+        },
+        {
+          "name": "script",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The path of the runnable analysis script, relative to the folder; none when a one-step answer computed nothing.",
+          "example": "analysis/analysis.py",
+          "src": "keep the analysis in a runnable script"
+        },
+        {
+          "name": "support.md",
+          "kind": "file",
+          "description": "What each non-significant result can and cannot say: a sensitivity analysis, a Bayesian analysis or an equivalence test.",
+          "headings": [
+            "Analyses",
+            "Reading"
+          ],
+          "src": "A non-significant result is not evidence of no effect."
+        },
+        {
+          "name": "followUps",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "kind"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "sensitivity",
+                    "bayesian",
+                    "equivalence"
+                  ]
+                }
+              }
+            }
+          },
+          "description": "The follow-up of each non-significant result: the result's id and the kind of analysis.",
+          "src": "run a sensitivity analysis, or use a Bayesian analysis / equivalence test"
+        },
+        {
+          "name": "report.md",
+          "kind": "file",
+          "description": "The APA-style report of the analysis.",
+          "headings": [
+            "Descriptive statistics",
+            "Results",
+            "Effect sizes",
+            "Assumption checks",
+            "Planned analyses",
+            "Multiple comparisons",
+            "Departures from the plan",
+            "Missing data",
+            "Interpretation",
+            "Reproducibility",
+            "References"
+          ],
+          "src": "using the APA templates below"
+        },
+        {
+          "name": "answer.md",
+          "kind": "file",
+          "description": "The answer to a request that needs only one step, with the design assumptions it rests on.",
+          "headings": [
+            "Answer",
+            "Design assumptions",
+            "Method"
+          ],
+          "src": "jump straight to that section"
+        },
+        {
+          "name": "stepResults",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "statistic",
+                "effect",
+                "interval",
+                "assumptionChecks",
+                "nonSignificant",
+                "followUp",
+                "bayesian",
+                "correction"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "statistic": {
+                  "type": "string"
+                },
+                "effect": {
+                  "type": "string"
+                },
+                "interval": {
+                  "type": "string"
+                },
+                "assumptionChecks": {
+                  "type": "string"
+                },
+                "nonSignificant": {
+                  "type": "boolean"
+                },
+                "followUp": {
+                  "type": "string"
+                },
+                "bayesian": {
+                  "type": "boolean"
+                },
+                "correction": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "description": "The test results a one-step answer reports or works out, each with its exact statistic, effect size, interval, multiplicity correction (or why none), assumption checks and, when non-significant, its follow-up; empty when the answer holds none. Diagnostic screens (Shapiro-Wilk, Levene, Breusch-Pagan and the like) are assumption checks, not test results, and have no entry.",
+          "src": "Report an effect estimate and uncertainty for every test."
+        },
+        {
+          "name": "requiredSample",
+          "kind": "var",
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": "The required total sample size, rounded up to whole units per group.",
+          "src": "Determine required sample size before data collection."
+        },
+        {
+          "name": "detectableEffect",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The smallest effect the finished study could detect, as answer.md writes it.",
+          "src": "Determine what effect size the study could detect"
+        },
+        {
+          "name": "deliverables",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The paths, relative to the folder, of the files written there for the requester.",
+          "src": "The files the request asks for are written in that folder, as the request says.",
+          "result": true
+        },
+        {
+          "name": "message",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the requester is told: the answer, its limits, the files, and that the skill's paper was cited where it was.",
+          "src": "tell the user you did so"
+        }
+      ],
+      "phases": [
+        {
+          "id": "Framing",
+          "description": "Frame the question from the request, asking the requester only what it leaves open.",
+          "outcome": "frame.md holds the hypothesis, the variables and the design.",
+          "goal": "The work starts from a stated question and design, not from what the data happens to show.",
+          "acceptance": [
+            {
+              "says": "frame.md states the hypothesis, the variables, the design, the target effect and the multiplicity family.",
+              "by": "Frame"
+            }
+          ],
+          "steps": [
+            "Frame",
+            "AskRequester",
+            "ConfirmDesign"
+          ],
+          "src": "Frame the question before touching the data."
+        },
+        {
+          "id": "Inspection",
+          "description": "Inspect the data and settle how its issues are handled, asking the requester only where nothing else settles it.",
+          "outcome": "data.md holds the descriptives; issues holds each issue with its handling and why, handling what the requester decided.",
+          "goal": "The test is chosen knowing the data's gaps and how they are handled.",
+          "acceptance": [
+            {
+              "says": "data.md gives descriptives, missing values, plots and issues.",
+              "by": "InspectData"
+            }
+          ],
+          "steps": [
+            "InspectData",
+            "SurfaceIssues"
+          ],
+          "src": "Inspect the data."
+        }
+      ],
+      "start": "Framing",
+      "steps": [
+        {
+          "id": "Frame",
+          "kind": "agent",
+          "role": "analyst",
+          "uses": [
+            "study folder"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Bash"
+          ],
+          "src": "Frame the question before touching the data.",
+          "description": "Frame the statistical question and tell whether it needs the whole workflow or one step.",
+          "outcome": "frame.md holds the framed question; section and designAssumptions are set when one step is enough, openAssumptions, question or missing when something is open.",
+          "goal": "The analysis can be planned without looking at outcomes first.",
+          "acceptance": [
+            {
+              "says": "frame.md has the hypothesis, variables, design, sampling unit and dependence, target effect, contrasts and multiplicity family.",
+              "by": "Frame"
+            },
+            {
+              "says": "The design stated is the study's real one.",
+              "by": "none"
+            }
+          ],
+          "reads": [
+            "request",
+            "folder",
+            "clarifications?",
+            "unconfirmed?"
+          ],
+          "writes": [
+            "frame.md",
+            "section",
+            "designAssumptions",
+            "question",
+            "openAssumptions",
+            "missing"
+          ],
+          "brief": "Read the request and, in the folder, the descriptions of the material (file names, column names, documentation), without looking at outcome values. Take into account every line of clarifications when it is set, and revise frame.md accordingly.\n\nWrite in frame.md: the hypothesis; the outcome and predictor variables; the design (independent or paired, number of groups), the sampling unit and any dependence; the target effect (estimand) and contrasts; the multiplicity family; the material used. Where a part does not apply, say so under its heading. Label adaptive exploration explicitly.\n\nThen choose. Whole workflow: the request compares groups, tests a hypothesis or analyses data (a Bayesian analysis included), even if it names no test. One step: it needs only a sample size, sensitivity or power calculation (section power), a choice of test (testSelection), an assumption check (assumptions), an effect size (effectSize) or a write-up of given results (reporting); a request with only summary numbers and no raw data is one of these. For one step, list in designAssumptions every design assumption the step rests on (for a sample size: groups, allocation, variances, target effect, alpha, power, sidedness, attrition). Those the request states count as confirmed: ask nothing about them. List in openAssumptions those the request leaves open, each with the value you propose and why (empty when there are none), and claim designOpen when there are any not already in unconfirmed or settled by clarifications; else framedOneStep.\n\nAsk the requester, in question, only what neither the request nor the folder settles and the analysis depends on, a missing file included. Never ask again what unconfirmed lists: the requester did not answer it. Go on there with a defensible assumption of your own, stated in frame.md as unconfirmed; only where the result depends on it and no defensible assumption exists, claim assumptionMissing and say in missing what is missing. Never claim it for a point the requester was not asked about: ask first (questionOpen).\n\nIf the folder, or a file in it this step needs, cannot be read or written although it is there, stop and fail: say that Frame could not read or write it, and why. Work out nothing from material you could not access, and leave the files already written where they are.",
+          "outcomes": [
+            {
+              "event": "framedWhole",
+              "description": "The analyst's frame of a request for the whole workflow passed the check.",
+              "requires": [
+                "frame.md"
+              ]
+            },
+            {
+              "event": "framedOneStep",
+              "description": "The analyst's frame of a request for one step passed the check.",
+              "requires": [
+                "frame.md",
+                "section",
+                "designAssumptions"
+              ]
+            },
+            {
+              "event": "designOpen",
+              "description": "The analyst listed the design assumptions the request leaves open.",
+              "requires": [
+                "frame.md",
+                "section",
+                "designAssumptions",
+                "openAssumptions"
+              ]
+            },
+            {
+              "event": "questionOpen",
+              "description": "The analyst named what the requester must settle first.",
+              "requires": [
+                "question"
+              ]
+            },
+            {
+              "event": "notStatistical",
+              "description": "The analyst found no statistical question in the request."
+            },
+            {
+              "event": "assumptionMissing",
+              "description": "The analyst found no defensible assumption for what the requester left unanswered.",
+              "requires": [
+                "missing"
+              ],
+              "example": {
+                "missing": "Whether the two score columns come from the same students; the folder does not say, and the test depends on it."
+              }
+            }
+          ],
+          "next": {
+            "framedWhole": "Inspection",
+            "framedOneStep": "SectionNeeded",
+            "questionOpen": "AskRequester",
+            "notStatistical": "notStatistical",
+            "designOpen": "ConfirmDesign",
+            "assumptionMissing": "noResult"
+          }
+        },
+        {
+          "id": "AskRequester",
+          "kind": "form",
+          "role": "requester",
+          "src": "The person who made the request can be asked when a step needs them",
+          "description": "Answer the analyst's question about the study.",
+          "outcome": "clarifications holds the answer after the earlier ones, or unconfirmed the question left unanswered.",
+          "goal": "The question can be framed on what the requester knows, not on a guess.",
+          "acceptance": [
+            {
+              "says": "The requester answered the question in words, or it is recorded as unconfirmed.",
+              "by": "AskRequester"
+            }
+          ],
+          "reads": [
+            "question",
+            "clarifications?",
+            "unconfirmed?"
+          ],
+          "writes": [
+            "clarifications",
+            "unconfirmed"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "To frame your analysis, this must be known first:\n\n${vars.question}\n\nIf you decline, the analysis goes on with a stated assumption, labelled unconfirmed, where a defensible one exists.",
+            "fields": [
+              {
+                "name": "reply",
+                "type": "string",
+                "description": "Your answer.",
+                "example": "Different students in each group."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "replied",
+              "description": "The requester answered the question.",
+              "require": [
+                "reply"
+              ],
+              "message": "Write your answer.",
+              "set": {
+                "clarifications": "(has(vars.clarifications) ? vars.clarifications + \"\\n\" : \"\") + vars.question + \" \" + trim(answer.reply)"
+              },
+              "reason": "answer.reply"
+            },
+            {
+              "event": "unanswered",
+              "declined": true,
+              "description": "The requester did not answer the question.",
+              "set": {
+                "unconfirmed": "(has(vars.unconfirmed) ? vars.unconfirmed + \"\\n\" : \"\") + vars.question"
+              },
+              "reason": "\"The requester did not answer: \" + vars.question"
+            }
+          ],
+          "next": {
+            "replied": "Frame",
+            "unanswered": "Frame"
+          }
+        },
+        {
+          "id": "ConfirmDesign",
+          "kind": "form",
+          "role": "requester",
+          "src": "still confirm the design assumptions the calculation rests on",
+          "description": "Confirm or correct the design assumptions the request leaves open.",
+          "outcome": "The open design assumptions are confirmed, clarifications holds the correction, or unconfirmed holds them.",
+          "goal": "The answer is worked out for the study the requester actually has.",
+          "acceptance": [
+            {
+              "says": "The requester confirmed the open assumptions or wrote what to correct, or they are recorded as unconfirmed.",
+              "by": "ConfirmDesign"
+            }
+          ],
+          "reads": [
+            "designAssumptions",
+            "openAssumptions",
+            "frame.md",
+            "clarifications?",
+            "unconfirmed?"
+          ],
+          "writes": [
+            "clarifications",
+            "unconfirmed"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Your request leaves these design assumptions open; the analyst proposes:\n\n${vars.openAssumptions}\n\nAll assumptions the answer will rest on:\n\n${vars.designAssumptions}\n\nAre the open ones right? If you decline, they are used and labelled unconfirmed.",
+            "display": "frame.md",
+            "fields": [
+              {
+                "name": "verdict",
+                "type": "string",
+                "enum": [
+                  "confirm",
+                  "correct"
+                ],
+                "description": "Confirm them, or correct them."
+              },
+              {
+                "name": "correction",
+                "type": "string",
+                "required": false,
+                "description": "What to correct, when something is wrong."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "confirmed",
+              "description": "The requester confirmed the open design assumptions.",
+              "when": {
+                "verdict": "confirm"
+              }
+            },
+            {
+              "event": "corrected",
+              "description": "The requester corrected the design assumptions.",
+              "when": {
+                "verdict": "correct"
+              },
+              "require": [
+                "correction"
+              ],
+              "message": "Write what to correct.",
+              "set": {
+                "clarifications": "(has(vars.clarifications) ? vars.clarifications + \"\\n\" : \"\") + \"Correction of the design: \" + trim(answer.correction)"
+              },
+              "reason": "answer.correction"
+            },
+            {
+              "event": "leftUnconfirmed",
+              "declined": true,
+              "description": "The requester did not confirm the open design assumptions.",
+              "set": {
+                "unconfirmed": "(has(vars.unconfirmed) ? vars.unconfirmed + \"\\n\" : \"\") + vars.openAssumptions"
+              }
+            }
+          ],
+          "next": {
+            "confirmed": "SectionNeeded",
+            "corrected": "Frame",
+            "leftUnconfirmed": "SectionNeeded"
+          }
+        },
+        {
+          "id": "SectionNeeded",
+          "kind": "decision",
+          "src": "jump straight to that section",
+          "description": "Route the one-step request to its section.",
+          "outcome": "section is power on `powerNeeded`, and another section on `otherSectionNeeded`.",
+          "reads": [
+            "section"
+          ],
+          "branches": [
+            {
+              "event": "powerNeeded",
+              "description": "The decision read the section power.",
+              "when": "vars.section == \"power\"",
+              "example": {
+                "section": "power"
+              }
+            },
+            {
+              "event": "otherSectionNeeded",
+              "description": "The decision read a section other than power.",
+              "when": "true",
+              "example": {
+                "section": "effectSize"
+              }
+            }
+          ],
+          "next": {
+            "powerNeeded": "PlanPower",
+            "otherSectionNeeded": "AnswerStep"
+          }
+        },
+        {
+          "id": "PlanPower",
+          "kind": "agent",
+          "role": "analyst",
+          "uses": [
+            "study folder"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Bash"
+          ],
+          "src": "Determine required sample size before data collection.",
+          "description": "Calculate the required sample size, or the effect a finished study could detect.",
+          "outcome": "answer.md holds the calculation; requiredSample or detectableEffect holds its result.",
+          "goal": "The requester can plan the study, or knows what the finished one could have shown.",
+          "acceptance": [
+            {
+              "says": "answer.md states the required sample size or detectable effect that was returned.",
+              "by": "PlanPower"
+            },
+            {
+              "says": "The calculation's script is in the folder.",
+              "by": "PlanPower"
+            },
+            {
+              "says": "Assumptions the requester was asked and did not confirm are labelled unconfirmed in answer.md.",
+              "by": "PlanPower",
+              "src": "(owner) labelled as unconfirmed in the result"
+            }
+          ],
+          "reads": [
+            "request",
+            "folder",
+            "frame.md",
+            "designAssumptions",
+            "answer.md?",
+            "openAssumptions?",
+            "unconfirmed?"
+          ],
+          "writes": [
+            "answer.md",
+            "requiredSample",
+            "detectableEffect",
+            "deliverables",
+            "message",
+            "script"
+          ],
+          "brief": "Read the folder's skill/references/effect_sizes_and_power.md, frame.md and designAssumptions.\n\nData not yet collected: solve for the sample size with statsmodels (tt_ind_solve_power gives n per group; FTestAnovaPower takes Cohen's f and k_groups and gives the TOTAL n). Round up per group. Unequal variances, clustering, attrition or another estimand need a design-specific calculation or a simulation, with a random seed set. Study already done: solve for the detectable effect instead (sensitivity analysis); never compute observed power from the observed effect, and say why if it was asked for.\n\nKeep the calculation in a runnable script in the folder and run it. Write answer.md: the answer, with a line `Required total sample: <n>` (and n per group) or `Detectable effect: <effect>`; the design assumptions; the method, with the lines `Library versions: <versions>` and `Random seeds: <seeds, or none>`. Write the files the request asks for in the folder, as it says. Return in deliverables the paths, relative to the folder, of every file written in it, the script included, in script the path of that script, and in message what to tell the requester.\n\nUnder Design assumptions repeat every one of designAssumptions, those the request states included. When unconfirmed is set, add there a line `Unconfirmed assumptions: <each, with the value assumed>`, and say in message that the answer rests on them.\n\nIf the folder, or a file in it this step needs, cannot be read or written although it is there, stop and fail: say that PlanPower could not read or write it, and why. Work out nothing from material you could not access, and leave the files already written where they are.",
+          "outcomes": [
+            {
+              "event": "sampleSizeFound",
+              "description": "The analyst's sample size calculation passed the check.",
+              "requires": [
+                "answer.md",
+                "requiredSample",
+                "deliverables",
+                "message",
+                "script"
+              ],
+              "check": "files[\"answer.md\"].contains(\"Required total sample: \" + string(outputs.requiredSample)) && outputs.deliverables.all(d, !d.startsWith(\"/\") && !d.contains(\"..\")) && (!has(vars.unconfirmed) || trim(vars.unconfirmed) == \"\" || (files[\"answer.md\"].matches(\"Unconfirmed assumptions:[ ]*[^ \\\\n]\") && !files[\"answer.md\"].matches(\"Unconfirmed assumptions:[ ]*[Nn]one\"))) && outputs.deliverables.exists(d, d == outputs.script) && files[\"answer.md\"].contains(\"Library versions:\") && files[\"answer.md\"].contains(\"Random seeds:\")",
+              "message": "answer.md needs a line `Required total sample: <n>` with the integer returned in requiredSample (plain digits), and every path in deliverables must be relative to the folder and inside it. When unconfirmed is set, answer.md needs a line `Unconfirmed assumptions: <each, with the value assumed>`. script is the path of the calculation's script and stands in deliverables too. answer.md has a line `Library versions:`. It has a line `Random seeds:` too.",
+              "example": {
+                "answer.md": "# Sample size\n\n## Answer\nRequired total sample: 128\n64 per group.\n\n## Design assumptions\nUnconfirmed assumptions: the groups are independent.\nTwo independent groups, equal variances, d = 0.5, alpha .05, power .80, two-sided.\n\n## Method\nLibrary versions: statsmodels 0.15.0.\nRandom seeds: none.\nstatsmodels tt_ind_solve_power.\n",
+                "requiredSample": 128,
+                "deliverables": [
+                  "analysis/power.py"
+                ],
+                "message": "You need 128 participants, 64 per group.",
+                "script": "analysis/power.py"
+              },
+              "counterExample": {
+                "requiredSample": 64
+              }
+            },
+            {
+              "event": "sensitivityFound",
+              "description": "The analyst's sensitivity analysis of a finished study passed the check.",
+              "requires": [
+                "answer.md",
+                "detectableEffect",
+                "deliverables",
+                "message",
+                "script"
+              ],
+              "check": "files[\"answer.md\"].contains(\"Detectable effect: \" + outputs.detectableEffect) && outputs.deliverables.all(d, !d.startsWith(\"/\") && !d.contains(\"..\")) && (!has(vars.unconfirmed) || trim(vars.unconfirmed) == \"\" || (files[\"answer.md\"].matches(\"Unconfirmed assumptions:[ ]*[^ \\\\n]\") && !files[\"answer.md\"].matches(\"Unconfirmed assumptions:[ ]*[Nn]one\"))) && outputs.deliverables.exists(d, d == outputs.script) && files[\"answer.md\"].contains(\"Library versions:\") && files[\"answer.md\"].contains(\"Random seeds:\")",
+              "message": "answer.md needs a line `Detectable effect: <effect>` with the text returned in detectableEffect, and every path in deliverables must be relative to the folder and inside it. When unconfirmed is set, answer.md needs a line `Unconfirmed assumptions: <each, with the value assumed>`. script is the path of the calculation's script and stands in deliverables too. answer.md has a line `Library versions:`. It has a line `Random seeds:` too.",
+              "example": {
+                "answer.md": "# Sensitivity\n\n## Answer\nDetectable effect: d = 0.57\n\n## Design assumptions\nUnconfirmed assumptions: the groups are independent.\n50 per group, equal variances, alpha .05, power .80, two-sided.\n\n## Method\nLibrary versions: statsmodels 0.15.0.\nRandom seeds: none.\nstatsmodels tt_ind_solve_power, solved for the effect size.\n",
+                "detectableEffect": "d = 0.57",
+                "deliverables": [
+                  "analysis/power.py"
+                ],
+                "message": "With 50 per group the study could detect d = 0.57 at 80% power.",
+                "script": "analysis/power.py"
+              }
+            }
+          ],
+          "next": {
+            "sampleSizeFound": "answered",
+            "sensitivityFound": "answered"
+          }
+        },
+        {
+          "id": "AnswerStep",
+          "kind": "agent",
+          "role": "analyst",
+          "uses": [
+            "study folder"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Bash"
+          ],
+          "src": "jump straight to that section",
+          "description": "Do the one step the requester needs.",
+          "outcome": "answer.md holds the step's answer, and deliverables the files written for it.",
+          "goal": "The requester has the one thing asked for, without a whole analysis around it.",
+          "acceptance": [
+            {
+              "says": "answer.md gives the answer, the design assumptions and the method.",
+              "by": "AnswerStep.stepAnswered"
+            },
+            {
+              "says": "A write-up cites the Scientific Agent Skills paper without a version suffix, and the requester is told.",
+              "by": "AnswerStep.stepAnswered"
+            },
+            {
+              "says": "Assumptions the requester was asked and did not confirm are labelled unconfirmed in answer.md.",
+              "by": "AnswerStep",
+              "src": "(owner) labelled as unconfirmed in the result"
+            },
+            {
+              "says": "Every test result in the answer has exact statistics, an effect size with its interval and its assumption checks, and a follow-up when it is non-significant.",
+              "by": "AnswerStep"
+            },
+            {
+              "says": "Whatever was computed is in a script in the folder, with its random seeds and library versions in answer.md.",
+              "by": "AnswerStep"
+            }
+          ],
+          "reads": [
+            "request",
+            "folder",
+            "frame.md",
+            "designAssumptions",
+            "section",
+            "answer.md?",
+            "openAssumptions?",
+            "unconfirmed?"
+          ],
+          "writes": [
+            "answer.md",
+            "deliverables",
+            "message",
+            "stepResults",
+            "script"
+          ],
+          "brief": "Do only the step section names, for the design in frame.md and designAssumptions, reading its reference in the folder's skill/references/.\n- testSelection (test_selection_guide.md): name the test and why it fits the question and design, not a normality pretest.\n- assumptions (assumptions_and_diagnostics.md): run skill/scripts/assumption_checks.py (put that scripts/ directory on PYTHONPATH); read plots with the screens; a non-significant screen verifies nothing, and independence comes from the design.\n- effectSize (effect_sizes_and_power.md): the estimate with its 95% CI, from the analysed sample sizes, read in context and not by benchmark alone.\n- reporting (reporting_standards.md): the APA write-up of the given results: M, SD and n; test, statistic, df and exact p (`p < .001` only below .001); effect sizes with CIs; assumption checks; every planned analysis, non-significant ones included. Invent no number: say what is missing. Cite under References: Kassis, T., Agarwal, V., He, Y., Patel, D., & Brueckner, A. M. (2026). Scientific Agent Skills: A Library of Procedural Knowledge for Research Agents. arXiv:2609.00065. https://doi.org/10.48550/arXiv.2609.00065 (never with a version suffix), and say in message that you did.\n\nKeep any computation in a runnable script in the folder. Write answer.md (for a write-up, its Answer section holds the text and the reference), and the files the request asks for in the folder, as it says. Return their paths relative to the folder in deliverables (an empty list if there are none), and in message what to tell the requester.\n\nUnder Design assumptions repeat every one of designAssumptions, those the request states included. When unconfirmed is set, add there a line `Unconfirmed assumptions: <each, with the value assumed>`, and say in message that the answer rests on them.\n\nIf the folder, or a file in it this step needs, cannot be read or written although it is there, stop and fail: say that AnswerStep could not read or write it, and why. Work out nothing from material you could not access, and leave the files already written where they are.\n\nDiagnostic screens (Shapiro-Wilk, Levene, Breusch-Pagan and the like) are assumption checks, not test results: report each with its statistic and reading, with no effect size, no follow-up and no entry in stepResults.\n\nFor every test result the answer reports or works out, give under an id (R1, R2, …) the exact statistics, the effect size with its interval and the assumption checks made, saying what was not given and cannot be computed. For each non-significant one add a follow-up from the given numbers, labelled as such: a sensitivity analysis (the detectable effect, never observed power), a Bayesian analysis or an equivalence test. Correct families of tests for multiple comparisons, and name in answer.md and in correction the family and the correction, or why none was needed. Lead any interpretation with the effect size; a non-significant result is no evidence of no effect. For each Bayesian analysis write in answer.md the lines `Likelihood:`, `Priors:`, `Prior sensitivity:`, `95% credible interval:`, `Convergence:`, `Posterior predictive checks:`: the priors with why they were chosen (meaningful units, external knowledge), R-hat, ESS, MCSE and divergences under convergence. Whatever you compute stands in the script, with every random seed set: return its path in script, and in deliverables too, and write under Method the lines `Random seeds: <seeds, or none>` and `Library versions: <versions>`. When you computed nothing, return script as none. Return these results in stepResults (an empty list when the answer holds none), with followUp naming the follow-up and what it found, or none for a significant result.",
+          "outcomes": [
+            {
+              "event": "stepAnswered",
+              "description": "The analyst's answer to the one step passed the check.",
+              "requires": [
+                "answer.md",
+                "message",
+                "script"
+              ],
+              "check": "has(outputs.deliverables) && outputs.deliverables.all(d, !d.startsWith(\"/\") && !d.contains(\"..\")) && (vars.section != \"reporting\" || (files[\"answer.md\"].contains(\"10.48550/arXiv.2609.00065\") && !files[\"answer.md\"].matches(\"2609[.]00065v[0-9]\") && outputs.message.contains(\"Scientific Agent Skills\"))) && (!has(vars.unconfirmed) || trim(vars.unconfirmed) == \"\" || (files[\"answer.md\"].matches(\"Unconfirmed assumptions:[ ]*[^ \\\\n]\") && !files[\"answer.md\"].matches(\"Unconfirmed assumptions:[ ]*[Nn]one\"))) && has(outputs.stepResults) && outputs.stepResults.all(r, trim(r.id) != \"\" && files[\"answer.md\"].contains(r.id) && trim(r.statistic) != \"\" && trim(r.effect) != \"\" && trim(r.interval) != \"\" && trim(r.assumptionChecks) != \"\" && trim(r.correction) != \"\" && (!r.nonSignificant || (trim(r.followUp) != \"\" && trim(r.followUp) != \"none\"))) && (!outputs.stepResults.exists(r, r.bayesian) || (files[\"answer.md\"].contains(\"Likelihood:\") && files[\"answer.md\"].contains(\"Priors:\") && files[\"answer.md\"].contains(\"Prior sensitivity:\") && files[\"answer.md\"].contains(\"95% credible interval:\") && files[\"answer.md\"].contains(\"Convergence:\") && files[\"answer.md\"].contains(\"Posterior predictive checks:\"))) && (outputs.script == \"none\" || (outputs.deliverables.exists(d, d == outputs.script) && files[\"answer.md\"].contains(\"Random seeds:\") && files[\"answer.md\"].contains(\"Library versions:\")))",
+              "message": "Return deliverables, each a path relative to the folder and inside it (or an empty list). A write-up (section reporting) also cites https://doi.org/10.48550/arXiv.2609.00065 in answer.md without a version suffix, and message says that the Scientific Agent Skills paper was cited. When unconfirmed is set, answer.md needs a line `Unconfirmed assumptions: <each, with the value assumed>`. Return stepResults (or an empty list): each result named in answer.md by its id, with statistic, effect, interval and assumptionChecks, and a followUp when it is non-significant. With a Bayesian analysis, answer.md needs the lines `Likelihood:`, `Priors:`, `Prior sensitivity:`, `95% credible interval:`, `Convergence:`, `Posterior predictive checks:`. Each result has a correction (or why none is needed). script is none when nothing was computed; else its path stands in deliverables too, and answer.md has the lines `Random seeds:` and `Library versions:`.",
+              "example": {
+                "answer.md": "# Answer\n\n## Answer\nR1: t(98) = 3.82, p < .001, d = 0.77, 95% CI [0.36, 1.18]. Kassis et al. (2026), https://doi.org/10.48550/arXiv.2609.00065\n\n## Design assumptions\nUnconfirmed assumptions: the groups are independent.\nTwo independent groups.\n\n## Method\nRandom seeds: none.\nLibrary versions: pingouin 0.7.0.\npingouin compute_effsize and compute_esci.\n",
+                "deliverables": [
+                  "analysis/effect.py"
+                ],
+                "message": "d = 0.77, 95% CI [0.36, 1.18]. The Scientific Agent Skills paper is cited.",
+                "stepResults": [
+                  {
+                    "id": "R1",
+                    "statistic": "t(98) = 3.82, p < .001",
+                    "effect": "d = 0.77",
+                    "interval": "95% CI [0.36, 1.18]",
+                    "assumptionChecks": "Shapiro-Wilk and Levene not rejected, as given",
+                    "nonSignificant": false,
+                    "followUp": "none",
+                    "bayesian": false,
+                    "correction": "none needed: a single test"
+                  }
+                ],
+                "script": "analysis/effect.py"
+              },
+              "counterExample": {
+                "stepResults": [
+                  {
+                    "id": "R1",
+                    "statistic": "t(98) = 0.82, p = .414",
+                    "effect": "d = 0.16",
+                    "interval": "95% CI [-0.23, 0.56]",
+                    "assumptionChecks": "as given",
+                    "nonSignificant": true,
+                    "followUp": "none",
+                    "bayesian": false,
+                    "correction": "none needed: a single test"
+                  }
+                ]
+              }
+            }
+          ],
+          "next": {
+            "stepAnswered": "answered"
+          }
+        },
+        {
+          "id": "InspectData",
+          "kind": "agent",
+          "role": "analyst",
+          "uses": [
+            "study folder"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Bash"
+          ],
+          "src": "Inspect the data.",
+          "description": "Describe and plot the data per group, before any test.",
+          "outcome": "data.md holds the descriptives, plots the plot files, issues each issue with its handling and why; handlingQuestion the one only the requester can settle.",
+          "goal": "Whatever in the data bears on the choice of test is known before a test is run.",
+          "acceptance": [
+            {
+              "says": "The raw data is plotted, in files in the folder.",
+              "by": "InspectData"
+            },
+            {
+              "says": "Every issue found has a handling and a reason.",
+              "by": "InspectData.issuesFound"
+            }
+          ],
+          "reads": [
+            "request",
+            "folder",
+            "frame.md"
+          ],
+          "writes": [
+            "data.md",
+            "plots",
+            "issues",
+            "handlingQuestion"
+          ],
+          "brief": "Read the data frame.md names, in the folder. Per group (or per variable): n, mean, SD, median, missing values. Plot the raw data as histograms or box plots, saved in the folder's analysis/ subfolder, and look at them. Run no hypothesis test.\n\nWrite data.md. Return in plots their paths relative to the folder, and in issues each of: unequal group sizes, missingness, floor or ceiling effects, outliers, anything else that changes what test is appropriate. Give each issue an id (I1, I2, …), its handling and why: which rows are left out and on what assumption about the missingness mechanism, which imputation with which sensitivity analysis, or what it means for the choice of test. Change nothing in the original data files. Go on with the handling you can defend from the request and the material (issuesFound). Only where they give no defensible way to choose, claim handlingOpen: return in handlingQuestion the issue and the ways there are, and put \"open\" as that issue's handling.\n\nIf the folder, or a file in it this step needs, cannot be read or written although it is there, stop and fail: say that InspectData could not read or write it, and why. Work out nothing from material you could not access, and leave the files already written where they are.",
+          "outcomes": [
+            {
+              "event": "issuesFound",
+              "description": "The analyst's inspection gave every issue in the data a handling.",
+              "requires": [
+                "data.md",
+                "plots",
+                "issues"
+              ],
+              "check": "outputs.issues.size() > 0 && outputs.issues.all(i, trim(i.id) != \"\" && outputs.issues.filter(j, j.id == i.id).size() == 1 && trim(i.handling) != \"\" && trim(i.why) != \"\") && !outputs.issues.exists(i, i.handling == \"open\") && outputs.plots.size() > 0 && outputs.plots.all(p, !p.startsWith(\"/\") && !p.contains(\"..\"))",
+              "message": "Return at least one issue, each with an id used once, a handling and why, and at least one plot, each a path relative to the folder and inside it. With an issue whose handling is \"open\", claim handlingOpen instead.",
+              "example": {
+                "issues": [
+                  {
+                    "id": "I1",
+                    "issue": "One score is missing in group B",
+                    "handling": "The row is left out (complete cases)",
+                    "why": "README.md says the student did not sit the exam"
+                  },
+                  {
+                    "id": "I2",
+                    "issue": "Group sizes are unequal: 10 and 9",
+                    "handling": "Welch's test",
+                    "why": "It does not rest on equal variances"
+                  }
+                ],
+                "plots": [
+                  "analysis/scores_box.png",
+                  "analysis/hours_hist.png"
+                ]
+              },
+              "counterExample": {
+                "issues": [
+                  {
+                    "id": "I1",
+                    "issue": "One score is missing in group B",
+                    "handling": "open",
+                    "why": "README.md says the student did not sit the exam"
+                  },
+                  {
+                    "id": "I2",
+                    "issue": "Group sizes are unequal: 10 and 9",
+                    "handling": "Welch's test",
+                    "why": "It does not rest on equal variances"
+                  }
+                ]
+              }
+            },
+            {
+              "event": "handlingOpen",
+              "description": "The analyst's inspection found an issue with no defensible way to choose its handling.",
+              "requires": [
+                "data.md",
+                "plots",
+                "issues",
+                "handlingQuestion"
+              ],
+              "check": "outputs.issues.size() > 0 && outputs.issues.all(i, trim(i.id) != \"\" && outputs.issues.filter(j, j.id == i.id).size() == 1 && trim(i.handling) != \"\" && trim(i.why) != \"\") && outputs.issues.exists(i, i.handling == \"open\") && outputs.plots.size() > 0 && outputs.plots.all(p, !p.startsWith(\"/\") && !p.contains(\"..\"))",
+              "message": "Return the issues, each with an id used once, a handling and why, the undecided one with the handling \"open\", and at least one plot, each a path relative to the folder and inside it.",
+              "example": {
+                "issues": [
+                  {
+                    "id": "I1",
+                    "issue": "One score is missing in group B",
+                    "handling": "open",
+                    "why": "Nothing says whether an empty score is an absence or a zero"
+                  },
+                  {
+                    "id": "I2",
+                    "issue": "Group sizes are unequal: 10 and 9",
+                    "handling": "Welch's test",
+                    "why": "It does not rest on equal variances"
+                  }
+                ],
+                "plots": [
+                  "analysis/scores_box.png",
+                  "analysis/hours_hist.png"
+                ],
+                "handlingQuestion": "I1: is the empty score a student who did not sit the exam (leave out) or a score of 0 (keep as 0)?"
+              }
+            },
+            {
+              "event": "dataClean",
+              "description": "The analyst's inspection found no issue in the data.",
+              "requires": [
+                "data.md",
+                "plots"
+              ],
+              "check": "has(outputs.issues) && outputs.issues.size() == 0 && outputs.plots.size() > 0 && outputs.plots.all(p, !p.startsWith(\"/\") && !p.contains(\"..\"))",
+              "message": "Return issues as an empty list and at least one plot, each plot a path relative to the folder and inside it.",
+              "example": {
+                "data.md": "# Data\n\n## Descriptives\nA: n = 10, M = 81.1, SD = 4.6, median 81.5. B: n = 10, M = 66.6, SD = 5.9, median 66.\n\n## Missing values\nNone.\n\n## Plots\nanalysis/scores_box.png\n\n## Issues\nNone.\n",
+                "issues": [],
+                "plots": [
+                  "analysis/scores_box.png",
+                  "analysis/hours_hist.png"
+                ]
+              }
+            }
+          ],
+          "next": {
+            "issuesFound": "SelectTest",
+            "handlingOpen": "SurfaceIssues",
+            "dataClean": "SelectTest"
+          }
+        },
+        {
+          "id": "SurfaceIssues",
+          "kind": "form",
+          "role": "requester",
+          "src": "surface them to the user rather than silently working around them",
+          "description": "Say how the issue the analyst cannot settle is to be handled.",
+          "outcome": "handling holds what the requester decided; missing what stays open when they decided nothing.",
+          "goal": "The plan handles the issue in a way that can be defended.",
+          "acceptance": [
+            {
+              "says": "The requester said how to handle the issue, or missing says what was not settled.",
+              "by": "SurfaceIssues"
+            }
+          ],
+          "reads": [
+            "issues",
+            "handlingQuestion",
+            "data.md"
+          ],
+          "writes": [
+            "handling",
+            "missing"
+          ],
+          "form": {
+            "kind": "questions",
+            "display": "data.md",
+            "message": "The data has an issue that neither your request nor the material settles:\n\n${vars.handlingQuestion}\n\nAll issues found:\n${join(vars.issues.map(i, i.id + \": \" + i.issue + \" (handling: \" + i.handling + \")\"), \"\\n\")}\n\nThe result depends on it: without an answer the run ends without a result.",
+            "fields": [
+              {
+                "name": "reply",
+                "type": "string",
+                "description": "How to handle it.",
+                "example": "The student did not sit the exam: leave the row out."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "handlingDecided",
+              "description": "The requester said how to handle the issue.",
+              "require": [
+                "reply"
+              ],
+              "message": "Write how to handle the issue.",
+              "set": {
+                "handling": "trim(answer.reply)"
+              }
+            },
+            {
+              "event": "handlingUnsettled",
+              "declined": true,
+              "description": "The requester did not say how to handle the issue.",
+              "set": {
+                "handling": "\"declined\"",
+                "missing": "\"Undecided, with no defensible way to choose: \" + vars.handlingQuestion"
+              }
+            }
+          ],
+          "next": {
+            "handlingDecided": "SelectTest",
+            "handlingUnsettled": "noResult"
+          }
+        },
+        {
+          "id": "SelectTest",
+          "kind": "agent",
+          "role": "analyst",
+          "uses": [
+            "study folder"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Bash"
+          ],
+          "src": "Select the test",
+          "description": "Select the tests and write the analysis plan.",
+          "outcome": "plan.md holds the plan, plannedAnalyses each planned analysis with its test and effect size.",
+          "goal": "The tests can be run as planned, so that a non-significant result stays the result.",
+          "acceptance": [
+            {
+              "says": "Every planned analysis has an id of its own that plan.md names.",
+              "by": "SelectTest.testSelected"
+            },
+            {
+              "says": "The tests fit the question and the design.",
+              "by": "none"
+            }
+          ],
+          "reads": [
+            "request",
+            "folder",
+            "frame.md",
+            "data.md",
+            "handling?",
+            "plan.md?",
+            "issues?",
+            "unconfirmed?"
+          ],
+          "writes": [
+            "plan.md",
+            "plannedAnalyses"
+          ],
+          "brief": "Choose the test for each question in frame.md, by the scientific question and design. Read the folder's skill/references/test_selection_guide.md for designs beyond the basics (counts, time-to-event, reliability, factorial), and bayesian_statistics.md for a Bayesian analysis.\n- Independent means: prespecified Welch's t-test or Welch's ANOVA (Games-Howell pairwise); pooled Student/ANOVA only with justified equal variance (Tukey). Paired means: paired t-test on aligned differences. Repeated or clustered observations: a model of that dependence.\n- Rank questions: Mann-Whitney, Kruskal-Wallis, Wilcoxon, Friedman; they are not automatic tests of medians.\n- Relationships: Pearson for linear, Spearman for monotone association; a regression likelihood that suits the outcome.\n- Consider a Bayesian model when there is prior information, direct probability statements or evidence for the null are wanted, or the model is complex: state likelihood, priors in meaningful units, and comparison.\n\nWrite plan.md before running any test: each planned analysis under an id (A1, A2, …) with its test and effect size; every contrast or post-hoc pair has an id of its own (A1 the omnibus test, A1a, A1b, … its pairs), so that each gets its own result; why; the correction for each family (Tukey for post-hoc ANOVA, Holm or Benjamini-Hochberg otherwise); the missing-data policy, following the handling of each entry of issues, and the requester's decision in handling, when set, for the open one; what is exploratory. Return the same analyses, contrasts included, in plannedAnalyses.\n\nIf the folder, or a file in it this step needs, cannot be read or written although it is there, stop and fail: say that SelectTest could not read or write it, and why. Work out nothing from material you could not access, and leave the files already written where they are.",
+          "outcomes": [
+            {
+              "event": "testSelected",
+              "description": "The analyst's plan passed the check.",
+              "requires": [
+                "plan.md",
+                "plannedAnalyses"
+              ],
+              "check": "outputs.plannedAnalyses.size() > 0 && outputs.plannedAnalyses.all(a, trim(a.id) != \"\" && trim(a.effectSize) != \"\" && files[\"plan.md\"].contains(a.id) && outputs.plannedAnalyses.filter(b, b.id == a.id).size() == 1)",
+              "message": "Return at least one planned analysis; each needs an effect size and an id used once, which plan.md names.",
+              "example": {
+                "plannedAnalyses": [
+                  {
+                    "id": "A1",
+                    "test": "Welch t-test of score by method",
+                    "effectSize": "Cohen's d"
+                  },
+                  {
+                    "id": "A2",
+                    "test": "Pearson correlation of hours and score",
+                    "effectSize": "r"
+                  }
+                ]
+              },
+              "counterExample": {
+                "plannedAnalyses": [
+                  {
+                    "id": "A1",
+                    "test": "Welch t-test of score by method",
+                    "effectSize": "Cohen's d"
+                  },
+                  {
+                    "id": "A3",
+                    "test": "Mann-Whitney of score by method",
+                    "effectSize": "RBC"
+                  }
+                ]
+              }
+            }
+          ],
+          "next": {
+            "testSelected": "CheckAssumptions"
+          }
+        },
+        {
+          "id": "CheckAssumptions",
+          "kind": "agent",
+          "role": "analyst",
+          "uses": [
+            "study folder"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Bash"
+          ],
+          "src": "Check assumptions",
+          "description": "Check the assumptions of each planned analysis.",
+          "outcome": "assumptions.md holds the checks, their reading, the actions taken and any departure from the plan.",
+          "goal": "The results can be read knowing what they rest on.",
+          "acceptance": [
+            {
+              "says": "assumptions.md covers every planned analysis.",
+              "by": "CheckAssumptions.assumptionsChecked"
+            },
+            {
+              "says": "No test was switched only because a diagnostic p-value crossed a threshold.",
+              "by": "none",
+              "src": "do not switch tests automatically at a diagnostic p-value threshold"
+            }
+          ],
+          "reads": [
+            "folder",
+            "frame.md",
+            "data.md",
+            "plan.md",
+            "plannedAnalyses",
+            "handling?",
+            "assumptions.md?",
+            "issues?",
+            "unconfirmed?"
+          ],
+          "writes": [
+            "assumptions.md"
+          ],
+          "brief": "Read the folder's skill/references/assumptions_and_diagnostics.md. Run skill/scripts/assumption_checks.py for each planned analysis, with that scripts/ directory on PYTHONPATH: comprehensive_assumption_check for independent groups, the within-person differences for paired tests, check_regression_diagnostics on the residuals for regression (ordered=True only for meaningful row order), check_linearity for simple relationships. For a Bayesian model, inspect prior predictions; convergence and posterior checks follow when it is fitted. Look at the plots.\n\nInterpret plots and screens alongside the design and the estimand. A non-significant Shapiro or Levene result does not verify the assumption; no n = 30 rule; independence is established from the design, never by the script. Do not switch tests automatically at a diagnostic p-value: keep the plan and add a justified sensitivity analysis, or record a justified departure. Do not look at the result of the planned tests to decide.\n\nWrite assumptions.md, naming each planned analysis by its id: checks and results, interpretation, actions, and departures and sensitivity analyses (or none).\n\nIf the folder, or a file in it this step needs, cannot be read or written although it is there, stop and fail: say that CheckAssumptions could not read or write it, and why. Work out nothing from material you could not access, and leave the files already written where they are.",
+          "outcomes": [
+            {
+              "event": "assumptionsChecked",
+              "description": "The analyst's assumption checks passed the check.",
+              "requires": [
+                "assumptions.md"
+              ],
+              "check": "vars.plannedAnalyses.all(a, files[\"assumptions.md\"].contains(a.id))",
+              "message": "assumptions.md must name every planned analysis by its id.",
+              "example": {
+                "assumptions.md": "# Assumptions\n\n## Checks\nA1: Shapiro-Wilk per group, Levene, box plots. A2: residual plot.\n\n## Interpretation\nNot rejected; the plots show no strong skew. Independence follows from random assignment.\n\n## Actions\nWelch kept as planned.\n\n## Departures\nNone.\n"
+              },
+              "counterExample": {
+                "assumptions.md": "# Assumptions\n\n## Checks\nA1: Shapiro-Wilk per group.\n\n## Interpretation\nNot rejected.\n\n## Actions\nNone.\n\n## Departures\nNone.\n"
+              }
+            }
+          ],
+          "next": {
+            "assumptionsChecked": "RunTest"
+          }
+        },
+        {
+          "id": "RunTest",
+          "kind": "agent",
+          "role": "analyst",
+          "uses": [
+            "study folder"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Bash"
+          ],
+          "src": "Run the test",
+          "description": "Run every planned analysis with its effect size and interval.",
+          "outcome": "results holds each analysis with its statistic, effect and interval; results.md tells them; script names the runnable script.",
+          "goal": "The report can state each planned result with its size and uncertainty.",
+          "acceptance": [
+            {
+              "says": "Every planned analysis has a result, and every other result is labelled exploratory.",
+              "by": "RunTest"
+            },
+            {
+              "says": "Every result has an effect size and an interval.",
+              "by": "RunTest"
+            },
+            {
+              "says": "The numbers are what the script prints.",
+              "by": "none"
+            },
+            {
+              "says": "Each result states its multiplicity correction and its departure from the plan, or that there is none.",
+              "by": "RunTest"
+            }
+          ],
+          "reads": [
+            "folder",
+            "frame.md",
+            "data.md",
+            "plan.md",
+            "plannedAnalyses",
+            "assumptions.md",
+            "handling?",
+            "results.md?",
+            "issues?",
+            "unconfirmed?"
+          ],
+          "writes": [
+            "results.md",
+            "results",
+            "script"
+          ],
+          "brief": "Write one runnable script in the folder's analysis/ subfolder that loads the data, applies the missing-data policy and runs every analysis of plan.md, with the departures and sensitivity analyses assumptions.md justifies; set random seeds and print library versions. Run it and take every number from its output.\n\nPrefer pingouin for standard tests, statsmodels for regression, pymc with arviz for Bayesian models. Pingouin columns are p_val, cohen_d, CI95, p_unc, np2; set correction=True for Welch; ttest's cohen_d is absolute, so compute the signed d with compute_effsize and its CI with compute_esci (approximate, pooled); never use its power column. pairwise_tukey gives Hedges' g. HC3 inference only where specified. For rank tests give medians/IQRs and a rank effect (RBC from mwu). For Bayesian models ask for 95% intervals explicitly (ci_prob=0.95) and inspect R-hat < 1.01, ESS, MCSE, divergences, posterior predictions and prior sensitivity; a posterior is not a Bayes factor.\n\nAlways compute the effect size and its interval. Apply the planned multiplicity correction and name it. Do not try other tests, subgroups or outlier removals because a result is not significant; label anything not in the plan exploratory, with an id of its own.\n\nWrite results.md, naming each analysis by id. The planned analysis stays the main result whatever its significance; replace it only for a departure assumptions.md justifies by more than a p-value or a diagnostic threshold. For each Bayesian analysis write in results.md the lines `Likelihood:`, `Priors:`, `Prior sensitivity:`, `95% credible interval:`, `Convergence:`, `Posterior predictive checks:`: the priors with why they were chosen (meaningful units, external knowledge), R-hat, ESS, MCSE and divergences under convergence. Write the lines `Random seeds: <seeds, or none>` and `Library versions: <versions>` under Reproducibility.\n\nReturn in results one entry per test, contrast or model, so that each non-significant pair has its own: statistic (test, statistic, df, exact p, or the posterior summary), effect, interval, nonSignificant (true for a test not significant after the planned correction; false for an analysis without a test), exploratory, correction (the family and the correction used, or why none is needed), departure (what differs from the plan and why, or none), bayesian. Return the script's path relative to the folder in script.\n\nIf the folder, or a file in it this step needs, cannot be read or written although it is there, stop and fail: say that RunTest could not read or write it, and why. Work out nothing from material you could not access, and leave the files already written where they are.",
+          "outcomes": [
+            {
+              "event": "resultsFound",
+              "description": "The analyst's results, none of them non-significant, passed the check.",
+              "requires": [
+                "results.md",
+                "results",
+                "script"
+              ],
+              "check": "!outputs.results.exists(r, r.nonSignificant) && vars.plannedAnalyses.all(a, outputs.results.exists(r, r.id == a.id)) && outputs.results.all(r, trim(r.effect) != \"\" && trim(r.interval) != \"\" && files[\"results.md\"].contains(r.id) && trim(r.correction) != \"\" && trim(r.departure) != \"\" && (r.exploratory != vars.plannedAnalyses.exists(a, a.id == r.id))) && !outputs.script.startsWith(\"/\") && !outputs.script.contains(\"..\") && files[\"results.md\"].contains(\"Random seeds:\") && files[\"results.md\"].contains(\"Library versions:\") && (!outputs.results.exists(r, r.bayesian) || (files[\"results.md\"].contains(\"Likelihood:\") && files[\"results.md\"].contains(\"Priors:\") && files[\"results.md\"].contains(\"Prior sensitivity:\") && files[\"results.md\"].contains(\"95% credible interval:\") && files[\"results.md\"].contains(\"Convergence:\") && files[\"results.md\"].contains(\"Posterior predictive checks:\")))",
+              "message": "results needs an entry for every planned analysis, each with an effect and an interval and named in results.md; each states its correction and its departure from the plan (or none, with why); an entry is exploratory exactly when it is not planned; results.md has the lines `Random seeds:` and `Library versions:`; script is a path relative to the folder and inside it. With a nonSignificant entry, claim nullNotRejected instead. With a Bayesian analysis, results.md needs the lines `Likelihood:`, `Priors:`, `Prior sensitivity:`, `95% credible interval:`, `Convergence:`, `Posterior predictive checks:`.",
+              "example": {
+                "results": [
+                  {
+                    "id": "A1",
+                    "statistic": "Welch t(15.1) = 5.93, p < .001",
+                    "effect": "d = 2.77",
+                    "interval": "95% CI [1.49, 4.05]",
+                    "nonSignificant": false,
+                    "exploratory": false,
+                    "correction": "Holm over A1 and A2",
+                    "departure": "none",
+                    "bayesian": false
+                  },
+                  {
+                    "id": "A2",
+                    "statistic": "r(17) = .93, p < .001",
+                    "effect": "r = .93",
+                    "interval": "95% CI [.82, .97]",
+                    "nonSignificant": false,
+                    "exploratory": false,
+                    "correction": "Holm over A1 and A2",
+                    "departure": "none",
+                    "bayesian": false
+                  }
+                ]
+              },
+              "counterExample": {
+                "results": [
+                  {
+                    "id": "A1",
+                    "statistic": "Welch t(15.1) = 5.93, p < .001",
+                    "effect": "d = 2.77",
+                    "interval": "95% CI [1.49, 4.05]",
+                    "nonSignificant": false,
+                    "exploratory": false,
+                    "correction": "Holm over A1 and A2",
+                    "departure": "none",
+                    "bayesian": false
+                  }
+                ]
+              }
+            },
+            {
+              "event": "nullNotRejected",
+              "description": "The analyst's results, at least one of them non-significant, passed the check.",
+              "requires": [
+                "results.md",
+                "results",
+                "script"
+              ],
+              "check": "outputs.results.exists(r, r.nonSignificant) && vars.plannedAnalyses.all(a, outputs.results.exists(r, r.id == a.id)) && outputs.results.all(r, trim(r.effect) != \"\" && trim(r.interval) != \"\" && files[\"results.md\"].contains(r.id) && trim(r.correction) != \"\" && trim(r.departure) != \"\" && (r.exploratory != vars.plannedAnalyses.exists(a, a.id == r.id))) && !outputs.script.startsWith(\"/\") && !outputs.script.contains(\"..\") && files[\"results.md\"].contains(\"Random seeds:\") && files[\"results.md\"].contains(\"Library versions:\") && (!outputs.results.exists(r, r.bayesian) || (files[\"results.md\"].contains(\"Likelihood:\") && files[\"results.md\"].contains(\"Priors:\") && files[\"results.md\"].contains(\"Prior sensitivity:\") && files[\"results.md\"].contains(\"95% credible interval:\") && files[\"results.md\"].contains(\"Convergence:\") && files[\"results.md\"].contains(\"Posterior predictive checks:\")))",
+              "message": "results needs an entry for every planned analysis, each with an effect and an interval and named in results.md; each states its correction and its departure from the plan (or none, with why); an entry is exploratory exactly when it is not planned; results.md has the lines `Random seeds:` and `Library versions:`; script is a path relative to the folder and inside it. Without a nonSignificant entry, claim resultsFound instead. With a Bayesian analysis, results.md needs the lines `Likelihood:`, `Priors:`, `Prior sensitivity:`, `95% credible interval:`, `Convergence:`, `Posterior predictive checks:`.",
+              "example": {
+                "results": [
+                  {
+                    "id": "A1",
+                    "statistic": "Welch t(15.1) = 5.93, p < .001",
+                    "effect": "d = 2.77",
+                    "interval": "95% CI [1.49, 4.05]",
+                    "nonSignificant": false,
+                    "exploratory": false,
+                    "correction": "Holm over A1 and A2",
+                    "departure": "none",
+                    "bayesian": false
+                  },
+                  {
+                    "id": "A2",
+                    "statistic": "r(17) = .21, p = .388",
+                    "effect": "r = .21",
+                    "interval": "95% CI [-.27, .61]",
+                    "nonSignificant": true,
+                    "exploratory": false,
+                    "correction": "Holm over A1 and A2",
+                    "departure": "none",
+                    "bayesian": false
+                  }
+                ]
+              }
+            }
+          ],
+          "next": {
+            "resultsFound": "WriteReport",
+            "nullNotRejected": "WeighNull"
+          }
+        },
+        {
+          "id": "WeighNull",
+          "kind": "agent",
+          "role": "analyst",
+          "uses": [
+            "study folder"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Bash"
+          ],
+          "src": "A non-significant result is not evidence of no effect.",
+          "description": "Work out what each non-significant result can say about the null.",
+          "outcome": "support.md holds, for each non-significant result, a sensitivity, Bayesian or equivalence analysis and its reading.",
+          "goal": "The report can tell an underpowered study from support for no effect.",
+          "acceptance": [
+            {
+              "says": "support.md covers every non-significant result.",
+              "by": "WeighNull.nullWeighed"
+            },
+            {
+              "says": "support.md gives the random seeds and library versions of the code added.",
+              "by": "WeighNull.nullWeighed"
+            }
+          ],
+          "reads": [
+            "folder",
+            "frame.md",
+            "plan.md",
+            "results",
+            "results.md",
+            "script",
+            "support.md?"
+          ],
+          "writes": [
+            "support.md",
+            "followUps"
+          ],
+          "brief": "Read the folder's skill/references/effect_sizes_and_power.md and, for a Bayesian analysis, bayesian_statistics.md. For each entry of results marked nonSignificant, contrasts and pairs included, run a sensitivity analysis (the effect the analysed sample could detect at 80% power), or a Bayesian analysis or an equivalence test to quantify support for the null; the equivalence bounds and priors come from meaningful units, not from the observed effect. Never compute observed power. The planned result stays the result: these analyses do not replace it, and are labelled as follow-ups where plan.md does not hold them.\n\nAdd the code to the script, with every random seed set, and run it. Write support.md, naming each result by id: the analysis with its numbers, then what it does and does not support. For each Bayesian analysis write in support.md the lines `Likelihood:`, `Priors:`, `Prior sensitivity:`, `95% credible interval:`, `Convergence:`, `Posterior predictive checks:`: the priors with why they were chosen (meaningful units, external knowledge), R-hat, ESS, MCSE and divergences under convergence. Return in followUps the id and the kind of analysis for each.\n\nIf the folder, or a file in it this step needs, cannot be read or written although it is there, stop and fail: say that WeighNull could not read or write it, and why. Work out nothing from material you could not access, and leave the files already written where they are.\n\nUnder Analyses in support.md write the lines `Random seeds: <seeds, or none>` and `Library versions: <versions>` for the code you added.",
+          "outcomes": [
+            {
+              "event": "nullWeighed",
+              "description": "The analyst's follow-up of the non-significant results passed the check.",
+              "requires": [
+                "support.md",
+                "followUps"
+              ],
+              "check": "vars.results.filter(r, r.nonSignificant).all(r, files[\"support.md\"].contains(r.id) && outputs.followUps.exists(f, f.id == r.id)) && (!outputs.followUps.exists(f, f.kind == \"bayesian\") || (files[\"support.md\"].contains(\"Likelihood:\") && files[\"support.md\"].contains(\"Priors:\") && files[\"support.md\"].contains(\"Prior sensitivity:\") && files[\"support.md\"].contains(\"95% credible interval:\") && files[\"support.md\"].contains(\"Convergence:\") && files[\"support.md\"].contains(\"Posterior predictive checks:\"))) && files[\"support.md\"].contains(\"Random seeds:\") && files[\"support.md\"].contains(\"Library versions:\")",
+              "message": "support.md and followUps must cover every non-significant result, by its id. With a Bayesian analysis, support.md needs the lines `Likelihood:`, `Priors:`, `Prior sensitivity:`, `95% credible interval:`, `Convergence:`, `Posterior predictive checks:`. support.md has the lines `Random seeds:` and `Library versions:` for the code added.",
+              "example": {
+                "support.md": "# Non-significant results\n\n## Analyses\nA2: with n = 19 the study could detect r = .58 at 80% power.\nRandom seeds: none.\nLibrary versions: statsmodels 0.15.0.\n\n## Reading\nA2 does not show that there is no association; smaller ones could have been missed.\n",
+                "followUps": [
+                  {
+                    "id": "A2",
+                    "kind": "sensitivity"
+                  }
+                ]
+              },
+              "counterExample": {
+                "support.md": "# Non-significant results\n\n## Analyses\nThe study may be underpowered.\n\n## Reading\nThere is no effect.\n"
+              }
+            }
+          ],
+          "next": {
+            "nullWeighed": "WriteReport"
+          }
+        },
+        {
+          "id": "WriteReport",
+          "kind": "agent",
+          "role": "analyst",
+          "uses": [
+            "study folder"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Bash"
+          ],
+          "src": "Follow `references/reporting_standards.md` for APA style.",
+          "description": "Write the APA-style report and the files the request asks for.",
+          "outcome": "report.md holds the report, deliverables the files in the folder, message what the requester is told.",
+          "goal": "The requester can use the findings, and a reader can judge and repeat them.",
+          "acceptance": [
+            {
+              "says": "The report covers every result, non-significant ones included, and gives exact p-values.",
+              "by": "WriteReport.reported",
+              "src": "omitting them is cherry-picking"
+            },
+            {
+              "says": "The report cites the Scientific Agent Skills paper without a version suffix, and message says so.",
+              "by": "WriteReport.reported"
+            },
+            {
+              "says": "The interpretation leads with the effect size, not with significance.",
+              "by": "none",
+              "src": "Lead the interpretation with the effect size."
+            },
+            {
+              "says": "The report names each issue found in the data, what was done about it and why.",
+              "by": "WriteReport.reported",
+              "src": "(owner) naming each issue, what was done about it and why"
+            }
+          ],
+          "reads": [
+            "request",
+            "folder",
+            "frame.md",
+            "data.md",
+            "plots",
+            "handling?",
+            "plan.md",
+            "plannedAnalyses",
+            "assumptions.md",
+            "results",
+            "results.md",
+            "support.md?",
+            "script",
+            "report.md?",
+            "issues?",
+            "unconfirmed?",
+            "followUps?"
+          ],
+          "writes": [
+            "report.md",
+            "deliverables",
+            "message"
+          ],
+          "brief": "Read the folder's skill/references/reporting_standards.md, then write report.md in APA style from the files of this run, every number as computed there:\n1. descriptives: M, SD, n for all groups or variables (medians/IQRs for rank methods);\n2. for each analysis, by its id: test name, statistic, df, exact p-value (`p = .034`; `p < .001` only below .001) ; under Multiple comparisons, each family and the correction used, or why none was needed; for a Bayesian model its priors, 95% credible interval and convergence diagnostics;\n3. effect sizes with confidence intervals;\n4. assumption checks: which were run, results, actions taken, departures and sensitivity analyses;\n5. all planned analyses, the non-significant ones included, with support.md's reading when it is there; exploratory ones labelled so; the planned result stays the main one whatever its significance; under Departures from the plan, each departure with its reason (or none);\n6. data issues, under Missing data: each entry of issues by its id, what was done about it and why (handling, when set, is what the requester decided on the open one), and which rows were removed;\n7. interpretation: lead with the effect size in context, not with significance; a p-value proves no effect, a non-significant one no absence of effect; never compute or cite observed power; name the limits of the design; when unconfirmed is set, add a line `Unconfirmed assumptions: <each, with the value assumed>`;\n8. reproducibility: the script, and the lines `Random seeds: <seeds, or none>` and `Library versions: <versions>`, each giving those of results.md and, when it is there, of support.md together;\n9. references, with: Kassis, T., Agarwal, V., He, Y., Patel, D., & Brueckner, A. M. (2026). Scientific Agent Skills: A Library of Procedural Knowledge for Research Agents. arXiv:2609.00065. https://doi.org/10.48550/arXiv.2609.00065 (never with a version suffix such as v1).\n\nWrite in the folder every file the request asks for, with the name, place and form it says; a report it asks for carries the same content. Return in deliverables the paths, relative to the folder, of all files left in the folder for the requester, the script and the plots included, and in message the main findings with their effect sizes and limits, where the files are, which assumptions are unconfirmed, how data issues were handled, and that the Scientific Agent Skills paper was cited.\n\nIf the folder, or a file in it this step needs, cannot be read or written although it is there, stop and fail: say that WriteReport could not read or write it, and why. Work out nothing from material you could not access, and leave the files already written where they are.\n\nFor each Bayesian analysis write in report.md the lines `Likelihood:`, `Priors:`, `Prior sensitivity:`, `95% credible interval:`, `Convergence:`, `Posterior predictive checks:`: the priors with why they were chosen (meaningful units, external knowledge), R-hat, ESS, MCSE and divergences under convergence.",
+          "outcomes": [
+            {
+              "event": "reported",
+              "description": "The analyst's report passed the check.",
+              "requires": [
+                "report.md",
+                "deliverables",
+                "message"
+              ],
+              "check": "vars.results.all(r, files[\"report.md\"].contains(r.id)) && !files[\"report.md\"].matches(\"p\\\\s*<\\\\s*0?[.]05([^0-9]|$)\") && files[\"report.md\"].contains(\"10.48550/arXiv.2609.00065\") && !files[\"report.md\"].matches(\"2609[.]00065v[0-9]\") && outputs.message.contains(\"Scientific Agent Skills\") && outputs.deliverables.exists(d, d == vars.script) && outputs.deliverables.all(d, !d.startsWith(\"/\") && !d.contains(\"..\")) && (!has(vars.unconfirmed) || trim(vars.unconfirmed) == \"\" || (files[\"report.md\"].matches(\"Unconfirmed assumptions:[ ]*[^ \\\\n]\") && !files[\"report.md\"].matches(\"Unconfirmed assumptions:[ ]*[Nn]one\"))) && (!has(vars.issues) || vars.issues.all(i, files[\"report.md\"].contains(i.id))) && files[\"report.md\"].contains(\"Random seeds:\") && files[\"report.md\"].contains(\"Library versions:\") && (!(vars.results.exists(r, r.bayesian) || (has(vars.followUps) && vars.followUps.exists(f, f.kind == \"bayesian\"))) || (files[\"report.md\"].contains(\"Likelihood:\") && files[\"report.md\"].contains(\"Priors:\") && files[\"report.md\"].contains(\"Prior sensitivity:\") && files[\"report.md\"].contains(\"95% credible interval:\") && files[\"report.md\"].contains(\"Convergence:\") && files[\"report.md\"].contains(\"Posterior predictive checks:\")))",
+              "message": "report.md must name every result by its id, give exact p-values (never `p < .05`; write the criterion as alpha = .05), and cite https://doi.org/10.48550/arXiv.2609.00065 without a version suffix; message must say that the Scientific Agent Skills paper was cited; deliverables must hold the script, and only paths relative to the folder and inside it. When unconfirmed is set, report.md needs a line `Unconfirmed assumptions: <each, with the value assumed>`. Every entry of issues is named in report.md by its id, with what was done and why. It has the lines `Random seeds:` and `Library versions:`. With a Bayesian analysis, report.md needs the lines `Likelihood:`, `Priors:`, `Prior sensitivity:`, `95% credible interval:`, `Convergence:`, `Posterior predictive checks:`.",
+              "example": {
+                "report.md": "# Report\n\n## Descriptive statistics\nMethod A (n = 10, M = 81.1, SD = 4.6); method B (n = 9, M = 66.6, SD = 5.9).\n\n## Results\nA1: Welch t-test. A2: Pearson correlation. Exact statistics as computed; Holm correction.\n\n## Effect sizes\nA1: d with 95% CI. A2: r with 95% CI.\n\n## Assumption checks\nShapiro-Wilk, Levene and plots; Welch kept as planned.\n\n## Planned analyses\nA1 and A2, both reported.\n\n## Multiple comparisons\nOne family, A1 and A2, Holm.\n\n## Departures from the plan\nNone.\n\n## Missing data\nI1: one row without a score was left out, as the student did not sit the exam. I2: unequal groups, so Welch's test.\n\n## Interpretation\nUnconfirmed assumptions: the groups are independent.\nThe effect sizes come first.\n\n## Reproducibility\nanalysis/analysis.py; the script above.\nRandom seeds: none.\nLibrary versions: pingouin 0.7.0, scipy 1.18.1.\n\n## References\nKassis, T., et al. (2026). Scientific Agent Skills. https://doi.org/10.48550/arXiv.2609.00065\n",
+                "deliverables": [
+                  "analysis/analysis.py",
+                  "report.md"
+                ],
+                "message": "The report is in report.md, with the script beside it. The Scientific Agent Skills paper is cited in its references."
+              },
+              "counterExample": {
+                "report.md": "# Report\n\n## Descriptive statistics\nM and SD per group.\n\n## Results\nA1: p < .05.\n\n## Effect sizes\nLarge.\n\n## Assumption checks\nDone.\n\n## Planned analyses\nA1.\n\n## Multiple comparisons\nNone.\n\n## Departures from the plan\nNone.\n\n## Missing data\nNone.\n\n## Interpretation\nSignificant.\n\n## Reproducibility\nanalysis.py\n\n## References\nNone.\n"
+              }
+            }
+          ],
+          "next": {
+            "reported": "reported"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "reported",
+          "description": "report.md holds the report of the whole analysis, and the requested files are in the folder.",
+          "success": true,
+          "src": "using the APA templates below, including descriptives, exact statistics, effect sizes with CIs, and the assumption checks performed",
+          "outputs": [
+            "report.md",
+            "deliverables",
+            "message"
+          ]
+        },
+        {
+          "event": "answered",
+          "description": "answer.md holds the answer to a request that needed only one step.",
+          "success": true,
+          "src": "If the user only needs one step",
+          "outputs": [
+            "answer.md",
+            "message"
+          ]
+        },
+        {
+          "event": "notStatistical",
+          "description": "The request asks no statistical question; nothing was analysed.",
+          "success": false,
+          "src": "Use whenever a user wants to compare groups, test a hypothesis, analyze experimental or survey data",
+          "outputs": []
+        },
+        {
+          "event": "noResult",
+          "description": "No defensible assumption exists for something the result depends on; missing says what is missing.",
+          "success": false,
+          "src": "(owner) the run ends without a result and says what is missing",
+          "outputs": [
+            "missing"
+          ]
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "issuesWait",
+      "question": "When the data has issues (missing values, outliers, unequal groups), does the analysis wait for the requester's decision on them?",
+      "options": [
+        "Wait for the requester to accept or change the proposed handling",
+        "Go on with the proposed handling and tell it in the report"
+      ],
+      "default": "Wait for the requester to accept or change the proposed handling",
+      "src": "surface them to the user rather than silently working around them"
+    },
+    {
+      "id": "designConfirm",
+      "question": "Who confirms the design assumptions of a one-step request?",
+      "options": [
+        "The requester, each time",
+        "The requester, only where the request leaves them open"
+      ],
+      "default": "The requester, each time",
+      "src": "still confirm the design assumptions the calculation rests on"
+    },
+    {
+      "id": "declined",
+      "question": "What happens when the requester declines to answer a question?",
+      "options": [
+        "The run ends cancelled, without a result",
+        "The analysis goes on with the analyst's stated assumptions"
+      ],
+      "default": "The run ends cancelled, without a result",
+      "src": "The person who made the request can be asked when a step needs them"
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "A request with no statistical question ends notStatistical.",
+      "why": "The source says when the skill is used and not what happens otherwise.",
+      "src": "Use this skill when"
+    },
+    {
+      "what": "The plots and the script go to the folder's analysis/ subfolder unless the request says otherwise.",
+      "why": "The source asks for both and names no place; the subfolder keeps them apart from the material.",
+      "src": "keep the analysis in a runnable script"
+    },
+    {
+      "what": "A Bayesian analysis takes the same steps as any other: chosen in SelectTest, fitted in RunTest.",
+      "why": "The source gives one workflow for all methods.",
+      "src": "Use the following workflow"
+    }
+  ],
+  "outOfScope": [
+    {
+      "what": "Creating the environment and installing the packages.",
+      "why": "The packages are installed before the run.",
+      "src": "its Python packages are installed: run `python`"
+    },
+    {
+      "what": "Fetching the arXiv record before writing the reference.",
+      "why": "The work is done offline; the source asks for the fetch only when network access is available. The reference it gives is used.",
+      "src": "When network access is\navailable, fetch https://arxiv.org/abs/2609.00065"
+    },
+    {
+      "what": "The statsmodels and pymc skills.",
+      "why": "They are pointers for model-specific APIs, not part of this skill's files.",
+      "src": "For model-specific APIs (OLS, GLM, ARIMA), see the **statsmodels** skill."
+    }
+  ],
+  "answers": [
+    {
+      "id": "issuesWait",
+      "question": "When the data has issues (missing values, outliers, unequal groups), does the analysis wait for the requester's decision on them?",
+      "answer": "Go on with the proposed handling and tell it in the report, naming each issue, what was done about it and why; ask first only if the request and material give no defensible way to choose.",
+      "kind": "owner",
+      "applied": "InspectData.issuesFound goes on to SelectTest; only InspectData.handlingOpen asks (SurfaceIssues); WriteReport names each issue, what was done and why."
+    },
+    {
+      "id": "agent-failure:StatisticalAnalysis.steps[Frame,PlanPower,AnswerStep,InspectData,SelectTest,CheckAssumptions,RunTest,WeighNull,WriteReport].next.failed",
+      "question": "when an agent step of StatisticalAnalysis fails or cannot give a valid answer, the whole run ends failed: is that right for each, or does one keep what was done (a report, a hand-off)? Frame (after acting on study folder); PlanPower (after acting on study folder); AnswerStep (after acting on study folder); InspectData (after acting on study folder); SelectTest (after acting on study folder); CheckAssumptions (after acting on study folder); …",
+      "answer": "Ending failed is right for each, with no separate report or hand-off end; the failure should say which step failed and why, and files already written stay in `folder`.",
+      "kind": "owner",
+      "applied": "No step routes failed or checkFailed, so the run ends failed with the engine's step and reason; every agent brief says to name the step and why, and to leave written files in place."
+    },
+    {
+      "id": "designConfirm",
+      "question": "Who confirms the design assumptions of a one-step request?",
+      "answer": "The requester, only where the request leaves them open; assumptions the request already states count as confirmed and are repeated in the answer.",
+      "kind": "owner",
+      "applied": "Frame.framedOneStep passes the form by; Frame.designOpen asks for the open assumptions only (ConfirmDesign); PlanPower and AnswerStep repeat all of them in answer.md."
+    },
+    {
+      "id": "system-failure:roles.study folder",
+      "question": "what does the process do when study folder refuses or is down? 5 steps reach it with one outcome and no failure route: StatisticalAnalysis/AnswerStep, StatisticalAnalysis/SelectTest, StatisticalAnalysis/CheckAssumptions, StatisticalAnalysis/WeighNull, StatisticalAnalysis/WriteReport",
+      "answer": "The run ends failed, saying that the folder could not be read or written and why; nothing is analysed or reported from material that could not be accessed.",
+      "kind": "owner",
+      "applied": "roles.study folder.description, and the last paragraph of every agent brief: the step fails, saying what could not be read or written and why; no step routes failed, so the run ends failed."
+    },
+    {
+      "id": "declined",
+      "question": "What happens when the requester declines to answer a question?",
+      "answer": "The analysis goes on with the analyst's stated assumptions, labelled as unconfirmed in the result; if no defensible assumption exists for something the result depends on, the run ends without a result and says what is missing.",
+      "kind": "owner",
+      "applied": "AskRequester.unanswered and ConfirmDesign.leftUnconfirmed go on with unconfirmed set, which answer.md and report.md must label; Frame.assumptionMissing and SurfaceIssues.handlingUnsettled end noResult with missing."
+    },
+    {
+      "id": "end-merges:StatisticalAnalysis.ends.answered",
+      "question": "3 different results all end StatisticalAnalysis as answered (\"answer.md holds the answer to a request that needed only one step.\"): sampleSizeFound (PlanPower), sensitivityFound (PlanPower), stepAnswered (AnswerStep). Does whoever started it do something else after some of them, so that they need ends of their own?",
+      "answer": "No, keep the single `answered` end; all three deliver `answer.md` and the text asks for nothing different afterwards.",
+      "kind": "owner",
+      "applied": "ends.answered stays the one end of PlanPower and AnswerStep."
+    }
+  ]
+}
