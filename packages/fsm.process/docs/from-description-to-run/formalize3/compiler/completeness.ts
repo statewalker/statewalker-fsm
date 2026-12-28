@@ -442,6 +442,22 @@ export function completeness(m0: Model): Item[] {
           `${s.id}'s outcome states where the run goes, not a fact a rule can check in a cell`,
         );
 
+      // a document anything at all would pass for
+      if (s.kind === "agent")
+        for (const w of s.writes ?? []) {
+          const c = cellOf(p, w);
+          if (c?.kind !== "file" || c.headings?.length) continue;
+          if ((s.outcomes ?? []).some((o) => `${o.check ?? ""}${o.message ?? ""}`.includes(w)))
+            continue;
+          add(
+            "file-unchecked",
+            "fix",
+            `${p.name}.cells.${w}.headings`,
+            srcOf(s),
+            `${s.id} writes ${w} with no headings and no check: any text passes. Give the cell a heading for each part the brief asks for, or check what it must say`,
+          );
+        }
+
       // a check nobody tried to break
       for (const o of s.outcomes ?? [])
         if (o === s.outcomes![0] && !o.counterExample && OVER_A_LIST.test(o.check ?? ""))

@@ -860,6 +860,14 @@ function relayFailure(p: Process, s: Step, ev: string, to: string): string | und
 /** The end of a child whose agent could not work, where its parent waits for every child (`settleChildren`). */
 const COULD_NOT_WORK = "couldNotWork";
 
+/** The root with the files it says it exports among its results: each is given back where the run made it. */
+export function giveExports(p0: Process): Process {
+  const p: Process = structuredClone(p0);
+  const out = new Set((p.exports ?? []).map((x) => x.name));
+  for (const c of p.cells ?? []) if (c.kind === "file" && out.has(c.name)) c.result = true;
+  return p;
+}
+
 /**
  * A child that fails makes its parent leave at once, stopping the children still at work. Where the parent has a way
  * for a child that ends short of the join (`missing`) and no other for one that fails, the child ends on an end of its
@@ -978,6 +986,8 @@ export function spreadStops(m0: Model): Model {
   return m;
 }
 
+const escaped = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 /**
  * What holds where an agent or a child stopped (`failures`): the engine sends such an event through no rule, so it
  * leads to a step that sets the cells and sends the run on, in the phase of the step that stopped. Events that set
@@ -986,11 +996,18 @@ export function spreadStops(m0: Model): Model {
 export function settleFailures(p0: Process): Process {
   const p: Process = structuredClone(p0);
   // a rule's own message tells the agent what to send ("Return event passed with …"), not a person what happened
-  const plain = (x: string) =>
-    x.replace(
+  const plain = (s: Step, x: string) => {
+    const own = (s.outcomes ?? [])
+      .map((o) => (o.message ?? "").split(/\$\{|\n/)[0].slice(0, 60))
+      .filter((y) => y.trim());
+    const told = [...new Set(["Return event ", ...own])]
+      .map((y) => `state.reason.startsWith(${JSON.stringify(y)})`)
+      .join(" || ");
+    return x.replace(
       /(?<![\w.])state\.reason\b/g,
-      '(state.reason.startsWith("Return event ") ? "its answers did not pass the check" : state.reason)',
+      `(${told} ? "its answers did not pass the check" : state.reason)`,
     );
+  };
   for (const s of [...p.steps]) {
     const alike = new Map<string, string[]>();
     for (const [ev, { set, reason }] of Object.entries(s.failures ?? {})) {
@@ -1001,9 +1018,9 @@ export function settleFailures(p0: Process): Process {
     for (const evs of alike.values()) {
       const to = s.next[evs[0]];
       const said = s.failures![evs[0]];
-      const reason = plain(said.reason ?? "state.reason");
+      const reason = plain(s, said.reason ?? "state.reason");
       const set =
-        said.set && Object.fromEntries(Object.entries(said.set).map(([c, x]) => [c, plain(x)]));
+        said.set && Object.fromEntries(Object.entries(said.set).map(([c, x]) => [c, plain(s, x)]));
       const own = `${s.id}${evs.length > 1 ? "Stopped" : pascal(evs[0])}`;
       let id = own;
       for (let i = 2; stepOf(p, id) || phaseOf(p, id); i++) id = `${own}${i}`;
@@ -1033,6 +1050,13 @@ export function settleFailures(p0: Process): Process {
       (p.phases ?? []).find((x) => x.steps.includes(s.id))?.steps.push(id);
       for (const ev of evs) s.next[ev] = id;
     }
+    // a cell only the stop sets is no answer of the agent: asked for one, it could tell of a stop that never was
+    const theirs = Object.values(s.failures ?? {}).flatMap((x) => Object.keys(x.set ?? {}));
+    const used = JSON.stringify(s.outcomes ?? []);
+    if (s.kind === "agent")
+      s.writes = s.writes?.filter(
+        (c) => !theirs.includes(c) || new RegExp(`(?<!\\w)${escaped(c)}(?!\\w)`).test(used),
+      );
     delete s.failures;
   }
   return p;

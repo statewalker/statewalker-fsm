@@ -31,6 +31,7 @@ import { mappingMd } from "./docs.ts";
 import { findingsOf, listedOf, readLogs } from "./findings.ts";
 import {
   cellOf,
+  giveExports,
   type Json,
   listAt,
   type Model,
@@ -208,7 +209,7 @@ export async function compile(
   const m: Model = {
     ...m0,
     processes: settleChildren(m0).processes.map((p, i) => {
-      const own = keepAccepted(ownOutputs(settleDeadlines(i ? p : mayBeLeftOut(p))));
+      const own = keepAccepted(ownOutputs(settleDeadlines(i ? p : giveExports(mayBeLeftOut(p)))));
       const n = normalizeEvents(settleFailures(own));
       const r = prunePhases(n.p);
       pruned.push(...r.dropped, ...n.renamed.map((x) => `EVENT   ${x}`));

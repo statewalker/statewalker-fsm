@@ -23,9 +23,9 @@ const text = (name: string) => ({
   schema: { type: "string" },
   description: `The ${name}.`,
 });
-/** The engine's reason, without the words a rule has for the agent. */
+/** The engine's reason, without the words a rule has for the agent: the compiler's, and Draft's own message. */
 const why =
-  '(state.reason.startsWith("Return event ") ? "its answers did not pass the check" : state.reason)';
+  '(state.reason.startsWith("Return event ") || state.reason.startsWith("blurb.md needs a last line `Level: <level>` with the level y") ? "its answers did not pass the check" : state.reason)';
 /** The talk example whose blurb writer may stop: a file then says so, and the talk is declined. */
 const stopping = (change: (m: Model) => void = () => {}) => {
   const m = talkModel();
@@ -74,7 +74,21 @@ describe("an agent step that stops", () => {
       }),
     ]);
     const path = Object.values(out.paths).find((p) => p.route?.includes("Draft:checkFailed"));
-    expect(path?.files?.["stopped.md"].join("\n")).toContain("Draft: blurb.md needs a last line");
+    expect(path?.files?.["stopped.md"].join("\n")).toContain(
+      "Draft: its answers did not pass the check",
+    );
+  });
+
+  it("does not ask the agent for what only its stop sets", async () => {
+    const { at } = await build(
+      stopping((m) => {
+        stepIn(m, "Draft").writes?.push("stopped");
+      }),
+    );
+    const asked = at("Draft").outputs.variables.map((v: { name: string }) => v.name);
+    expect(asked).toContain("level");
+    expect(asked).not.toContain("stopped");
+    expect(at("DraftCheckFailed").events[0].set).toHaveProperty("stopped");
   });
 
   it("does not tell a person what the agent should have returned", async () => {
@@ -134,6 +148,31 @@ describe("an agent step that stops", () => {
       "Talk/Draft: failures.failed has no next: say where the run goes on failed",
       "Talk/Draft: failures.checkFailed reads outputs: no answer was accepted; read vars or state.reason",
     ]);
+  });
+});
+
+describe("a document an agent writes", () => {
+  it("has headings or a check, or anything would pass", () => {
+    const found = (m: Model) => rules(m).filter((x) => x.startsWith("file-unchecked"));
+    const bare = (m: Model) => {
+      const [o] = stepIn(m, "Draft").outcomes!;
+      o.check = 'outputs.level != ""';
+      delete o.message;
+    };
+    expect(found(talkModel())).toEqual([]);
+    const m = talkModel();
+    bare(m);
+    expect(found(m)).toHaveLength(1);
+    m.processes[0].cells!.find((c) => c.name === "blurb.md")!.headings = ["Blurb"];
+    expect(found(m)).toEqual([]);
+  });
+
+  it("is a result of the root where the model exports it", async () => {
+    const m = talkModel();
+    m.processes[0].exports!.push({ name: "blurb.md", src: "a blurb for the programme" });
+    const { out } = await build(m);
+    const chart = out.read("processes/Talk/process.fsm.json");
+    expect(JSON.stringify(chart.outputs)).toContain("blurb.md");
   });
 });
 
