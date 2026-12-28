@@ -25,7 +25,7 @@ const text = (name: string) => ({
 });
 /** The engine's reason, without the words a rule has for the agent: the compiler's, and Draft's own message. */
 const why =
-  '(state.reason.startsWith("Return event ") || state.reason.startsWith("blurb.md needs a last line `Level: <level>` with the level y") ? "its answers did not pass the check" : state.reason)';
+  '(state.reason.startsWith("First see that ") || state.reason.startsWith("Return event ") || state.reason.startsWith("blurb.md needs a last line `Level: <level>` with the level y") ? "its answers did not pass the check" : state.reason)';
 /** The talk example whose blurb writer may stop: a file then says so, and the talk is declined. */
 const stopping = (change: (m: Model) => void = () => {}) => {
   const m = talkModel();
