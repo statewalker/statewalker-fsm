@@ -89,7 +89,7 @@ Material: `evals/runs/c1/s1-purchase-request`. The r3 model named in the task ha
 
 ### Onboarding and its child (s8)
 
-`s8/Contract.lean` holds TeamPart's promise: `confirmed` leaves a non-blank confirmation file, `notConfirmed` leaves that file as it was, and no other team's files are touched. `Parent.lean` proves the parent from that promise and does not import TeamPart's chart in its argument; `Child.lean` proves TeamPart keeps it; `Whole.lean` joins them.
+`s8/Contract.lean` holds TeamPart's promise: `confirmed` leaves a non-blank confirmation file, `notConfirmed` leaves that file as it was, and no other team's files are touched. `Parent.lean` proves the parent from that promise, without importing TeamPart's chart; `Child.lean` proves TeamPart keeps it; `Whole.lean` joins them.
 
 Proved of the parent: the email is written and sent only after all three teams confirmed; it has a desk number; a cancellation tells the teams when any had confirmed; at most two rounds of changes.
 

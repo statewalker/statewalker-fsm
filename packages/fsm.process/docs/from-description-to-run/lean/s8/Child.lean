@@ -1,5 +1,6 @@
 -- TeamPart keeps its contract, from its own chart alone; Onboarding is not looked at.
 import Contract
+import TeamPart
 open Fsm
 namespace TeamPart
 

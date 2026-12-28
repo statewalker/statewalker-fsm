@@ -1,5 +1,4 @@
 -- The two contracts of s8, apart: what TeamPart promises whoever starts it, and what Onboarding promises given that.
-import TeamPart
 import Onboarding
 open Fsm
 
