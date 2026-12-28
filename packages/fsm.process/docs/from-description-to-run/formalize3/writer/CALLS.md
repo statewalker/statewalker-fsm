@@ -37,7 +37,7 @@ Whatever an operation does, a `call` step does: no agent, no `system` role, no f
   - `unavailable`: the system did not answer, however often it was tried;
   - `unsure`: needed where the operation's `repeat` is `never`: the answer was lost, and nobody can tell whether it happened. A person must look: never go on as if it had, nor as if it had not.
 - `tell`: a string cell that gets in words what went wrong. No outcome of a call has `requires` or `check`: put a decision after the call to tell what an answer means (found or not, paid or not).
-- `retry`: `{ "every": "10m", "times": 5 }` (the default) says how long a system may be down before `unavailable`. **Trying again is done for you**: write no loop, wait or step for it, and no `failed` or `checkFailed` route.
+- `retry`: `{ "every": "10m", "times": 5 }` (the default) says how long a system may be down before `unavailable`. **Trying again is done for you**: write no loop, wait or step for it, and no `failed` or `checkFailed` route. (The compiled step has a `failed` route to its own pause. It is taken only when the host stopped in the middle; a fault in an expression sends `unavailable`, so nothing goes round for ever.)
 - Rules cannot add a list up, round, or know the time: the operations of `code` do (`code.sum`, `code.daysSince`, `code.now`), called as any other; they never go down, and `unavailable` still needs a route.
 - No `role`, `goal` or `acceptance`. A criterion may name a call in `by`.
 

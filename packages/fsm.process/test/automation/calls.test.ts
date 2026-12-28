@@ -4,6 +4,7 @@ import {
   type CallSpec,
   createCalls,
   makeCall,
+  operationAdapter,
   type Transport,
 } from "../../docs/automation/engine/calls.ts";
 import {
@@ -15,6 +16,7 @@ import {
   type Repeat,
 } from "../../docs/automation/engine/operations.ts";
 import { STANDARD, withStandard } from "../../docs/automation/engine/standard.ts";
+import type { AgentCall, AgentEvent } from "../../src/index.ts";
 
 const text = { type: "string" };
 const bank = (repeat: Repeat): Connector => ({
@@ -192,6 +194,21 @@ describe("a call", () => {
     expect(made.event).toBe("down");
     expect(made.outputs.problem).toContain("does not fit");
     expect(w.calls).toHaveLength(1);
+  });
+
+  it("whose own expression fails says so, and does not go round for ever", async () => {
+    const w = world("key", []);
+    const call = {
+      agent: { call: { ...spec, save: { id: "result.nothing.id" } } },
+      source: { run: "r", instance: "root", state: "Pay" },
+      inputs: { to: "Ana" },
+    } as unknown as AgentCall;
+    const said: AgentEvent[] = [];
+    const { signal } = new AbortController();
+    for await (const e of operationAdapter(w.make()).run(call, { signal } as never)) said.push(e);
+    expect(said.at(-1)).toMatchObject({ type: "result", outputs: { event: "down" } });
+    expect(JSON.stringify(said.at(-1))).toContain("bank.pay: ");
+    expect(w.paid).toHaveLength(1);
   });
 
   it("with an input the operation does not take is never sent", async () => {

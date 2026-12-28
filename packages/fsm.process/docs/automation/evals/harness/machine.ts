@@ -53,7 +53,8 @@ export function fit(request: Json, r: Reply): Json {
   for (const [k, s] of Object.entries<Json>(props)) {
     const values = s.enum ?? s.oneOf?.map((o: Json) => o.const);
     if (values) out[k] = pick(values) ?? values[0];
-    else if (s.type === "boolean") out[k] = r.yes ?? true;
+    // nobody claims what their words do not say
+    else if (s.type === "boolean") out[k] = r.yes ?? false;
     else if (s.type === "string") out[k] = r.says;
   }
   return out;

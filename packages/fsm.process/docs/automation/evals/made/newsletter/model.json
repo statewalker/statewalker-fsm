@@ -1,0 +1,905 @@
+{
+  "title": "The newsletter list",
+  "roles": [
+    {
+      "id": "rita",
+      "kind": "person",
+      "starts": true,
+      "description": "Rita, who looks after the list and hears of what was left open; the clock starts each run by itself.",
+      "src": "Rita gets one mail"
+    }
+  ],
+  "processes": [
+    {
+      "name": "NewsletterList",
+      "description": "Bring the newsletter list in line with the customers changed in the last day, and tell Rita who was left out or is missing.",
+      "outcome": "Every changed customer is on or off the newsletter list as they agreed, or leftOut or missing names them; when the customers could not be read, problem says why; mailProblem says why a mail to Rita did not go out.",
+      "goal": "The newsletter goes to those who agreed and to nobody else, and Rita knows of everybody for whom that does not hold.",
+      "acceptance": [
+        {
+          "says": "Everybody who agreed was put on the list with their name and address, or stands in leftOut or missing.",
+          "by": "PutOn",
+          "src": "Those who agreed to get the newsletter are put on the list, with their name and address"
+        },
+        {
+          "says": "Everybody who did not agree was taken off the list, or stands in leftOut or missing.",
+          "by": "TakeOff",
+          "src": "Those who did not agree are taken off it"
+        },
+        {
+          "says": "Rita was sent one mail that names everybody who was left out, and why.",
+          "by": "MailLeftOut.leftOutMailed",
+          "when": "somebody was left out and nobody is missing",
+          "src": "At the end Rita gets one mail with everybody who was left out, and why"
+        },
+        {
+          "says": "No mail was sent when nobody was left out and nobody is missing.",
+          "by": "WhatToTell.inLine",
+          "when": "nobody was left out and nobody is missing",
+          "src": "If nobody was left out, she gets no mail"
+        }
+      ],
+      "src": "Every night at two o'clock we bring the newsletter list in line with our customer list",
+      "startsOn": {
+        "kind": "schedule",
+        "every": "1d",
+        "at": "02:00",
+        "parameters": {},
+        "src": "Every night at two o'clock"
+      },
+      "parameters": [
+        {
+          "name": "changedHours",
+          "schema": {
+            "type": "integer"
+          },
+          "default": 24,
+          "description": "How many hours back a change counts.",
+          "src": "in the last 24 hours"
+        },
+        {
+          "name": "ritaMail",
+          "schema": {
+            "type": "string"
+          },
+          "default": "rita@pinegrove.example",
+          "description": "Rita's mail address.",
+          "src": "Rita is rita@pinegrove.example"
+        },
+        {
+          "name": "lateMinutes",
+          "schema": {
+            "type": "integer"
+          },
+          "default": 5,
+          "description": "The customers are read with one hour to spare; when the answer comes later than this many minutes after the start, they are read again for a longer time. Keep it below 60.",
+          "src": "(assumed) how late an answer still counts as given at two o'clock"
+        }
+      ],
+      "cells": [
+        {
+          "name": "customers",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "email", "agreed"],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string"
+                },
+                "agreed": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "description": "The customers changed in the changedHours hours before the run started (and some changed up to a few hours earlier or since), and whether each agreed to get the newsletter.",
+          "src": "all customers that were changed in the last 24 hours",
+          "example": [
+            {
+              "id": "c1",
+              "name": "Ines Vidal",
+              "email": "ines@mailbox.example",
+              "agreed": true
+            },
+            {
+              "id": "c2",
+              "name": "Tom Reed",
+              "email": "tom@mailbox.example",
+              "agreed": false
+            }
+          ]
+        },
+        {
+          "name": "leftOut",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "Who the newsletter tool refused, one line each with the reason.",
+          "src": "everybody who was left out, and why",
+          "example": [
+            "Ines Vidal <ines@mailbox.example> was not put on: The tool does not take this address."
+          ]
+        },
+        {
+          "name": "missing",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "Who was not brought in line because the tool could not be reached, one line each with where they belong.",
+          "src": "who is missing",
+          "example": ["Ines Vidal <ines@mailbox.example> should be on the list"]
+        },
+        {
+          "name": "problem",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Why the customers could not be read.",
+          "src": "a mail that says so"
+        },
+        {
+          "name": "startedAt",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "When the run started, in milliseconds.",
+          "src": "in the last 24 hours",
+          "example": 1772614800000
+        },
+        {
+          "name": "readAt",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "When the customer list had answered, in milliseconds.",
+          "src": "in the last 24 hours",
+          "example": 1772614800000
+        },
+        {
+          "name": "mailProblem",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Why the mail to Rita did not go out; empty when it went out.",
+          "src": "(engine) the mail system may refuse or be down"
+        }
+      ],
+      "entities": [
+        {
+          "id": "list",
+          "description": "The newsletter list, against the customers changed.",
+          "src": "the newsletter list",
+          "states": [
+            {
+              "id": "behind",
+              "fact": "The changes of the last day are not on the list yet.",
+              "src": "bring the newsletter list in line"
+            },
+            {
+              "id": "inLine",
+              "fact": "Every changed customer is on or off the list as they agreed.",
+              "src": "in line with our customer list"
+            },
+            {
+              "id": "leftSomeOut",
+              "fact": "Every changed customer is where they belong, save those the tool refused.",
+              "src": "We leave those out and go on"
+            },
+            {
+              "id": "incomplete",
+              "fact": "Some changed customers could not be brought in line because the tool was not reached.",
+              "src": "the tool cannot be reached all night"
+            }
+          ]
+        }
+      ],
+      "phases": [
+        {
+          "id": "ReadCustomers",
+          "description": "Read the customers changed in the changedHours hours before the run started.",
+          "outcome": "customers holds the changed customers, or problem says why they could not be read.",
+          "goal": "The newsletter list can be compared with what changed.",
+          "acceptance": [
+            {
+              "says": "customers holds every customer changed in the changedHours hours before the run started, however late the customer list answered.",
+              "by": "ReadInTime",
+              "src": "We take all customers that were changed in the last 24 hours"
+            }
+          ],
+          "src": "We take all customers that were changed in the last 24 hours",
+          "steps": ["NoteStart", "ReadChanged", "NoteRead", "ReadInTime", "ReadWider"]
+        },
+        {
+          "id": "UpdateList",
+          "description": "Put on the list who agreed, and take off who did not.",
+          "outcome": "Every changed customer was tried; leftOut names the refused and missing those not reached.",
+          "goal": "Whoever is not where they belong is known by name, with the reason.",
+          "acceptance": [
+            {
+              "says": "Everybody who agreed was put on the list with their name and address, or stands in leftOut or missing.",
+              "by": "PutOn",
+              "src": "Those who agreed to get the newsletter are put on the list, with their name and address"
+            },
+            {
+              "says": "Everybody who did not agree was taken off the list, or stands in leftOut or missing.",
+              "by": "TakeOff",
+              "src": "Those who did not agree are taken off it"
+            }
+          ],
+          "src": "Those who agreed to get the newsletter are put on the list",
+          "steps": ["PutOn", "ToolReached", "TakeOff", "TakeOffShortly"]
+        },
+        {
+          "id": "Report",
+          "description": "Tell Rita who was left out or is missing, if anybody.",
+          "outcome": "Rita was sent one mail with leftOut and missing, or none when both are empty.",
+          "goal": "Rita can put right what was left open, and is not disturbed when there is nothing.",
+          "acceptance": [
+            {
+              "says": "Rita was sent one mail that names everybody who was left out, and why.",
+              "by": "MailLeftOut.leftOutMailed",
+              "when": "somebody was left out and nobody is missing",
+              "src": "At the end Rita gets one mail with everybody who was left out, and why"
+            },
+            {
+              "says": "No mail was sent when nobody was left out and nobody is missing.",
+              "by": "WhatToTell.inLine",
+              "when": "nobody was left out and nobody is missing",
+              "src": "If nobody was left out, she gets no mail"
+            }
+          ],
+          "src": "At the end Rita gets one mail",
+          "steps": ["WhatToTell", "MailLeftOut", "MailMissing"]
+        }
+      ],
+      "start": "NoteStart",
+      "steps": [
+        {
+          "id": "NoteStart",
+          "kind": "call",
+          "description": "Note when the run started.",
+          "outcome": "startedAt holds the time the run started.",
+          "src": "We take all customers that were changed in the last 24 hours",
+          "writes": ["startedAt", "problem"],
+          "call": {
+            "operation": "code.now",
+            "input": {},
+            "save": {
+              "startedAt": "result.ms"
+            }
+          },
+          "outcomes": [
+            {
+              "event": "startNoted",
+              "description": "The clock gave the time."
+            },
+            {
+              "event": "startNotNoted",
+              "on": "unavailable",
+              "description": "The clock gave no time.",
+              "tell": "problem"
+            },
+            {
+              "event": "startRefused",
+              "on": "refused",
+              "description": "The clock refused to give the time.",
+              "tell": "problem"
+            }
+          ],
+          "next": {
+            "startNoted": "ReadChanged",
+            "startNotNoted": "TellNotRead",
+            "startRefused": "TellNotRead"
+          }
+        },
+        {
+          "id": "ReadChanged",
+          "kind": "call",
+          "description": "Read the customers changed in the last changedHours hours, and in one hour more to make up for an answer that comes a little late.",
+          "outcome": "customers holds the changed customers, or problem says why they could not be read.",
+          "src": "We take all customers that were changed in the last 24 hours",
+          "reads": ["changedHours"],
+          "writes": ["customers", "problem"],
+          "call": {
+            "operation": "crm.changed",
+            "input": {
+              "hours": "int(params.changedHours) + 1"
+            },
+            "save": {
+              "customers": "result.customers"
+            },
+            "retry": {
+              "every": "30m",
+              "times": 12
+            }
+          },
+          "outcomes": [
+            {
+              "event": "customersRead",
+              "description": "The customer list gave the changed customers."
+            },
+            {
+              "event": "readRefused",
+              "on": "refused",
+              "description": "The customer list refused to be read.",
+              "tell": "problem"
+            },
+            {
+              "event": "crmDown",
+              "on": "unavailable",
+              "description": "The customer list did not answer all night.",
+              "tell": "problem"
+            }
+          ],
+          "next": {
+            "customersRead": "NoteRead",
+            "readRefused": "TellNotRead",
+            "crmDown": "TellNotRead"
+          }
+        },
+        {
+          "id": "NoteRead",
+          "kind": "call",
+          "description": "Note when the customer list answered.",
+          "outcome": "readAt holds the time the customer list had answered.",
+          "src": "We take all customers that were changed in the last 24 hours",
+          "writes": ["readAt", "problem"],
+          "call": {
+            "operation": "code.now",
+            "input": {},
+            "save": {
+              "readAt": "result.ms"
+            }
+          },
+          "outcomes": [
+            {
+              "event": "readNoted",
+              "description": "The clock gave the time."
+            },
+            {
+              "event": "readNotNoted",
+              "on": "unavailable",
+              "description": "The clock gave no time.",
+              "tell": "problem"
+            },
+            {
+              "event": "readTimeRefused",
+              "on": "refused",
+              "description": "The clock refused to give the time.",
+              "tell": "problem"
+            }
+          ],
+          "next": {
+            "readNoted": "ReadInTime",
+            "readNotNoted": "TellNotRead",
+            "readTimeRefused": "TellNotRead"
+          }
+        },
+        {
+          "id": "ReadInTime",
+          "kind": "decision",
+          "description": "Tell whether the customer list answered so late that the hour to spare may not reach back far enough.",
+          "outcome": "More than lateMinutes passed between startedAt and readAt on `late`, and no more than that on `inTime`.",
+          "src": "We take all customers that were changed in the last 24 hours",
+          "reads": ["startedAt", "readAt", "lateMinutes"],
+          "branches": [
+            {
+              "event": "late",
+              "description": "The decision read more than lateMinutes between the start and the answer.",
+              "when": "int(vars.readAt) - int(vars.startedAt) > int(params.lateMinutes) * 60000",
+              "example": {
+                "startedAt": 1772614800000,
+                "readAt": 1772615100001
+              }
+            },
+            {
+              "event": "inTime",
+              "description": "The decision read at most lateMinutes between the start and the answer.",
+              "when": "true",
+              "example": {
+                "startedAt": 1772614800000,
+                "readAt": 1772615100000
+              }
+            }
+          ],
+          "next": {
+            "late": "ReadWider",
+            "inTime": "UpdateList"
+          }
+        },
+        {
+          "id": "ReadWider",
+          "kind": "call",
+          "description": "Read the customers again, reaching back by the hours that passed since the run started.",
+          "outcome": "customers holds everybody changed since changedHours hours before the run started, or problem says why they could not be read.",
+          "src": "We take all customers that were changed in the last 24 hours",
+          "reads": ["changedHours", "startedAt", "readAt"],
+          "writes": ["customers", "problem"],
+          "call": {
+            "operation": "crm.changed",
+            "input": {
+              "hours": "int(params.changedHours) + (int(vars.readAt) - int(vars.startedAt) + 3599999) / 3600000 + 1"
+            },
+            "save": {
+              "customers": "result.customers"
+            },
+            "retry": {
+              "every": "10m",
+              "times": 5
+            }
+          },
+          "outcomes": [
+            {
+              "event": "widerRead",
+              "description": "The customer list gave the customers of the longer time."
+            },
+            {
+              "event": "widerRefused",
+              "on": "refused",
+              "description": "The customer list refused to be read again.",
+              "tell": "problem"
+            },
+            {
+              "event": "widerDown",
+              "on": "unavailable",
+              "description": "The customer list did not answer again for an hour.",
+              "tell": "problem"
+            }
+          ],
+          "next": {
+            "widerRead": "UpdateList",
+            "widerRefused": "TellNotRead",
+            "widerDown": "TellNotRead"
+          }
+        },
+        {
+          "id": "PutOn",
+          "kind": "call",
+          "description": "Put everybody who agreed on the list, with their name and address.",
+          "outcome": "Everybody who agreed is on the list; leftOut names those the tool refused, missing those it was not reached for.",
+          "src": "Those who agreed to get the newsletter are put on the list, with their name and address",
+          "reads": ["customers"],
+          "writes": ["leftOut", "missing"],
+          "call": {
+            "operation": "news.put",
+            "each": "vars.customers.filter(c, c.agreed)",
+            "itemKey": "item.id",
+            "input": {
+              "id": "item.id",
+              "name": "item.name",
+              "email": "item.email"
+            },
+            "save": {
+              "leftOut": "failed.filter(f, f.code != \"unavailable\").map(f, f.item.name + \" <\" + f.item.email + \"> was not put on: \" + f.error)",
+              "missing": "failed.filter(f, f.code == \"unavailable\").map(f, f.item.name + \" <\" + f.item.email + \"> should be on the list\")"
+            },
+            "retry": {
+              "every": "30m",
+              "times": 12
+            }
+          },
+          "outcomes": [
+            {
+              "event": "allPutOn",
+              "description": "Everybody who agreed was put on the list."
+            },
+            {
+              "event": "someNotPutOn",
+              "on": "partly",
+              "description": "Some who agreed could not be put on the list."
+            }
+          ],
+          "next": {
+            "allPutOn": "TakeOff",
+            "someNotPutOn": "ToolReached"
+          }
+        },
+        {
+          "id": "ToolReached",
+          "kind": "decision",
+          "description": "Tell whether the whole night was already spent on a tool that cannot be reached.",
+          "outcome": "missing names somebody on `nightSpent`, and nobody on `onlyRefused`.",
+          "src": "the tool cannot be reached all night",
+          "reads": ["missing"],
+          "branches": [
+            {
+              "event": "nightSpent",
+              "description": "The decision read somebody in missing.",
+              "when": "size(vars.missing) > 0",
+              "example": {
+                "missing": ["Ines Vidal <ines@mailbox.example> should be on the list"]
+              }
+            },
+            {
+              "event": "onlyRefused",
+              "description": "The decision read nobody in missing.",
+              "when": "true",
+              "example": {
+                "missing": []
+              }
+            }
+          ],
+          "next": {
+            "nightSpent": "TakeOffShortly",
+            "onlyRefused": "TakeOff"
+          }
+        },
+        {
+          "id": "TakeOff",
+          "kind": "call",
+          "description": "Take everybody who did not agree off the list.",
+          "outcome": "Everybody who did not agree is off the list; leftOut and missing also name those who could not be taken off.",
+          "src": "Those who did not agree are taken off it",
+          "reads": ["customers", "leftOut", "missing"],
+          "writes": ["leftOut", "missing"],
+          "call": {
+            "operation": "news.remove",
+            "each": "vars.customers.filter(c, !c.agreed)",
+            "itemKey": "item.id",
+            "input": {
+              "id": "item.id"
+            },
+            "save": {
+              "leftOut": "vars.leftOut + failed.filter(f, f.code != \"unavailable\").map(f, f.item.name + \" <\" + f.item.email + \"> was not taken off: \" + f.error)",
+              "missing": "vars.missing + failed.filter(f, f.code == \"unavailable\").map(f, f.item.name + \" <\" + f.item.email + \"> should be taken off the list\")"
+            },
+            "retry": {
+              "every": "30m",
+              "times": 12
+            }
+          },
+          "outcomes": [
+            {
+              "event": "allTakenOff",
+              "description": "Everybody who did not agree was taken off the list."
+            },
+            {
+              "event": "someNotTakenOff",
+              "on": "partly",
+              "description": "Some who did not agree could not be taken off the list."
+            }
+          ],
+          "next": {
+            "allTakenOff": "Report",
+            "someNotTakenOff": "Report"
+          }
+        },
+        {
+          "id": "TakeOffShortly",
+          "kind": "call",
+          "description": "Take everybody who did not agree off the list, trying only briefly since the night is spent.",
+          "outcome": "Everybody who did not agree is off the list; leftOut and missing also name those who could not be taken off.",
+          "src": "Those who did not agree are taken off it",
+          "reads": ["customers", "leftOut", "missing"],
+          "writes": ["leftOut", "missing"],
+          "call": {
+            "operation": "news.remove",
+            "each": "vars.customers.filter(c, !c.agreed)",
+            "itemKey": "item.id",
+            "input": {
+              "id": "item.id"
+            },
+            "save": {
+              "leftOut": "vars.leftOut + failed.filter(f, f.code != \"unavailable\").map(f, f.item.name + \" <\" + f.item.email + \"> was not taken off: \" + f.error)",
+              "missing": "vars.missing + failed.filter(f, f.code == \"unavailable\").map(f, f.item.name + \" <\" + f.item.email + \"> should be taken off the list\")"
+            },
+            "retry": {
+              "every": "10m",
+              "times": 1
+            }
+          },
+          "outcomes": [
+            {
+              "event": "restTakenOff",
+              "description": "Everybody who did not agree was taken off the list."
+            },
+            {
+              "event": "restNotTakenOff",
+              "on": "partly",
+              "description": "Some who did not agree could not be taken off the list."
+            }
+          ],
+          "next": {
+            "restTakenOff": "Report",
+            "restNotTakenOff": "Report"
+          }
+        },
+        {
+          "id": "WhatToTell",
+          "kind": "decision",
+          "description": "Tell whether Rita must hear of somebody.",
+          "outcome": "missing names somebody on `someMissing`; only leftOut does on `someRefused`; neither does on `inLine`.",
+          "src": "If nobody was left out, she gets no mail",
+          "reads": ["leftOut", "missing"],
+          "branches": [
+            {
+              "event": "someMissing",
+              "description": "The decision read somebody in missing.",
+              "when": "size(vars.missing) > 0",
+              "example": {
+                "missing": ["Ines Vidal <ines@mailbox.example> should be on the list"],
+                "leftOut": []
+              }
+            },
+            {
+              "event": "someRefused",
+              "description": "The decision read somebody in leftOut and nobody in missing.",
+              "when": "size(vars.leftOut) > 0",
+              "example": {
+                "missing": [],
+                "leftOut": [
+                  "Ines Vidal <ines@mailbox.example> was not put on: The tool does not take this address."
+                ]
+              }
+            },
+            {
+              "event": "inLine",
+              "description": "The decision read nobody in leftOut and nobody in missing.",
+              "when": "true",
+              "example": {
+                "missing": [],
+                "leftOut": []
+              }
+            }
+          ],
+          "next": {
+            "someMissing": "MailMissing",
+            "someRefused": "MailLeftOut",
+            "inLine": "inLine"
+          },
+          "enters": {
+            "someMissing": "list.incomplete",
+            "someRefused": "list.leftSomeOut",
+            "inLine": "list.inLine"
+          }
+        },
+        {
+          "id": "MailLeftOut",
+          "kind": "call",
+          "description": "Mail Rita everybody who was left out, and why.",
+          "outcome": "Rita was sent the lines of leftOut, or mailProblem says why not.",
+          "src": "Rita gets one mail with everybody who was left out, and why",
+          "reads": ["leftOut", "ritaMail"],
+          "writes": ["mailProblem"],
+          "call": {
+            "operation": "mail.send",
+            "input": {
+              "to": "params.ritaMail",
+              "subject": "\"Newsletter list: who was left out\"",
+              "text": "\"The newsletter tool refused these customers; each line says what was not done, and why:\\n\\n\" + join(vars.leftOut, \"\\n\")"
+            },
+            "retry": {
+              "every": "30m",
+              "times": 12
+            },
+            "save": {
+              "mailProblem": "\"\""
+            }
+          },
+          "outcomes": [
+            {
+              "event": "leftOutMailed",
+              "description": "The mail to Rita about who was left out went out."
+            },
+            {
+              "event": "leftOutRefused",
+              "on": "refused",
+              "description": "The mail to Rita about who was left out was refused.",
+              "tell": "mailProblem"
+            },
+            {
+              "event": "leftOutMailDown",
+              "on": "unavailable",
+              "description": "The mail system did not answer for the mail about who was left out.",
+              "tell": "mailProblem"
+            }
+          ],
+          "next": {
+            "leftOutMailed": "someLeftOut",
+            "leftOutRefused": "ritaNotTold",
+            "leftOutMailDown": "ritaNotTold"
+          }
+        },
+        {
+          "id": "MailMissing",
+          "kind": "call",
+          "description": "Mail Rita that the tool could not be reached, who is missing, and who was left out.",
+          "outcome": "Rita was sent the lines of missing and of leftOut, or mailProblem says why not.",
+          "src": "the tool cannot be reached all night, Rita gets a mail that says so, and who is missing",
+          "reads": ["missing", "leftOut", "ritaMail"],
+          "call": {
+            "operation": "mail.send",
+            "input": {
+              "to": "params.ritaMail",
+              "subject": "\"Newsletter list: the tool could not be reached\"",
+              "text": "\"The newsletter tool could not be reached in the night. These customers are missing:\\n\\n\" + join(vars.missing, \"\\n\") + (size(vars.leftOut) > 0 ? \"\\n\\nThe newsletter tool refused these customers; each line says what was not done, and why:\\n\\n\" + join(vars.leftOut, \"\\n\") : \"\")"
+            },
+            "retry": {
+              "every": "30m",
+              "times": 12
+            },
+            "save": {
+              "mailProblem": "\"\""
+            }
+          },
+          "outcomes": [
+            {
+              "event": "missingMailed",
+              "description": "The mail to Rita about who is missing went out."
+            },
+            {
+              "event": "missingRefused",
+              "on": "refused",
+              "description": "The mail to Rita about who is missing was refused.",
+              "tell": "mailProblem"
+            },
+            {
+              "event": "missingMailDown",
+              "on": "unavailable",
+              "description": "The mail system did not answer for the mail about who is missing.",
+              "tell": "mailProblem"
+            }
+          ],
+          "next": {
+            "missingMailed": "toolNotReached",
+            "missingRefused": "toolNotReached",
+            "missingMailDown": "toolNotReached"
+          },
+          "writes": ["mailProblem"]
+        },
+        {
+          "id": "TellNotRead",
+          "kind": "call",
+          "description": "Mail Rita that the customers could not be read, and who is missing for it.",
+          "outcome": "Rita was sent the text of problem, or mailProblem says why not.",
+          "src": "If the customers cannot be read",
+          "goal": "Rita knows that the list was not touched this night.",
+          "acceptance": [
+            {
+              "says": "Rita was sent a mail that says that the customers could not be read and that everybody changed since then is missing.",
+              "by": "TellNotRead.notReadMailed",
+              "src": "If the customers cannot be read"
+            }
+          ],
+          "reads": ["problem", "changedHours", "ritaMail"],
+          "call": {
+            "operation": "mail.send",
+            "input": {
+              "to": "params.ritaMail",
+              "subject": "\"Newsletter list: the customers could not be read\"",
+              "text": "\"The customers could not be read, so the newsletter list was not changed this night. Missing is everybody who was changed in the \" + string(params.changedHours) + \" hours before this night's run started (it is set for two o'clock); their names are not known, because the list could not be read.\\n\\n\" + vars.problem"
+            },
+            "retry": {
+              "every": "30m",
+              "times": 12
+            },
+            "save": {
+              "mailProblem": "\"\""
+            }
+          },
+          "outcomes": [
+            {
+              "event": "notReadMailed",
+              "description": "The mail to Rita about the unread customers went out."
+            },
+            {
+              "event": "notReadRefused",
+              "on": "refused",
+              "description": "The mail to Rita about the unread customers was refused.",
+              "tell": "mailProblem"
+            },
+            {
+              "event": "notReadMailDown",
+              "on": "unavailable",
+              "description": "The mail system did not answer for the mail about the unread customers.",
+              "tell": "mailProblem"
+            }
+          ],
+          "next": {
+            "notReadMailed": "notRead",
+            "notReadRefused": "notRead",
+            "notReadMailDown": "notRead"
+          },
+          "writes": ["mailProblem"]
+        }
+      ],
+      "ends": [
+        {
+          "event": "inLine",
+          "description": "Everybody changed is on or off the list as they agreed; Rita got no mail.",
+          "success": true,
+          "src": "If nobody was left out, she gets no mail",
+          "outputs": []
+        },
+        {
+          "event": "someLeftOut",
+          "description": "The list is in line save for those the tool refused, and Rita was mailed who and why.",
+          "success": true,
+          "src": "We leave those out and go on",
+          "outputs": ["leftOut"]
+        },
+        {
+          "event": "ritaNotTold",
+          "description": "The tool refused some customers, and the mail to Rita about them did not go out.",
+          "success": false,
+          "src": "(engine) the mail system may refuse or be down",
+          "outputs": ["leftOut", "mailProblem"]
+        },
+        {
+          "event": "toolNotReached",
+          "description": "Some customers are not in line because the newsletter tool could not be reached; mailProblem is empty when Rita was mailed, else it says why she was not.",
+          "success": false,
+          "src": "the tool cannot be reached all night",
+          "outputs": ["missing", "leftOut", "mailProblem"]
+        },
+        {
+          "event": "notRead",
+          "description": "The customers could not be read, and the list was not changed; mailProblem is empty when Rita was mailed, else it says why she was not.",
+          "success": false,
+          "src": "If the customers cannot be read",
+          "outputs": ["problem", "mailProblem"]
+        }
+      ]
+    }
+  ],
+  "departures": [
+    {
+      "what": "When the customers cannot be read, the mail to Rita names nobody: it says that everybody changed in the 24 hours before the run started is missing.",
+      "why": "Without the customer list nobody can tell who was changed.",
+      "src": "and who is missing"
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "\"All night\" is six hours, from two to eight: a system that does not answer is tried again every half hour for that long. When the night was spent on putting people on, taking people off is tried only briefly.",
+      "why": "The source gives no hour at which the night ends.",
+      "src": "cannot be reached all night"
+    },
+    {
+      "what": "Somebody the tool refuses to take off the list is reported to Rita with those left out.",
+      "why": "The source speaks of refused addresses only, but nothing that goes wrong may be silent.",
+      "src": "everybody who was left out, and why"
+    },
+    {
+      "what": "A night with people both missing and left out sends Rita one mail with both.",
+      "why": "She gets one mail at the end.",
+      "src": "Rita gets one mail"
+    },
+    {
+      "what": "Those missing after a failed night are not tried again the next night, unless they are changed again; Rita acts on the mail.",
+      "why": "The source takes only the last 24 hours.",
+      "src": "changed in the last 24 hours"
+    },
+    {
+      "what": "Two o'clock is in the time zone of the machine that runs the schedule.",
+      "why": "The source names no time zone.",
+      "src": "Every night at two o'clock"
+    },
+    {
+      "what": "The customers are read for 24 hours and one more, so that a start or an answer some minutes late loses nobody. When the answer comes more than five minutes after the start, they are read once more for 24 hours plus the hours passed, rounded up, plus one for the second read's own tries.",
+      "why": "The customer list counts its hours back from the moment it is asked, so a late read would lose customers changed just after two o'clock the night before. Somebody read on two nights is put on or taken off twice, which does no harm; one the tool refuses may be named to Rita twice.",
+      "src": "changed in the last 24 hours"
+    }
+  ]
+}

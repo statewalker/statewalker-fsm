@@ -1,0 +1,283 @@
+[
+  {
+    "system": "ledger",
+    "description": "The books.",
+    "operations": {
+      "supplier": {
+        "description": "Looks a supplier up by VAT number.",
+        "effect": "read",
+        "input": {
+          "type": "object",
+          "required": ["vat"],
+          "properties": {
+            "vat": {
+              "type": "string"
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "required": ["id", "name"],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          }
+        },
+        "errors": {
+          "not_found": "No supplier in the books has this VAT number."
+        },
+        "example": {
+          "output": {
+            "id": "S-7",
+            "name": "Brightline Paper"
+          }
+        }
+      },
+      "invoices": {
+        "description": "Lists the invoices booked for a supplier under an invoice number.",
+        "effect": "read",
+        "input": {
+          "type": "object",
+          "required": ["supplier", "number"],
+          "properties": {
+            "supplier": {
+              "type": "string"
+            },
+            "number": {
+              "type": "string"
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "required": ["invoices"],
+          "properties": {
+            "invoices": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["entry", "number", "total"],
+                "properties": {
+                  "entry": {
+                    "type": "string"
+                  },
+                  "number": {
+                    "type": "string"
+                  },
+                  "total": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "example": {
+          "output": {
+            "invoices": []
+          }
+        }
+      },
+      "book": {
+        "description": "Books an invoice. It has no protection against a second call: ledger.invoices shows whether it happened.",
+        "effect": "write",
+        "repeat": "find",
+        "find": {
+          "operation": "ledger.invoices",
+          "input": {
+            "supplier": "input.supplier",
+            "number": "input.number"
+          },
+          "found": "result.invoices.size() > 0",
+          "output": "{\"entry\": result.invoices[0].entry}"
+        },
+        "input": {
+          "type": "object",
+          "required": ["supplier", "number", "date", "total"],
+          "properties": {
+            "supplier": {
+              "type": "string",
+              "description": "The supplier's id in the books"
+            },
+            "number": {
+              "type": "string"
+            },
+            "date": {
+              "type": "string",
+              "description": "YYYY-MM-DD"
+            },
+            "total": {
+              "type": "number"
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "required": ["entry"],
+          "properties": {
+            "entry": {
+              "type": "string"
+            }
+          }
+        },
+        "errors": {
+          "period_closed": "The month of the invoice's date is closed."
+        },
+        "example": {
+          "output": {
+            "entry": "E-1"
+          }
+        }
+      }
+    }
+  },
+  {
+    "system": "mail",
+    "description": "Sends mail.",
+    "limits": {
+      "perSecond": 20,
+      "atOnce": 4
+    },
+    "operations": {
+      "send": {
+        "description": "Sends a mail. The same key never sends twice.",
+        "effect": "write",
+        "repeat": "key",
+        "input": {
+          "type": "object",
+          "required": ["to", "subject", "text"],
+          "properties": {
+            "to": {
+              "type": "string"
+            },
+            "subject": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "required": ["id"],
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          }
+        },
+        "errors": {
+          "bad_address": "The address does not exist."
+        },
+        "example": {
+          "output": {
+            "id": "m-1"
+          }
+        }
+      }
+    }
+  },
+  {
+    "system": "code",
+    "description": "Small calculations code does by itself. They never fail for a value that fits.",
+    "operations": {
+      "sum": {
+        "description": "Adds numbers up, rounded to two decimals.",
+        "effect": "read",
+        "input": {
+          "type": "object",
+          "required": ["numbers"],
+          "properties": {
+            "numbers": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "required": ["sum"],
+          "properties": {
+            "sum": {
+              "type": "number"
+            }
+          }
+        },
+        "example": {
+          "input": {
+            "numbers": [10.5, 2]
+          },
+          "output": {
+            "sum": 12.5
+          }
+        }
+      },
+      "daysSince": {
+        "description": "How many whole days have passed since a date or a time (ISO, UTC); negative for one to come.",
+        "effect": "read",
+        "input": {
+          "type": "object",
+          "required": ["date"],
+          "properties": {
+            "date": {
+              "type": "string"
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "required": ["days"],
+          "properties": {
+            "days": {
+              "type": "integer"
+            }
+          }
+        },
+        "errors": {
+          "bad_date": "The text is no date."
+        },
+        "example": {
+          "input": {
+            "date": "2026-03-01"
+          },
+          "output": {
+            "days": 3
+          }
+        }
+      },
+      "now": {
+        "description": "The time now: as ISO text in UTC, and as milliseconds (what a wait or a deadline takes).",
+        "effect": "read",
+        "input": {
+          "type": "object",
+          "properties": {}
+        },
+        "output": {
+          "type": "object",
+          "required": ["iso", "ms"],
+          "properties": {
+            "iso": {
+              "type": "string"
+            },
+            "ms": {
+              "type": "integer"
+            }
+          }
+        },
+        "example": {
+          "output": {
+            "iso": "2026-03-04T09:00:00Z",
+            "ms": 1772614800000
+          }
+        }
+      }
+    }
+  }
+]
