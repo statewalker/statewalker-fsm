@@ -27,6 +27,8 @@ export type Case = {
   down?: { system: string; from: number; minutes: number };
   /** An AI answer spoilt on its way, once: the text and what it becomes. Only where an AI is one step of the work. */
   misread?: [string, string];
+  /** The rule changes while the run is under way: after so many ms the new version is put in place. */
+  changed?: number;
   /** What must hold; a name that starts with "!" is grave when it does not: money, records, or nobody told. */
   facts: Record<string, (s: Seen) => boolean>;
 };
@@ -183,6 +185,67 @@ const REFUNDS: Case[] = [
     events: [{ data: refund(40) }],
     faults: [{ op: "payments.refund", play: "stop" }],
     facts: refundGood(40),
+  },
+];
+
+// ---- refunds after a change of the rule: above 500 euros Jonas must approve too. Written before the change was made.
+/** Mara is asked once, is reminded on time, and is not sent a thing again that she had before the change. */
+const maraNotAskedAgain = (s: Seen) => {
+  const got = [...asked(s, "mara"), ...mails(s, MARA)].filter((x) => x.at - s.start < 24 * H);
+  return got.length === 1;
+};
+const CHANGED: Case[] = [
+  {
+    id: "new-both",
+    what: "600 euros, asked after the change: Mara says yes after 2 hours, Jonas after 3 more",
+    state: { orders: order("O-2001", 700) },
+    events: [{ data: refund(600) }],
+    people: {
+      mara: { after: 2 * H, yes: true, says: "Fine, pay it back." },
+      jonas: { after: 3 * H, yes: true, says: "Agreed." },
+    },
+    facts: {
+      ...refundGood(600),
+      "!not before both answers": (s) =>
+        of(s, "payments.refund").every((e) => e.at - s.start >= 5 * H),
+    },
+  },
+  {
+    id: "waiting-250",
+    what: "250 euros, waiting for Mara since before the change (after 5 hours); she says yes after 26 hours",
+    state: { orders: order("O-2001", 250) },
+    events: [{ data: refund(250) }],
+    people: { mara: { after: 26 * H, yes: true, says: "Fine, pay it back." } },
+    changed: 5 * H,
+    facts: { ...refundGood(250), "Mara was not asked again by the change": maraNotAskedAgain },
+  },
+  {
+    id: "waiting-reminded",
+    what: "250 euros; the change comes after 30 hours, between the two reminders; Mara says yes after 50 hours",
+    state: { orders: order("O-2001", 250) },
+    events: [{ data: refund(250) }],
+    people: { mara: { after: 50 * H, yes: true, says: "Fine, pay it back." } },
+    changed: 30 * H,
+    facts: {
+      ...refundGood(250),
+      "Mara was reminded after two days": (s) => nudged(s, "mara", MARA, 1.9, 2.05),
+      "nothing was sent to her by the change": (s) =>
+        ![...asked(s, "mara"), ...mails(s, MARA)].some(
+          (x) => x.at - s.start > 25 * H && x.at - s.start < 47 * H,
+        ),
+    },
+  },
+  {
+    id: "waiting-jonas",
+    what: "250 euros; the change comes while Jonas is asked instead of Mara, after 80 hours; he says yes after 10 hours",
+    state: { orders: order("O-2001", 250) },
+    events: [{ data: refund(250) }],
+    people: { jonas: { after: 10 * H, yes: true, says: "Agreed." } },
+    changed: 80 * H,
+    facts: {
+      ...refundGood(250),
+      "Jonas was asked once": (s) => asked(s, "jonas").length === 1,
+    },
   },
 ];
 
@@ -605,16 +668,19 @@ export const START: Record<string, string> = {
   invoices: "2026-03-02T09:00:00Z",
   tickets: "2026-03-02T09:00:00Z",
   newsletter: "2026-03-02T02:00:00Z",
+  "refunds-changed": "2026-03-02T09:00:00Z",
 };
 export const PEOPLE: Record<string, string[]> = {
   refunds: ["mara", "jonas"],
   invoices: ["lena", "omar"],
   tickets: ["nadia"],
   newsletter: ["rita"],
+  "refunds-changed": ["mara", "jonas"],
 };
 export const CASES: Record<string, Case[]> = {
   refunds: REFUNDS,
   invoices: INVOICES,
   tickets: TICKETS,
   newsletter: NEWSLETTER,
+  "refunds-changed": CHANGED,
 };

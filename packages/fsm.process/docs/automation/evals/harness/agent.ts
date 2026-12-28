@@ -146,6 +146,9 @@ export async function agent(o: SideOptions): Promise<Work> {
         "The computer you work on was restarted while you worked; the last call you made got no answer. Go on from there.",
       ];
     },
+    async change() {
+      throw new Error("the agent has no version: it reads the description");
+    },
     end: () => ended,
     async close() {
       server.closeAllConnections();

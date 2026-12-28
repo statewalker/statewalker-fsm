@@ -11,6 +11,8 @@ export type Work = {
   reply(r: Reply): Promise<void>;
   /** The machine it runs on was restarted. */
   restart(): Promise<void>;
+  /** The maker's new version is put in place while this run is under way. */
+  change(made: string): Promise<void>;
   end(): string | undefined;
   close(): Promise<void>;
 };

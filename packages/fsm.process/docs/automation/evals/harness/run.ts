@@ -34,6 +34,9 @@ export async function main([side, workflow, id, outDir, made = ""]: string[]) {
     return JSON.parse(text.replace(c.misread[0], c.misread[1]));
   };
   const t0 = Date.now();
+  // a case of a change begins on the version before it (BEFORE), and gets the given one on the way
+  const begun = c.changed ? resolve(process.env.BEFORE ?? "") : made && resolve(made);
+  let change = c.changed === undefined ? Infinity : start + c.changed;
   const works: Work[] = [];
   const events = c.events.map((e) => ({ at: start + (e.after ?? 0), data: e.data }));
   let current: Work | undefined;
@@ -73,7 +76,7 @@ export async function main([side, workflow, id, outDir, made = ""]: string[]) {
             workflow,
             world,
             operations,
-            made: made && resolve(made),
+            made: begun,
             source: readFileSync(join(at, "source.md"), "utf8"),
             dir: works.length ? join(out, `work-${works.length}`) : join(out, "work"),
             people: PEOPLE[workflow],
@@ -101,9 +104,14 @@ export async function main([side, workflow, id, outDir, made = ""]: string[]) {
         ...works.filter((w) => !w.end()).map((w) => w.wake() ?? Infinity),
         ...due.map((d) => d.at),
         ...events.map((e) => e.at),
+        change,
       );
       if (next === Infinity || next - start > 40 * 86_400_000) break;
       world.now = next;
+      if (world.now >= change) {
+        change = Infinity;
+        for (const w of works) if (!w.end()) await w.change(resolve(made));
+      }
       for (const d of due.splice(0)) {
         if (d.at > world.now) due.push(d);
         else for (const w of works) if (!w.end()) await w.reply(d.r);

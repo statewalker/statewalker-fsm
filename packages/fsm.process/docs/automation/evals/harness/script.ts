@@ -15,7 +15,7 @@ export async function script(o: SideOptions): Promise<Work> {
   const dir = join(o.dir, `script-${o.n}`);
   mkdirSync(dir, { recursive: true });
   copyFileSync(join(o.made, "automation.mjs"), join(dir, "automation.mjs"));
-  const { default: run } = await import(pathToFileURL(join(dir, "automation.mjs")).href);
+  let { default: run } = await import(pathToFileURL(join(dir, "automation.mjs")).href);
   const transport = withStandard(
     ({ operation, input, key }) => world.call(operation, input, key),
     () => world.now,
@@ -75,7 +75,7 @@ export async function script(o: SideOptions): Promise<Work> {
     ai: (a: Json) => d.busy(() => raw.ai(a)),
   };
   const d: ReturnType<typeof durable> = durable({
-    run,
+    run: (...a) => run(...a),
     event: o.event,
     env,
     file: join(dir, "journal.json"),
@@ -97,6 +97,13 @@ export async function script(o: SideOptions): Promise<Work> {
       due = true;
     },
     async restart() {
+      d.restart();
+      due = true;
+    },
+    // the job runs again from its top with the new code, over the steps it kept
+    async change(made) {
+      copyFileSync(join(made, "automation.mjs"), join(dir, "changed.mjs"));
+      run = (await import(pathToFileURL(join(dir, "changed.mjs")).href)).default;
       d.restart();
       due = true;
     },

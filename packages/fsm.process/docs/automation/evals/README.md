@@ -46,6 +46,14 @@ Read from the fakes' own records by code, so no judge is needed:
 
 **What would count as success for the machine**: no more grave faults than the script, clearly fewer than the agent, and a cost for each run at least ten times below the agent's. If the script is as right as the machine at a lower cost to make, the machine must bring something else (what a person can see, change and trust) or it is not worth it for that workflow.
 
+## A second round: the rule changes
+
+Added after the first round of scripts and agents, and **before** any run of it: the first round did not tell the script from the machine. The question list also asks what happens to old runs that wait when a workflow changes.
+
+The new rule (`workflows/refunds-changed`): above 500 euros Jonas must approve too, after Mara. The script is changed by an AI (normal tier) that gets the old script and the new description, three times. The machine is made anew by the Formalizer, once. Then four cases: a new request under the new rule, and three requests of 250 euros, which the change does not concern, that wait at the time of the change: for Mara, between her reminders, for Jonas.
+
+A running machine keeps the version it began with: this is what the engine does. For the script, the job runs again from its top with the new code over the steps it kept. That is how this small runner works, and our own research says of the platform's jobs "undocumented (inference: new code)" ([durable-workflow-engines](https://github.com/statewalker/statewalker-root/blob/main/subjects/platform/research/durable-workflow-engines.md)). If the platform turns out to keep the old code for old runs, the script has no fault here.
+
 ## How to run
 
 ```sh

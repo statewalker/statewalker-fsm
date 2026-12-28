@@ -157,6 +157,16 @@ export async function machine(o: SideOptions): Promise<Work> {
       host = await open();
       run = await host.open(run.id);
     },
+    // the new library is published; this run keeps the version it began with, by its hash
+    async change(made) {
+      const next = await buildLibrary(await readLibrary(join(made, "processes")), {
+        bundler: nodeBundler(),
+      });
+      await host.publish(next.bundles);
+      await host.close();
+      host = await open();
+      run = await host.open(run.id);
+    },
     end: () => ended,
     async close() {
       await host.close();
