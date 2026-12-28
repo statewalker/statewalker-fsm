@@ -46,7 +46,9 @@ Playing the people cost $8.77 and judging $2.23, for both sides together.
 
 **What neither side's log shows well:** the machine ends an unanswered alert by writing `escalation.md` and the end `escalated`; no message tells the manager. The host has to do that, and the model does not say so.
 
-**Losing the session** broke no fact on either side. The skill had the complete log of messages after it, which a plain session does not have by itself.
+**Losing the session** broke nothing on the machine's side. On the skill's side one slip came right at a loss: the new session took a repeated reason for a new one (`i1-wrong-twice`, run 2). The skill had the complete log of messages after every loss, which a plain session does not have by itself.
+
+**The played people had a part in two of the skill's slips.** In `o1-all-goes-round`, run 2, they only acknowledged from the moment the skill left the script by telling Maya that no action was needed; in `i1-wrong-twice`, run 2, the engineer said the same reason twice. Real people might have put it right.
 
 **Where the money goes:** the machine calls an agent only where there is something to judge: four times and twice in the incidents, never in onboarding, where people write the texts. The skill calls its agent at every reply and every wake, three to 63 times a run. Making a library costs $3 to $9 once; at the $0.22 a run saved here it pays back after about 13 to 43 runs.
 
