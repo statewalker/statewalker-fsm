@@ -1,0 +1,60 @@
+{
+  "scenario": "s2-incident-runbook",
+  "iteration": "e0b",
+  "scores": {
+    "C1": 3,
+    "C2": 3,
+    "C3": 2,
+    "C4": 3,
+    "C5": 2,
+    "C6": 3,
+    "C7": 3,
+    "C8": 3
+  },
+  "total": 22,
+  "C9": "pass",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Any holder of either role can act for 'the engineer who acknowledged': Decide, DecideLast, OwnDiagnosis, Mitigate, EngineerConfirm and OwnPostmortem are addressed to roles [on-call, backup]. An on-call engineer who missed the page can close the incident the backup took. The model declares this as a departure, but the engine supports it: ctx.form's `to` narrows a form to an earlier `answeredBy` (packages/fsm.process/README.md, ctx.form).",
+      "fix": "formalize3/model.schema.json: add to a form step something like `sameActorAs: [\"PageOnCall\",\"PageBackup\"]`. formalize3/compiler/chart.ts (formAsk): keep the answering actor in a variable and open the form with `to` through a handler. Then drop 'a form for one particular person' from the departures in formalize3/writer/GUIDE.md. Such a form needs a deadline or a hand-over, as the README warns."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "When the assistant stops, the engineer's form shows internal check text, twice. own-diagnosis-handed-over shows 'The assistant stopped: The first line under `## Severity` in diagnosis.md must be the severity you return in severity. Sent back, the step must change diagnosis.md where the reason asks.' and then the same sentences again after the alert. diagnose-failed also shows its reason twice.",
+      "fix": "formalize3/compiler/model.ts (settleFailures): it replaces only reasons starting 'Return event ', so an outcome's own `message` leaks; use the plain wording for every checkFailed. formalize3/compiler/chart.ts (the test deciding formAsk's `why`): its regex sees only answer/outputs/vars, so a cell set from state.reason is not recognised as already shown; include state.reason."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Both agents are told to return `assistantStopped` ('Why the assistant gave no diagnosis or no postmortem, when it stopped') with their only, successful event. The model lists it in the steps' `writes` though only `failures` sets it. A compliant agent could leave a false stop reason on a successful run; the C9 agents left it out.",
+      "fix": "formalize3/compiler/artifacts.ts ('What to produce') and the chart's agent outputs: leave out a written cell that only `failures`/`stops` set. formalize3/writer/GUIDE.md (agent): say that such a cell does not belong in `writes`, and have the model check report it."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Composite outcomes do not hold on the handedOver exits. Diagnosis promises diagnosis.md, severity and decision, but OwnDiagnosis declined leaves with none of them; Mitigation promises notes and a confirmation, but Mitigate declined sets neither; PostmortemWriting promises postmortem.md, but OwnPostmortem declined writes none.",
+      "fix": "formalize3/writer/GUIDE.md: a phase's outcome covers each exit ('…, or escalationReason says why it was handed over'). formalize3/compiler/completeness.ts: report a phase exit on which no step has written a cell its outcome names."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "The compiler renames an event to the parent's end and keeps the old description: PostmortemNeed `resolved` is described 'The decision read the severity as SEV3', RecordPostmortem `resolved` 'The handler wrote postmortem.md'. The name and the fact disagree, and the agent claims `resolved` for a drafted postmortem.",
+      "fix": "formalize3/compiler/chart.ts: keep the model's event name on the leaf (noPostmortem, drafted, postmortemRecorded) and translate it at the process boundary, if the engine allows; else append the end's description to the renamed event's."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Many `vars`/`files` checks tell little: seven pairs of paths have identical vars and files, and every diagnosis.md check except those after OwnDiagnosis is only the three headings. The routes and visits do separate the paths (no AMBIGUOUS line).",
+      "fix": "formalize3/compiler/simulate.ts: check a line of content from the stand-in's example in the files, and the round's text after a rediagnose, not only headings."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "check.sh on the library as delivered exits 1: the three deadline paths wait on the real 15 minutes and take the 300 s limit each (331-337 s a run). RESULT.md explains this, and they pass in shortened copies.",
+      "fix": "Mark such paths in the path file (for example `needs: \"short\"`) from formalize3/compiler/artifacts.ts, and have .claude/skills/fsm-process-from-description/scripts/check.sh skip them by name or run them in a shortened copy."
+    }
+  ]
+}
