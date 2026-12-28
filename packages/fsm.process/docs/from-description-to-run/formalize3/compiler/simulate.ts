@@ -171,16 +171,17 @@ function childChecks(
   out: Checks,
 ) {
   if (ps.how === "childFailed") return;
-  const p = m.processes.find((x) => x.name === s.spawn!.process)!;
   const at = ps.childAt ?? 0;
-  const loops = cyclicOf(p);
   for (const [k, c] of played.children.entries()) {
     const id = `root.${spawned + 1 + k}`;
+    // how often each child, and each child of a child, went round its loops: nothing else tells some paths apart
+    for (const x of [c, ...c.kids])
+      for (const st of cyclicOf(m.processes.find((y) => y.name === x.process)!))
+        out.visits[`${x.id}/${st}`] = x.visits[st] ?? 0;
     if (k === at) {
       // a step a check sends back is entered again without its send-back in the route
       if (ps.childAt !== undefined)
         out.route.push(...c.route.filter((x) => !x.endsWith(":revise")).map((x) => `${id}/${x}`));
-      for (const st of loops) out.visits[`${id}/${st}`] = c.visits[st] ?? 0;
       // what the path is about may stand one level further down
       const t = ps.child?.target;
       const kid = c.kids.find(

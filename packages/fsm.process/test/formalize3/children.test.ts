@@ -309,6 +309,8 @@ describe("a spawn's children", () => {
     const twice = Object.entries(out.paths).find(([n]) => n === "order-look-bad-twice");
     expect(twice?.[1].expect).toBe("done");
     expect(twice?.[1].visits["root.1/Look"]).toBe(3);
+    // the other child's rounds are told as well: a path where it went round instead is another one
+    expect(twice?.[1].visits["root.2/Look"]).toBe(1);
     const rows = JSON.parse(out.files["processes/Order/scripted/standins.json"]).Fix;
     const own = rows.filter(
       (r: { when?: { path?: string } }) => r.when?.path === "order-look-bad-twice",
