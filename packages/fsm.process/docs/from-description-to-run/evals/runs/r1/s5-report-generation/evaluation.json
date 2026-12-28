@@ -1,0 +1,72 @@
+{
+  "scenario": "s5-report-generation",
+  "iteration": 1,
+  "scores": {
+    "C1": 3,
+    "C2": 3,
+    "C3": 3,
+    "C4": 3,
+    "C5": 2,
+    "C6": 2,
+    "C7": 3,
+    "C8": 3
+  },
+  "total": 22,
+  "C9": "pass",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "A correct agent answer ends the run after a requested change. The final approval's `reason` stays in state.reason all the way to Frame (FinalApproval -changesAsked-> WriteSections -> JoinSections -> Frame), and Frame's rule then requires introduction.md or conclusion.md to differ from the last ones (Report/process.fsm.json, Frame `framed`: `state.reason == \"\" || !has(vars.sentFrame) || files[\"introduction.md\"] != vars.sentFrame ...`). Where they still fit, Frame is refused three times and the run ends checkFailed, losing an approved outline and reviewed sections. Seen with a real agent (extra path real-loops: Frame visits 4, end checkFailed) and reproduced with a stand-in that repeats its text (pr-sameframe).",
+      "fix": "formalize3/compiler/chart.ts, keptOf/evidenceOf (about lines 236-280) and its use at about line 565: add the must-change condition only to a step that a send-back or its own check enters directly, not to one reached again by a forward route."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Non-ASCII headings fail the run after the outline is approved. The spawn key is `\"section-\" + slug(item.heading) + ...`; slug keeps Cyrillic letters, and the engine accepts only ASCII keys. Probe pr-cyr: `section-выгоды-v1: \"section-выгоды-v1\" is not a job key`, end `failed`, no children.",
+      "fix": "formalize3/compiler/chart.ts:1061: build the key from the item's position (`string(index + 1)`) whenever itemKey is text a person or agent wrote; keep slug for shared paths only."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "`slug` (src/definitions/event-tables.ts:491) returns text that `checkJobKey` (src/core/job-records.ts, KEY = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/) refuses, and neither validate --strict nor the rules layer warns when a spawn key is built from it.",
+      "fix": "Have the engine encode spawn keys, or make validate warn on a spawn key built from free text."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The generated stand-ins hide the first finding. Later rounds of Frame get an artificial `Round 2.` marker, so its text always differs. In final-approval-changes-asked the redone Costs section is byte-identical to the first one (`Round 1 of Costs`), so the path proves the re-spawn and its inputs, not that the new text replaces the old.",
+      "fix": "formalize3/compiler/artifacts.ts (marker at about line 206, defaultRow at about line 281): on a forward re-entry also play a row that repeats the text; put a non-empty `changes` parameter in the redone child's text and check it in report.md."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "An unchanged outline is accepted after the requester sends it back: approve-outline-sent-back plays the same outline three times and passes. listEvidenceOf adds no must-change condition here: wordsOf looks only at string fields of two or more words, `question` is tied by the check, the example heading `Costs` is one word, and `bullets` is a list.",
+      "fix": "formalize3/compiler/chart.ts, wordsOf/listEvidenceOf: compare the whole list with the one sent back, whatever the example's wording."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The failure route reuses an engine event name: NameFailure sends `checkFailed`, described as `The handler wrote failure.md.`, so a named section failure and a refused agent answer share one end. The root outcome (`else the report is abandoned`) leaves out the failure ends.",
+      "fix": "formalize3/writer/GUIDE.md (ends, stops): when a step handles a failure, declare an end of your own with `success: false` and name it in the process outcome; have compiler/model.ts report a step routed to `checkFailed` or `failed`."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "The generated real-agent path takes only first answers, so it meets no human loop and missed the first finding.",
+      "fix": "formalize3/compiler/compile.ts:472-492: also write a real path with one send-back and one change request."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "fixRounds, sentDraft, sentFrame and sentFrame2 are set by event rules but declared in no cell of the charts.",
+      "fix": "formalize3/compiler/chart.ts: emit them as cells of the process."
+    },
+    {
+      "target": "scenario",
+      "severity": "low",
+      "text": "The expectations do not say what happens when the introduction still fits after a section changes, nor ask for a non-English brief.",
+      "fix": "expectations.md: add a real-agent path with one final change, and a brief in another alphabet."
+    }
+  ]
+}
