@@ -1,0 +1,45 @@
+{
+  "scenario": "s1-purchase-request",
+  "iteration": "c1",
+  "scores": { "C1": 3, "C2": 2, "C3": 3, "C4": 3, "C5": 2, "C6": 3, "C7": 3, "C8": 2 },
+  "total": 21,
+  "C9": "n/a",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The robustness path fails. `Edit.edited` requires that a field changed, so a request resubmitted unchanged after a second, identical question never reaches the manager: Edit asks again (rerun: NOT ENDED, form root/Edit/edit open). The rule came from the last review round (logs/review-2-PurchaseRequest.json); with it reverted, the same path ends `ordered`.",
+      "fix": "formalize3/writer/GUIDE.md: a form reopened by a person's send-back accepts an unchanged resubmission; whether it answers the question is for the person who asked. Say the same in formalize3/processes/ReviewPart/prompts/JudgeProcess.md, so that the reader does not ask for a must-differ rule."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The compiler hid that regression. It generates a path that goes round a person's loop twice with the same answers; when that path no longer passes it is replaced by the `-once` one and the drop note is filtered out (compile.ts:371-379, 'the one not taken is no news'). With the `when` removed from the model, the compiler gives `edit-edited` ('twice, the second round with the same answers') and it passes; with it, only `edit-edited-once`, and neither findings.json nor RESULT.md says so.",
+      "fix": "formalize3/compiler/compile.ts: do not put a dropped `repeat` route in `spare`; report it as a finding to the writer ('the loop Edit -> Review cannot be repeated with the same answers: Edit asks again'), and list it in RESULT.md if it stays."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The change made for the last review round was read by nobody (RESULT.md: 'What the last round sent back was then checked by code only'), and it is the change that broke the loop.",
+      "fix": "formalize3/processes/Formalize3/process.fsm.json: after a last-round fix that changes a `when`, a route or an answer, read that change once more, or compare the generated path set before and after and send a lost path back to Fix."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Amount's outcome, goal and acceptance criterion are one sentence, 'Whether finance must decide is known: only above financeThreshold.': a routing rule, not a fact in a cell. The `goal-repeats` rule did not report it, since the model gives the decision no goal or acceptance and the compiler copies the outcome into both. Its events read 'The decision read the amount above financeThreshold.'",
+      "fix": "formalize3/writer/GUIDE.md (decision steps) and formalize3/compiler/acceptance.ts: ask a decision for an outcome that states the fact on each branch ('amount is above financeThreshold on large, at or below it on small') and do not copy it into goal and acceptance."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "`as-given` and `ordered` take the same route (Request, Review, Amount:small, Order) and differ only in the amount (250 and 1000); `as-given` covers nothing more. No generated path edits a request across the threshold, though an evaluator's path (250, edited to 1500) passes.",
+      "fix": "formalize3/compiler/compile.ts: drop `as-given` when its hops equal another kept path's and the process has no parameter examples; in formalize3/compiler/routes.ts, let the loop path's edit cross a decision threshold when one reads an edited cell."
+    },
+    {
+      "target": "scenario",
+      "severity": "low",
+      "text": "The source says the requester 'answers the question by editing the request', which can be read as requiring a change; the expectation that an unchanged resubmission reaches the manager is not in the source.",
+      "fix": "expectations.md: say why (the send-back loop must not trap the requester), or add a sentence to source.md."
+    }
+  ]
+}
