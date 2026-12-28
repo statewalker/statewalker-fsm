@@ -48,6 +48,8 @@ const ANYTIME = /\bat any (point|time|moment|stage)\b|\bany time before\b|\bat a
 const ROUTE_WORDS =
   /\b(goes to|go to|sent to|routes?|leads? to|on to|goes on|is asked|are asked)\b|→/i;
 const TWO_FACTS = /\s(or)\s/i;
+/** A fact and what follows from it: "The manager gave no request, which stopped the onboarding." */
+const AND_ITS_EFFECT = /, (which|so)\s|\sand so\s/i;
 const AFTER_WORDS =
   /\b(then|after|else|otherwise|as (it stands|is)|stop|give up|gives? up|escalat|goes? out|ends?|until)\b/i;
 
@@ -572,6 +574,15 @@ export function completeness(m0: Model): Item[] {
             `${field}.${x.ev}.description`,
             x.d.slice(0, 160),
             `${s.id}'s event ${x.ev} joins two facts ("… or …"): two events, or the one fact they share`,
+          );
+      for (const x of descs)
+        if (AND_ITS_EFFECT.test(x.d))
+          add(
+            "fact-and-effect",
+            "fix",
+            `${field}.${x.ev}.description`,
+            x.d.slice(0, 160),
+            `${s.id}'s event ${x.ev} says what happened and what follows from it: say the fact alone ("The manager gave no request."), where it leads is the step's \`next\``,
           );
       const byEv = new Map<string, Set<string>>();
       for (const x of descs) byEv.set(x.ev, new Set([...(byEv.get(x.ev) ?? []), x.how]));

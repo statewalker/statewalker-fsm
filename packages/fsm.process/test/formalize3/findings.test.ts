@@ -76,6 +76,18 @@ describe("the findings", () => {
     expect(at("vars.later")).toEqual([]);
   });
 
+  it("name an event that tells its effect with its fact", () => {
+    const at = (says: string) => {
+      const m = talkModel();
+      m.processes[0].steps.find((x) => x.kind === "form")!.answers![0].description = says;
+      return completeness(m).filter((x) => x.rule === "fact-and-effect");
+    };
+    expect(at("The organiser gave no talk, which stopped the process.")).toHaveLength(1);
+    expect(at("The item had changed, so the triager changed nothing.")).toHaveLength(1);
+    expect(at("The organiser gave no talk.")).toEqual([]);
+    expect(at("The organiser said which talk to hold.")).toEqual([]);
+  });
+
   it("never give up one cause that stops much of the process", () => {
     const at = (more: number) =>
       findingsOf(
