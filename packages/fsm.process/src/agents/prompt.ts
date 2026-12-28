@@ -103,7 +103,7 @@ export function buildPrompt(input: PromptInput): string {
       "In a pattern, `*` matches any name within one folder, `?` one character, and `**` any folders below.",
     );
   }
-  lines.push("Change no other file: other changes are not kept.", "");
+  lines.push("Change no other file in this folder: other changes in it are not kept.", "");
 
   if (input.previousReason) {
     lines.push(

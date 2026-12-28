@@ -58,7 +58,7 @@ describe("buildPrompt", () => {
         "- variable `title`, returned in your result's outputs — The draft's title.",
         "- variable `words` (optional), returned in your result's outputs — Its length.",
         "",
-        "Change no other file: other changes are not kept.",
+        "Change no other file in this folder: other changes in it are not kept.",
         "",
         "## Instructions",
         "",
@@ -86,7 +86,7 @@ describe("buildPrompt", () => {
         "",
         "- none",
         "",
-        "Change no other file: other changes are not kept.",
+        "Change no other file in this folder: other changes in it are not kept.",
         "",
         "## How the previous visit ended",
         "",
@@ -165,7 +165,7 @@ describe("buildPrompt, pattern outputs (#428)", () => {
         "- any file matching `docs/adr/**` (optional)",
         "",
         "In a pattern, `*` matches any name within one folder, `?` one character, and `**` any folders below.",
-        "Change no other file: other changes are not kept.",
+        "Change no other file in this folder: other changes in it are not kept.",
       ].join("\n"),
     );
   });
