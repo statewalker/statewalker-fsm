@@ -26,7 +26,9 @@ function personOf(library: Json, role: string, people: string[]) {
     role,
     library.roles?.find?.((r: Json) => r.id === role) ?? library.roles?.[role] ?? "",
   ]);
-  return people.find((p) => text.toLowerCase().includes(p));
+  // the one named first: "Jonas, who decides when Mara has not answered" is Jonas
+  const at = (p: string) => text.toLowerCase().indexOf(p);
+  return people.filter((p) => at(p) >= 0).sort((x, y) => at(x) - at(y))[0];
 }
 
 /** A person's word put into a form, whatever its shape. */
@@ -179,6 +181,7 @@ export async function machine(o: SideOptions): Promise<Work> {
               if (!u) continue;
               o.costs.usd += u.costUsd ?? 0;
               o.costs.calls++;
+              o.costs.output += u.outputTokens ?? 0;
             }
     },
   };

@@ -1,0 +1,1853 @@
+{
+  "title": "Refunds",
+  "roles": [
+    {
+      "id": "customer",
+      "kind": "person",
+      "starts": true,
+      "description": "The customer, whose request on the website starts the run.",
+      "src": "When a customer asks for a refund"
+    },
+    {
+      "id": "support lead",
+      "kind": "person",
+      "description": "Mara (mara@lumenshop.example), who approves large refunds and hears of what goes wrong.",
+      "src": "Mara, the support lead, has to approve it"
+    },
+    {
+      "id": "head of finance",
+      "kind": "person",
+      "description": "Jonas (jonas@lumenshop.example), who decides when Mara has not answered for three days.",
+      "src": "Jonas, the head of finance"
+    }
+  ],
+  "processes": [
+    {
+      "name": "Refund",
+      "description": "Decide a customer's request for a refund and pay it back once, telling the customer what is true.",
+      "outcome": "refundId holds the payment's number when money was paid back; else why holds the reason there is no refund, mailed to the customer only on the end notRefunded, or problem holds what went wrong.",
+      "goal": "The customer has the money that is due, or knows why not, and Mara knows of everything that went wrong.",
+      "src": "When a customer asks for a refund on our website, we get the order number, how much they want back, and why",
+      "acceptance": [
+        {
+          "says": "The order was delivered at most refundDays ago, and the amount is no more than the customer paid.",
+          "by": "Rules.qualifies",
+          "src": "We give money back only if the order was delivered at most 30 days ago, never more than the customer paid, and only once for each order"
+        },
+        {
+          "says": "Mara approved the refund, or let the day pass and was reminded.",
+          "by": "AskMara",
+          "when": "the amount is above approvalLimit",
+          "src": "Above that, Mara, the support lead, has to approve it"
+        },
+        {
+          "says": "Jonas approved the refund.",
+          "by": "AskJonas.jonasApproved",
+          "when": "the amount is above approvalLimit and Mara did not answer for three days",
+          "src": "After three days we ask Jonas, the head of finance, instead"
+        },
+        {
+          "says": "Nothing had been paid back for the order before this payment.",
+          "by": "StillOnce.notYetPaid",
+          "src": "A customer must never get the money twice"
+        },
+        {
+          "says": "The order has a note of the refund.",
+          "by": "NoteOrder.noted",
+          "src": "write a note on the order"
+        },
+        {
+          "says": "The customer was mailed the amount only after the payment system had paid it.",
+          "by": "MailAmount.amountMailed",
+          "src": "we must never write to them that money is coming when it is not"
+        },
+        {
+          "says": "The customer was mailed why there is no refund.",
+          "by": "MailNo.whyMailed",
+          "when": "the request does not qualify or was not approved",
+          "src": "If it does not qualify, the customer gets a mail that says why"
+        },
+        {
+          "says": "Mara was mailed what went wrong, or shown it in a form when the mail failed.",
+          "by": "MailMara",
+          "when": "the order could not be checked, the payment not confirmed or the refusal not mailed",
+          "src": "If something goes wrong on the way, Mara has to hear about it"
+        },
+        {
+          "says": "Mara was mailed which message about a paid refund is missing, or shown it in a form when the mail failed.",
+          "by": "TellMissing",
+          "when": "the money was paid but the note or the customer's mail failed",
+          "src": "If something goes wrong on the way, Mara has to hear about it"
+        }
+      ],
+      "startsOn": {
+        "kind": "event",
+        "event": "refund.asked",
+        "once": "event.id",
+        "parameters": {
+          "order": "event.order",
+          "amount": "event.amount",
+          "customerReason": "event.reason"
+        },
+        "src": "When a customer asks for a refund on our website"
+      },
+      "parameters": [
+        {
+          "name": "order",
+          "schema": {
+            "type": "string"
+          },
+          "example": "O-1001",
+          "description": "The order's number.",
+          "src": "the order number"
+        },
+        {
+          "name": "amount",
+          "schema": {
+            "type": "number"
+          },
+          "example": 35.5,
+          "description": "How much the customer wants back, in euros.",
+          "src": "how much they want back"
+        },
+        {
+          "name": "customerReason",
+          "schema": {
+            "type": "string"
+          },
+          "example": "The colour is not the one in the picture.",
+          "description": "Why the customer wants the money back.",
+          "src": "and why"
+        },
+        {
+          "name": "refundDays",
+          "schema": {
+            "type": "integer"
+          },
+          "default": 30,
+          "description": "An order delivered more days ago than this gets no refund.",
+          "src": "delivered at most 30 days ago"
+        },
+        {
+          "name": "approvalLimit",
+          "schema": {
+            "type": "number"
+          },
+          "default": 100,
+          "description": "Amounts above this, in euros, need an approval.",
+          "src": "Up to 100 euros we pay back right away"
+        },
+        {
+          "name": "supportMail",
+          "schema": {
+            "type": "string"
+          },
+          "default": "mara@lumenshop.example",
+          "description": "Where Mara, the support lead, gets mail.",
+          "src": "Mara is mara@lumenshop.example"
+        }
+      ],
+      "cells": [
+        {
+          "name": "customerEmail",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The customer's mail address, from the order.",
+          "src": "We look the order up"
+        },
+        {
+          "name": "paid",
+          "kind": "var",
+          "schema": {
+            "type": "number"
+          },
+          "description": "What the customer paid for the order, in euros.",
+          "src": "never more than the customer paid",
+          "example": 101
+        },
+        {
+          "name": "deliveredOn",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The day the order was delivered; empty when it is not yet delivered.",
+          "src": "delivered at most 30 days ago",
+          "example": "2026-02-20"
+        },
+        {
+          "name": "daysAgo",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "How many days ago the order was delivered.",
+          "src": "delivered at most 30 days ago"
+        },
+        {
+          "name": "earlierRefunds",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "amount"],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "description": "The money paid back for the order before this request.",
+          "src": "only once for each order",
+          "example": []
+        },
+        {
+          "name": "refundsNow",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "amount"],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "description": "The money paid back for the order, read again just before the payment.",
+          "src": "A customer must never get the money twice",
+          "example": []
+        },
+        {
+          "name": "approval",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Who approved the refund and what they wrote, or that none was needed.",
+          "src": "Above that, Mara, the support lead, has to approve it"
+        },
+        {
+          "name": "reminderProblem",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Why a reminder could not be mailed.",
+          "src": "If something goes wrong on the way, Mara has to hear about it"
+        },
+        {
+          "name": "why",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Why there is no refund, in words for the customer; it was mailed to them only when the run ends notRefunded.",
+          "src": "If it does not qualify, the customer gets a mail that says why",
+          "result": true
+        },
+        {
+          "name": "refundId",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The payment system's number of the refund.",
+          "src": "When it is approved we pay the money back through the payment system",
+          "result": true
+        },
+        {
+          "name": "noteProblem",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Why the note on the order could not be written.",
+          "src": "If something goes wrong on the way, Mara has to hear about it"
+        },
+        {
+          "name": "mailProblem",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Why the mail with the amount could not be sent.",
+          "src": "If something goes wrong on the way, Mara has to hear about it"
+        },
+        {
+          "name": "payRounds",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "How often the payment was tried again after an answer was lost.",
+          "src": "A customer must never get the money twice"
+        },
+        {
+          "name": "payProblem",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the payment system's silence on the last payment was, in words.",
+          "src": "If something goes wrong on the way, Mara has to hear about it"
+        },
+        {
+          "name": "lookProblem",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Why the refunds could not be listed after a payment without an answer.",
+          "src": "If something goes wrong on the way, Mara has to hear about it"
+        },
+        {
+          "name": "mailToMara",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Why a mail to Mara could not be sent.",
+          "src": "If something goes wrong on the way, Mara has to hear about it"
+        },
+        {
+          "name": "problem",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What went wrong, in words for Mara.",
+          "src": "If something goes wrong on the way, Mara has to hear about it",
+          "result": true
+        }
+      ],
+      "phases": [
+        {
+          "id": "Qualify",
+          "description": "Look the order up and hold the request against the rules for a refund.",
+          "outcome": "The request meets every rule, or why says which it breaks.",
+          "goal": "Nobody is asked about, and nothing is paid for, a refund the shop does not give.",
+          "acceptance": [
+            {
+              "says": "The order was delivered at most refundDays ago, the amount is within what was paid, and nothing was paid back for it before.",
+              "by": "Rules.qualifies"
+            }
+          ],
+          "src": "We give money back only if the order was delivered at most 30 days ago, never more than the customer paid, and only once for each order",
+          "steps": ["LookUp", "Delivered", "CountDays", "FindEarlier", "Rules"]
+        },
+        {
+          "id": "Approval",
+          "description": "Let a small amount pass and get Mara's answer on a large one, with reminders.",
+          "outcome": "approval holds why the money may be paid, or why holds Mara's reason against it; else three days passed.",
+          "goal": "A large refund has somebody responsible behind it before any money moves.",
+          "acceptance": [
+            {
+              "says": "An amount above approvalLimit was put to Mara, who had three days and two reminders to answer.",
+              "by": "AskMara",
+              "when": "the amount is above approvalLimit"
+            }
+          ],
+          "src": "Above that, Mara, the support lead, has to approve it",
+          "steps": [
+            "Size",
+            "AskMara",
+            "RemindMara",
+            "AskMaraAgain",
+            "RemindMaraAgain",
+            "AskMaraLast"
+          ]
+        },
+        {
+          "id": "PayBack",
+          "description": "Make sure that nothing was paid back yet, then pay.",
+          "outcome": "refundId holds the number of the one payment made for the order.",
+          "goal": "The customer can be told truthfully that the money is on its way.",
+          "acceptance": [
+            {
+              "says": "No earlier refund of the order was there just before the payment.",
+              "by": "StillOnce.notYetPaid"
+            },
+            {
+              "says": "The payment system confirmed the refund with its number.",
+              "by": "PayMoney"
+            }
+          ],
+          "src": "When it is approved we pay the money back through the payment system",
+          "steps": ["LookAgain", "StillOnce", "PayMoney", "PayWait", "LookAfter", "WasPaid"]
+        },
+        {
+          "id": "Confirm",
+          "description": "Note the refund on the order, mail the customer the amount, and tell Mara of what failed.",
+          "outcome": "The order has its note and the customer the amount, or problem says what is missing.",
+          "goal": "The staff and the customer both know of the payment, or Mara knows who does not.",
+          "acceptance": [
+            {
+              "says": "The order carries a note of the refund.",
+              "by": "NoteOrder.noted"
+            },
+            {
+              "says": "The customer was mailed the amount paid back.",
+              "by": "MailAmount.amountMailed"
+            }
+          ],
+          "src": "write a note on the order",
+          "steps": ["NoteOrder", "MailAmount", "AllDone", "TellMissing", "ShowMissing"]
+        },
+        {
+          "id": "TellMara",
+          "description": "Mail Mara what went wrong, or show it to her in a form when no mail gets through.",
+          "outcome": "Mara was sent or shown the text of problem.",
+          "goal": "Mara can put right what the process could not.",
+          "acceptance": [
+            {
+              "says": "Mara was sent or shown which order it is and what went wrong.",
+              "by": "MailMara"
+            }
+          ],
+          "src": "If something goes wrong on the way, Mara has to hear about it",
+          "steps": ["MailMara", "ShowMara"]
+        }
+      ],
+      "start": "Qualify",
+      "steps": [
+        {
+          "id": "LookUp",
+          "kind": "call",
+          "description": "Look the order up in the shop.",
+          "outcome": "customerEmail, paid and deliveredOn hold what the shop knows of the order.",
+          "src": "We look the order up",
+          "call": {
+            "operation": "shop.order",
+            "input": {
+              "id": "params.order"
+            },
+            "save": {
+              "customerEmail": "result.customerEmail",
+              "paid": "result.paid",
+              "deliveredOn": "result.deliveredOn"
+            }
+          },
+          "outcomes": [
+            {
+              "event": "orderFound",
+              "description": "The shop gave the order."
+            },
+            {
+              "event": "noOrder",
+              "description": "The shop has no order with this number.",
+              "on": "not_found",
+              "tell": "problem"
+            },
+            {
+              "event": "lookUpRefused",
+              "description": "The shop refused to give the order.",
+              "on": "refused",
+              "tell": "problem"
+            },
+            {
+              "event": "lookUpDown",
+              "description": "The shop did not answer.",
+              "on": "unavailable",
+              "tell": "problem"
+            }
+          ],
+          "next": {
+            "orderFound": "Delivered",
+            "noOrder": "TellMara",
+            "lookUpRefused": "TellMara",
+            "lookUpDown": "TellMara"
+          }
+        },
+        {
+          "id": "Delivered",
+          "kind": "decision",
+          "description": "Tell whether the order was delivered.",
+          "outcome": "The order has a delivery day on `delivered`, and none on `notDelivered`.",
+          "src": "delivered at most 30 days ago",
+          "reads": ["deliveredOn"],
+          "branches": [
+            {
+              "event": "notDelivered",
+              "description": "The decision read no delivery day.",
+              "when": "vars.deliveredOn == \"\"",
+              "example": {
+                "deliveredOn": ""
+              },
+              "set": {
+                "why": "\"The order has not been delivered yet, and we pay back only for delivered orders.\""
+              }
+            },
+            {
+              "event": "delivered",
+              "description": "The decision read a delivery day.",
+              "when": "true",
+              "example": {
+                "deliveredOn": "2026-02-20"
+              }
+            }
+          ],
+          "next": {
+            "notDelivered": "MailNo",
+            "delivered": "CountDays"
+          },
+          "enters": {
+            "notDelivered": "refund.turnedDown"
+          }
+        },
+        {
+          "id": "CountDays",
+          "kind": "call",
+          "description": "Count the days since the delivery.",
+          "outcome": "daysAgo holds how many days ago the order was delivered.",
+          "src": "delivered at most 30 days ago",
+          "call": {
+            "operation": "code.daysSince",
+            "input": {
+              "date": "vars.deliveredOn"
+            },
+            "save": {
+              "daysAgo": "result.days"
+            }
+          },
+          "outcomes": [
+            {
+              "event": "daysCounted",
+              "description": "The days since the delivery were counted."
+            },
+            {
+              "event": "badDay",
+              "description": "The shop's delivery day is no date.",
+              "on": "bad_date",
+              "tell": "problem"
+            },
+            {
+              "event": "countDown",
+              "description": "The days could not be counted.",
+              "on": "unavailable",
+              "tell": "problem"
+            }
+          ],
+          "next": {
+            "daysCounted": "FindEarlier",
+            "badDay": "TellMara",
+            "countDown": "TellMara"
+          }
+        },
+        {
+          "id": "FindEarlier",
+          "kind": "call",
+          "description": "Look for money already paid back for the order.",
+          "outcome": "earlierRefunds holds what was paid back for the order before.",
+          "src": "only once for each order",
+          "call": {
+            "operation": "payments.refunds",
+            "input": {
+              "order": "params.order"
+            },
+            "save": {
+              "earlierRefunds": "result.refunds"
+            }
+          },
+          "outcomes": [
+            {
+              "event": "earlierListed",
+              "description": "The payment system listed the order's refunds."
+            },
+            {
+              "event": "earlierRefused",
+              "description": "The payment system refused to list the refunds.",
+              "on": "refused",
+              "tell": "problem"
+            },
+            {
+              "event": "earlierDown",
+              "description": "The payment system did not answer.",
+              "on": "unavailable",
+              "tell": "problem"
+            }
+          ],
+          "next": {
+            "earlierListed": "Rules",
+            "earlierRefused": "TellMara",
+            "earlierDown": "TellMara"
+          }
+        },
+        {
+          "id": "Rules",
+          "kind": "decision",
+          "description": "Hold the request against the rules for a refund.",
+          "outcome": "The request meets every rule on `qualifies`; on every other branch why names the rule it breaks.",
+          "src": "We give money back only if the order was delivered at most 30 days ago, never more than the customer paid, and only once for each order",
+          "reads": ["daysAgo", "paid", "earlierRefunds", "amount", "refundDays"],
+          "branches": [
+            {
+              "event": "alreadyRefunded",
+              "description": "The decision read an earlier refund of the order.",
+              "when": "vars.earlierRefunds.size() > 0",
+              "example": {
+                "earlierRefunds": [
+                  {
+                    "id": "rf-0",
+                    "amount": 20
+                  },
+                  {
+                    "id": "rf-00",
+                    "amount": 5
+                  }
+                ]
+              },
+              "set": {
+                "why": "\"Money was already paid back for this order, and we pay back only once for each order.\""
+              }
+            },
+            {
+              "event": "tooLate",
+              "description": "The decision read a delivery more than refundDays ago.",
+              "when": "vars.daysAgo > params.refundDays",
+              "example": {
+                "earlierRefunds": [],
+                "daysAgo": 31
+              },
+              "set": {
+                "why": "\"The order was delivered \" + string(vars.daysAgo) + \" days ago, and we pay back only within \" + string(params.refundDays) + \" days of the delivery.\""
+              }
+            },
+            {
+              "event": "deliveryAhead",
+              "description": "The decision read a delivery day still to come.",
+              "when": "vars.daysAgo < 0",
+              "example": {
+                "earlierRefunds": [],
+                "daysAgo": -1
+              },
+              "set": {
+                "why": "\"The order has not been delivered yet, and we pay back only for delivered orders.\""
+              }
+            },
+            {
+              "event": "tooMuch",
+              "description": "The decision read an amount above what the customer paid.",
+              "when": "params.amount > vars.paid",
+              "example": {
+                "earlierRefunds": [],
+                "daysAgo": 30,
+                "amount": 81,
+                "paid": 80
+              },
+              "set": {
+                "why": "\"You asked for \" + string(params.amount) + \" euros, and you paid \" + string(vars.paid) + \" euros for the order. We never pay back more than was paid.\""
+              }
+            },
+            {
+              "event": "noAmount",
+              "description": "The decision read an amount that is not above zero.",
+              "when": "params.amount <= 0.0",
+              "example": {
+                "earlierRefunds": [],
+                "daysAgo": 30,
+                "amount": 0,
+                "paid": 80
+              },
+              "set": {
+                "why": "\"The request names no amount above zero to pay back.\""
+              }
+            },
+            {
+              "event": "qualifies",
+              "description": "The decision read a request within every rule.",
+              "when": "true",
+              "example": {
+                "earlierRefunds": [],
+                "daysAgo": 30,
+                "paid": 101
+              }
+            }
+          ],
+          "next": {
+            "alreadyRefunded": "MailNo",
+            "tooLate": "MailNo",
+            "deliveryAhead": "MailNo",
+            "tooMuch": "MailNo",
+            "noAmount": "MailNo",
+            "qualifies": "Approval"
+          },
+          "enters": {
+            "alreadyRefunded": "refund.turnedDown",
+            "tooLate": "refund.turnedDown",
+            "deliveryAhead": "refund.turnedDown",
+            "tooMuch": "refund.turnedDown",
+            "noAmount": "refund.turnedDown",
+            "qualifies": "refund.qualified"
+          }
+        },
+        {
+          "id": "Size",
+          "kind": "decision",
+          "description": "Tell whether the amount needs an approval.",
+          "outcome": "The amount is above approvalLimit on `large`, and at or below it on `withinLimit`.",
+          "src": "Up to 100 euros we pay back right away",
+          "reads": ["amount", "approvalLimit"],
+          "branches": [
+            {
+              "event": "large",
+              "description": "The decision read an amount above approvalLimit.",
+              "when": "params.amount > params.approvalLimit",
+              "example": {
+                "amount": 101
+              }
+            },
+            {
+              "event": "withinLimit",
+              "description": "The decision read an amount within approvalLimit.",
+              "when": "true",
+              "example": {
+                "amount": 100
+              },
+              "set": {
+                "approval": "\"No approval was needed.\""
+              }
+            }
+          ],
+          "next": {
+            "large": "AskMara",
+            "withinLimit": "PayBack"
+          },
+          "enters": {
+            "withinLimit": "refund.allowed"
+          }
+        },
+        {
+          "id": "AskMara",
+          "kind": "form",
+          "role": "support lead",
+          "src": "Above that, Mara, the support lead, has to approve it",
+          "description": "Approve the refund, or say no with a reason for the customer.",
+          "outcome": "approval holds Mara's yes, or why the reason for the no.",
+          "form": {
+            "kind": "approval",
+            "message": "A customer asks for ${string(params.amount)} euros back for order ${params.order}, for which they paid ${string(vars.paid)} euros.\n\nTheir reason: ${params.customerReason}\n\nIf you say no, write the reason: the customer gets it as you write it."
+          },
+          "reads": ["paid"],
+          "writes": ["approval", "why"],
+          "answers": [
+            {
+              "event": "maraApproved",
+              "description": "Mara approved the refund.",
+              "when": {
+                "decision": "approve"
+              },
+              "set": {
+                "approval": "\"Approved by Mara.\" + (has(answer.comment) && trim(answer.comment) != \"\" ? \" \" + trim(answer.comment) : \"\")"
+              }
+            },
+            {
+              "event": "maraRefused",
+              "description": "Mara did not approve the refund.",
+              "when": {
+                "decision": "reject"
+              },
+              "require": ["comment"],
+              "message": "Write the reason: the customer gets it by mail.",
+              "set": {
+                "why": "trim(answer.comment)",
+                "approval": "\"Refused by Mara.\""
+              }
+            },
+            {
+              "event": "maraDeclined",
+              "description": "Mara turned the form down.",
+              "declined": true,
+              "set": {
+                "why": "\"The refund was not approved.\"",
+                "approval": "\"Mara turned the form down.\""
+              }
+            }
+          ],
+          "goal": "Mara's word stands behind a large refund.",
+          "acceptance": [
+            {
+              "says": "Mara approved the refund, or gave the reason for the no.",
+              "by": "AskMara"
+            }
+          ],
+          "deadline": {
+            "after": "1d",
+            "event": "dayPassed",
+            "description": "A day passed without Mara's answer.",
+            "set": {
+              "approval": "\"\"",
+              "why": "\"\""
+            }
+          },
+          "next": {
+            "maraApproved": "PayBack",
+            "maraRefused": "MailNo",
+            "maraDeclined": "MailNo",
+            "dayPassed": "RemindMara"
+          },
+          "enters": {
+            "maraApproved": "refund.allowed",
+            "maraRefused": "refund.turnedDown",
+            "maraDeclined": "refund.turnedDown"
+          }
+        },
+        {
+          "id": "RemindMara",
+          "kind": "call",
+          "description": "Send Mara the first reminder of the refund that waits for an answer.",
+          "outcome": "Mara was sent the first reminder, or reminderProblem says why not.",
+          "src": "If she has not answered after a day, she gets a reminder, and another one after two days",
+          "call": {
+            "operation": "mail.send",
+            "input": {
+              "to": "params.supportMail",
+              "subject": "\"Reminder: a refund for order \" + params.order + \" waits for your answer\"",
+              "text": "\"A customer asks for \" + string(params.amount) + \" euros back for order \" + params.order + \". Their reason: \" + params.customerReason + \" Please approve it or say no.\""
+            }
+          },
+          "outcomes": [
+            {
+              "event": "reminderSent",
+              "description": "The first reminder to Mara went out."
+            },
+            {
+              "event": "reminderRefused",
+              "description": "The first reminder to Mara was refused.",
+              "on": "refused",
+              "tell": "reminderProblem"
+            },
+            {
+              "event": "reminderDown",
+              "description": "The mail system did not answer.",
+              "on": "unavailable",
+              "tell": "reminderProblem"
+            }
+          ],
+          "next": {
+            "reminderSent": "AskMaraAgain",
+            "reminderRefused": "AskMaraAgain",
+            "reminderDown": "AskMaraAgain"
+          }
+        },
+        {
+          "id": "AskMaraAgain",
+          "kind": "form",
+          "role": "support lead",
+          "src": "If she has not answered after a day, she gets a reminder, and another one after two days",
+          "description": "Approve the refund, or say no with a reason for the customer.",
+          "outcome": "approval holds Mara's yes, or why the reason for the no.",
+          "form": {
+            "kind": "approval",
+            "message": "A customer asks for ${string(params.amount)} euros back for order ${params.order}, for which they paid ${string(vars.paid)} euros.\n\nTheir reason: ${params.customerReason}\n\nThis has waited for a day.${has(vars.reminderProblem) && vars.reminderProblem != \"\" ? \"\\n\\nA reminder could not be mailed to you: \" + vars.reminderProblem : \"\"}\n\nIf you say no, write the reason: the customer gets it as you write it."
+          },
+          "reads": ["paid", "reminderProblem?"],
+          "writes": ["approval", "why"],
+          "answers": [
+            {
+              "event": "maraApproved",
+              "description": "Mara approved the refund.",
+              "when": {
+                "decision": "approve"
+              },
+              "set": {
+                "approval": "\"Approved by Mara.\" + (has(answer.comment) && trim(answer.comment) != \"\" ? \" \" + trim(answer.comment) : \"\")"
+              }
+            },
+            {
+              "event": "maraRefused",
+              "description": "Mara did not approve the refund.",
+              "when": {
+                "decision": "reject"
+              },
+              "require": ["comment"],
+              "message": "Write the reason: the customer gets it by mail.",
+              "set": {
+                "why": "trim(answer.comment)",
+                "approval": "\"Refused by Mara.\""
+              }
+            },
+            {
+              "event": "maraDeclined",
+              "description": "Mara turned the form down.",
+              "declined": true,
+              "set": {
+                "why": "\"The refund was not approved.\"",
+                "approval": "\"Mara turned the form down.\""
+              }
+            }
+          ],
+          "goal": "Mara's word stands behind a large refund.",
+          "acceptance": [
+            {
+              "says": "Mara approved the refund, or gave the reason for the no.",
+              "by": "AskMaraAgain"
+            }
+          ],
+          "deadline": {
+            "after": "1d",
+            "event": "secondDayPassed",
+            "description": "A second day passed without Mara's answer.",
+            "set": {
+              "approval": "\"\"",
+              "why": "\"\""
+            }
+          },
+          "next": {
+            "maraApproved": "PayBack",
+            "maraRefused": "MailNo",
+            "maraDeclined": "MailNo",
+            "secondDayPassed": "RemindMaraAgain"
+          },
+          "enters": {
+            "maraApproved": "refund.allowed",
+            "maraRefused": "refund.turnedDown",
+            "maraDeclined": "refund.turnedDown"
+          }
+        },
+        {
+          "id": "RemindMaraAgain",
+          "kind": "call",
+          "description": "Send Mara the second reminder of the refund that waits for an answer.",
+          "outcome": "Mara was sent the second reminder, or reminderProblem says why not.",
+          "src": "If she has not answered after a day, she gets a reminder, and another one after two days",
+          "call": {
+            "operation": "mail.send",
+            "input": {
+              "to": "params.supportMail",
+              "subject": "\"Second reminder: a refund for order \" + params.order + \" waits for your answer\"",
+              "text": "\"A customer asks for \" + string(params.amount) + \" euros back for order \" + params.order + \". Their reason: \" + params.customerReason + \" Please approve it or say no.\""
+            }
+          },
+          "outcomes": [
+            {
+              "event": "secondReminderSent",
+              "description": "The second reminder to Mara went out."
+            },
+            {
+              "event": "secondReminderRefused",
+              "description": "The second reminder to Mara was refused.",
+              "on": "refused",
+              "tell": "reminderProblem"
+            },
+            {
+              "event": "secondReminderDown",
+              "description": "The mail system did not answer.",
+              "on": "unavailable",
+              "tell": "reminderProblem"
+            }
+          ],
+          "next": {
+            "secondReminderSent": "AskMaraLast",
+            "secondReminderRefused": "AskMaraLast",
+            "secondReminderDown": "AskMaraLast"
+          }
+        },
+        {
+          "id": "AskMaraLast",
+          "kind": "form",
+          "role": "support lead",
+          "src": "After three days we ask Jonas, the head of finance, instead",
+          "description": "Approve the refund, or say no with a reason for the customer.",
+          "outcome": "approval holds Mara's yes, or why the reason for the no.",
+          "form": {
+            "kind": "approval",
+            "message": "A customer asks for ${string(params.amount)} euros back for order ${params.order}, for which they paid ${string(vars.paid)} euros.\n\nTheir reason: ${params.customerReason}\n\nThis has waited for two days; tomorrow Jonas is asked instead.${has(vars.reminderProblem) && vars.reminderProblem != \"\" ? \"\\n\\nA reminder could not be mailed to you: \" + vars.reminderProblem : \"\"}\n\nIf you say no, write the reason: the customer gets it as you write it."
+          },
+          "reads": ["paid", "reminderProblem?"],
+          "writes": ["approval", "why"],
+          "answers": [
+            {
+              "event": "maraApproved",
+              "description": "Mara approved the refund.",
+              "when": {
+                "decision": "approve"
+              },
+              "set": {
+                "approval": "\"Approved by Mara.\" + (has(answer.comment) && trim(answer.comment) != \"\" ? \" \" + trim(answer.comment) : \"\")"
+              }
+            },
+            {
+              "event": "maraRefused",
+              "description": "Mara did not approve the refund.",
+              "when": {
+                "decision": "reject"
+              },
+              "require": ["comment"],
+              "message": "Write the reason: the customer gets it by mail.",
+              "set": {
+                "why": "trim(answer.comment)",
+                "approval": "\"Refused by Mara.\""
+              }
+            },
+            {
+              "event": "maraDeclined",
+              "description": "Mara turned the form down.",
+              "declined": true,
+              "set": {
+                "why": "\"The refund was not approved.\"",
+                "approval": "\"Mara turned the form down.\""
+              }
+            }
+          ],
+          "goal": "Mara's word stands behind a large refund.",
+          "acceptance": [
+            {
+              "says": "Mara approved the refund, or gave the reason for the no.",
+              "by": "AskMaraLast"
+            }
+          ],
+          "deadline": {
+            "after": "1d",
+            "event": "maraSilent",
+            "description": "A third day passed without Mara's answer.",
+            "set": {
+              "approval": "\"\"",
+              "why": "\"\""
+            }
+          },
+          "next": {
+            "maraApproved": "PayBack",
+            "maraRefused": "MailNo",
+            "maraDeclined": "MailNo",
+            "maraSilent": "AskJonas"
+          },
+          "enters": {
+            "maraApproved": "refund.allowed",
+            "maraRefused": "refund.turnedDown",
+            "maraDeclined": "refund.turnedDown"
+          }
+        },
+        {
+          "id": "AskJonas",
+          "kind": "form",
+          "role": "head of finance",
+          "src": "After three days we ask Jonas, the head of finance, instead",
+          "description": "Approve the refund, or say no with a reason for the customer.",
+          "outcome": "approval holds Jonas's yes, or why the reason for the no.",
+          "form": {
+            "kind": "approval",
+            "message": "A customer asks for ${string(params.amount)} euros back for order ${params.order}, for which they paid ${string(vars.paid)} euros.\n\nTheir reason: ${params.customerReason}\n\nMara did not answer for three days, so you decide instead.\n\nIf you say no, write the reason: the customer gets it as you write it."
+          },
+          "reads": ["paid"],
+          "writes": ["approval", "why"],
+          "answers": [
+            {
+              "event": "jonasApproved",
+              "description": "Jonas approved the refund.",
+              "when": {
+                "decision": "approve"
+              },
+              "set": {
+                "approval": "\"Approved by Jonas.\" + (has(answer.comment) && trim(answer.comment) != \"\" ? \" \" + trim(answer.comment) : \"\")"
+              }
+            },
+            {
+              "event": "jonasRefused",
+              "description": "Jonas did not approve the refund.",
+              "when": {
+                "decision": "reject"
+              },
+              "require": ["comment"],
+              "message": "Write the reason: the customer gets it by mail.",
+              "set": {
+                "why": "trim(answer.comment)",
+                "approval": "\"Refused by Jonas.\""
+              }
+            },
+            {
+              "event": "jonasDeclined",
+              "description": "Jonas turned the form down.",
+              "declined": true,
+              "set": {
+                "why": "\"The refund was not approved.\"",
+                "approval": "\"Jonas turned the form down.\""
+              }
+            }
+          ],
+          "goal": "A refund Mara left unanswered is still decided by somebody who may.",
+          "acceptance": [
+            {
+              "says": "Jonas approved the refund, or gave the reason for the no.",
+              "by": "AskJonas"
+            }
+          ],
+          "next": {
+            "jonasApproved": "PayBack",
+            "jonasRefused": "MailNo",
+            "jonasDeclined": "MailNo"
+          },
+          "enters": {
+            "jonasApproved": "refund.allowed",
+            "jonasRefused": "refund.turnedDown",
+            "jonasDeclined": "refund.turnedDown"
+          }
+        },
+        {
+          "id": "LookAgain",
+          "kind": "call",
+          "description": "Look once more for money paid back for the order, just before paying.",
+          "outcome": "refundsNow holds what was paid back for the order up to now.",
+          "src": "A customer must never get the money twice",
+          "call": {
+            "operation": "payments.refunds",
+            "input": {
+              "order": "params.order"
+            },
+            "save": {
+              "refundsNow": "result.refunds"
+            }
+          },
+          "outcomes": [
+            {
+              "event": "listedAgain",
+              "description": "The payment system listed the order's refunds."
+            },
+            {
+              "event": "againRefused",
+              "description": "The payment system refused to list the refunds.",
+              "on": "refused",
+              "tell": "problem"
+            },
+            {
+              "event": "againDown",
+              "description": "The payment system did not answer.",
+              "on": "unavailable",
+              "tell": "problem"
+            }
+          ],
+          "next": {
+            "listedAgain": "StillOnce",
+            "againRefused": "TellMara",
+            "againDown": "TellMara"
+          }
+        },
+        {
+          "id": "StillOnce",
+          "kind": "decision",
+          "description": "Tell whether the order is still without a refund.",
+          "outcome": "refundsNow holds a refund on `paidMeanwhile`, and none on `notYetPaid`.",
+          "src": "A customer must never get the money twice",
+          "reads": ["refundsNow"],
+          "branches": [
+            {
+              "event": "paidMeanwhile",
+              "description": "The decision read a refund made since the first look.",
+              "when": "vars.refundsNow.size() > 0",
+              "example": {
+                "refundsNow": [
+                  {
+                    "id": "rf-0",
+                    "amount": 20
+                  },
+                  {
+                    "id": "rf-00",
+                    "amount": 5
+                  }
+                ]
+              },
+              "set": {
+                "why": "\"Money was already paid back for this order, and we pay back only once for each order.\""
+              }
+            },
+            {
+              "event": "notYetPaid",
+              "description": "The decision read no refund of the order.",
+              "when": "true",
+              "example": {
+                "refundsNow": []
+              }
+            }
+          ],
+          "next": {
+            "paidMeanwhile": "MailNo",
+            "notYetPaid": "PayMoney"
+          },
+          "enters": {
+            "paidMeanwhile": "refund.turnedDown"
+          }
+        },
+        {
+          "id": "PayMoney",
+          "kind": "call",
+          "description": "Pay the money back through the payment system.",
+          "outcome": "refundId holds the number of the refund.",
+          "src": "When it is approved we pay the money back through the payment system",
+          "enters": {
+            "moneyPaid": "refund.paid"
+          },
+          "call": {
+            "operation": "payments.refund",
+            "input": {
+              "order": "params.order",
+              "amount": "params.amount"
+            },
+            "save": {
+              "refundId": "result.id"
+            },
+            "retry": {
+              "times": 0
+            }
+          },
+          "outcomes": [
+            {
+              "event": "moneyPaid",
+              "description": "The payment system paid the money back."
+            },
+            {
+              "event": "cardExpired",
+              "description": "The payment system said that the customer's card has expired.",
+              "on": "card_expired",
+              "tell": "problem"
+            },
+            {
+              "event": "payRefused",
+              "description": "The payment system refused the refund.",
+              "on": "refused",
+              "tell": "problem"
+            },
+            {
+              "event": "payDown",
+              "description": "The payment system did not answer.",
+              "on": "unavailable",
+              "tell": "payProblem"
+            }
+          ],
+          "next": {
+            "moneyPaid": "Confirm",
+            "cardExpired": "TellMara",
+            "payRefused": "TellMara",
+            "payDown": "PayWait"
+          }
+        },
+        {
+          "id": "PayWait",
+          "kind": "wait",
+          "description": "Give a payment whose answer was lost the time to show in the payment system.",
+          "outcome": "Ten minutes passed since the payment system gave no answer.",
+          "src": "A customer must never get the money twice",
+          "wait": {
+            "after": "10m",
+            "event": "timeToLook",
+            "description": "Ten minutes passed since the payment system gave no answer."
+          },
+          "next": {
+            "timeToLook": "LookAfter"
+          }
+        },
+        {
+          "id": "LookAfter",
+          "kind": "call",
+          "description": "Look whether the payment without an answer was made after all.",
+          "outcome": "refundsNow holds what was paid back for the order, the unanswered payment included, or lookProblem says why it could not be read.",
+          "src": "A customer must never get the money twice",
+          "call": {
+            "operation": "payments.refunds",
+            "input": {
+              "order": "params.order"
+            },
+            "save": {
+              "refundsNow": "result.refunds"
+            }
+          },
+          "outcomes": [
+            {
+              "event": "listedAfter",
+              "description": "The payment system listed the order's refunds."
+            },
+            {
+              "event": "afterRefused",
+              "description": "The payment system refused to list the refunds.",
+              "on": "refused",
+              "tell": "lookProblem"
+            },
+            {
+              "event": "afterDown",
+              "description": "The payment system did not answer.",
+              "on": "unavailable",
+              "tell": "lookProblem"
+            }
+          ],
+          "next": {
+            "listedAfter": "WasPaid",
+            "afterRefused": "WasPaid",
+            "afterDown": "WasPaid"
+          }
+        },
+        {
+          "id": "WasPaid",
+          "kind": "decision",
+          "description": "Tell whether the payment without an answer was made.",
+          "outcome": "lookProblem says why nobody can tell on `cannotTell`; refundsNow holds a refund of the amount on `paidAfterAll`, only one of another amount on `otherRefund`, and none on `payAgain`.",
+          "src": "A customer must never get the money twice",
+          "reads": ["refundsNow", "amount", "payProblem", "lookProblem?"],
+          "branches": [
+            {
+              "event": "cannotTell",
+              "description": "The decision read that the refunds could not be listed.",
+              "when": "has(vars.lookProblem) && vars.lookProblem != \"\"",
+              "example": {
+                "lookProblem": "payments.refunds: no answer"
+              },
+              "set": {
+                "problem": "\"A payment of \" + string(params.amount) + \" euros was asked for and got no answer (\" + vars.payProblem + \"). It may have been made: the refunds of the order could not be listed afterwards (\" + vars.lookProblem + \").\""
+              }
+            },
+            {
+              "event": "paidAfterAll",
+              "description": "The decision read a refund of the amount asked for.",
+              "when": "vars.refundsNow.exists(r, r.amount == params.amount)",
+              "example": {
+                "amount": 80,
+                "refundsNow": [
+                  {
+                    "id": "rf-1",
+                    "amount": 80
+                  }
+                ]
+              },
+              "set": {
+                "refundId": "vars.refundsNow.filter(r, r.amount == params.amount)[0].id"
+              }
+            },
+            {
+              "event": "otherRefund",
+              "description": "The decision read only a refund of another amount.",
+              "when": "vars.refundsNow.size() > 0",
+              "example": {
+                "amount": 80,
+                "refundsNow": [
+                  {
+                    "id": "rf-0",
+                    "amount": 20
+                  }
+                ]
+              },
+              "set": {
+                "why": "\"Money was already paid back for this order, and we pay back only once for each order.\""
+              }
+            },
+            {
+              "event": "payAgain",
+              "description": "The decision read no refund of the order.",
+              "when": "true",
+              "example": {
+                "refundsNow": []
+              }
+            }
+          ],
+          "next": {
+            "paidAfterAll": "Confirm",
+            "otherRefund": "MailNo",
+            "payAgain": "PayMoney",
+            "payGivenUp": "TellMara",
+            "cannotTell": "TellMara"
+          },
+          "enters": {
+            "paidAfterAll": "refund.paid",
+            "otherRefund": "refund.turnedDown"
+          }
+        },
+        {
+          "id": "NoteOrder",
+          "kind": "call",
+          "description": "Write a note of the refund on the order.",
+          "outcome": "The order has a note of the refund, or noteProblem says why not.",
+          "src": "write a note on the order",
+          "call": {
+            "operation": "shop.note",
+            "input": {
+              "order": "params.order",
+              "text": "\"Paid back \" + string(params.amount) + \" euros (refund \" + vars.refundId + \"). The customer's reason: \" + params.customerReason + \" \" + vars.approval"
+            }
+          },
+          "outcomes": [
+            {
+              "event": "noted",
+              "description": "The shop wrote the note on the order."
+            },
+            {
+              "event": "noteRefused",
+              "description": "The shop refused the note.",
+              "on": "refused",
+              "tell": "noteProblem"
+            },
+            {
+              "event": "noteDown",
+              "description": "The shop did not answer.",
+              "on": "unavailable",
+              "tell": "noteProblem"
+            }
+          ],
+          "next": {
+            "noted": "MailAmount",
+            "noteRefused": "MailAmount",
+            "noteDown": "MailAmount"
+          }
+        },
+        {
+          "id": "MailAmount",
+          "kind": "call",
+          "description": "Mail the customer how much they get.",
+          "outcome": "The customer was sent the amount paid back, or mailProblem says why not.",
+          "src": "mail the customer how much they get",
+          "enters": {
+            "amountMailed": "customer.toldAmount"
+          },
+          "call": {
+            "operation": "mail.send",
+            "input": {
+              "to": "vars.customerEmail",
+              "subject": "\"Your refund for order \" + params.order",
+              "text": "\"We have paid back \" + string(params.amount) + \" euros for your order \" + params.order + \".\""
+            }
+          },
+          "outcomes": [
+            {
+              "event": "amountMailed",
+              "description": "The mail with the amount went out."
+            },
+            {
+              "event": "amountRefused",
+              "description": "The mail with the amount was refused.",
+              "on": "refused",
+              "tell": "mailProblem"
+            },
+            {
+              "event": "amountDown",
+              "description": "The mail system did not answer.",
+              "on": "unavailable",
+              "tell": "mailProblem"
+            }
+          ],
+          "next": {
+            "amountMailed": "AllDone",
+            "amountRefused": "AllDone",
+            "amountDown": "AllDone"
+          }
+        },
+        {
+          "id": "AllDone",
+          "kind": "decision",
+          "description": "Tell whether the note and the mail both went through.",
+          "outcome": "The note or the mail failed on `partMissing`, and both went through on `allTold`.",
+          "src": "If something goes wrong on the way, Mara has to hear about it",
+          "reads": ["noteProblem?", "mailProblem?", "refundId"],
+          "branches": [
+            {
+              "event": "partMissing",
+              "description": "The decision read a failed message about the paid refund.",
+              "when": "(has(vars.noteProblem) && vars.noteProblem != \"\") || (has(vars.mailProblem) && vars.mailProblem != \"\")",
+              "example": {
+                "noteProblem": "The shop did not answer."
+              },
+              "set": {
+                "problem": "\"The money was paid back (refund \" + vars.refundId + \"); do not pay it again.\" + (has(vars.noteProblem) && vars.noteProblem != \"\" ? \" The note on the order is missing: \" + vars.noteProblem : \"\") + (has(vars.mailProblem) && vars.mailProblem != \"\" ? \" The customer was not told the amount: \" + vars.mailProblem : \"\")"
+              }
+            },
+            {
+              "event": "allTold",
+              "description": "The decision read no failure of the note and the mail.",
+              "when": "true",
+              "example": {}
+            }
+          ],
+          "next": {
+            "partMissing": "TellMissing",
+            "allTold": "refunded"
+          }
+        },
+        {
+          "id": "TellMissing",
+          "kind": "call",
+          "description": "Mail Mara which part of the paid refund is missing.",
+          "outcome": "Mara was sent the text of problem, or mailToMara says why not.",
+          "src": "If something goes wrong on the way, Mara has to hear about it",
+          "call": {
+            "operation": "mail.send",
+            "input": {
+              "to": "params.supportMail",
+              "subject": "\"A paid refund for order \" + params.order + \" needs you\"",
+              "text": "\"Order \" + params.order + \", \" + string(params.amount) + \" euros: \" + vars.problem + \" \" + vars.approval"
+            }
+          },
+          "outcomes": [
+            {
+              "event": "missingTold",
+              "description": "The mail to Mara went out."
+            },
+            {
+              "event": "missingRefused",
+              "description": "The mail to Mara was refused.",
+              "on": "refused",
+              "tell": "mailToMara"
+            },
+            {
+              "event": "missingDown",
+              "description": "The mail system did not answer.",
+              "on": "unavailable",
+              "tell": "mailToMara"
+            }
+          ],
+          "next": {
+            "missingTold": "paidUnfinished",
+            "missingRefused": "ShowMissing",
+            "missingDown": "ShowMissing"
+          }
+        },
+        {
+          "id": "ShowMissing",
+          "kind": "form",
+          "role": "support lead",
+          "src": "If something goes wrong on the way, Mara has to hear about it",
+          "description": "Read which part of the paid refund is missing.",
+          "outcome": "Mara has seen the text of problem.",
+          "goal": "Mara hears of the trouble even when no mail reaches her.",
+          "acceptance": [
+            {
+              "says": "Mara was shown what went wrong.",
+              "by": "ShowMissing"
+            }
+          ],
+          "reads": ["problem", "approval", "mailToMara"],
+          "form": {
+            "kind": "questions",
+            "message": "${\"Order \" + params.order + \", \" + string(params.amount) + \" euros: \" + vars.problem + \" \" + vars.approval}\n\nThis could not be mailed to you: ${vars.mailToMara}",
+            "fields": [
+              {
+                "name": "seen",
+                "type": "boolean",
+                "description": "I have seen it and take care of it.",
+                "example": true
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "missingSeen",
+              "description": "Mara answered the form that shows what went wrong."
+            },
+            {
+              "event": "missingClosed",
+              "description": "Mara closed the form after it was shown.",
+              "declined": true
+            }
+          ],
+          "next": {
+            "missingSeen": "paidUnfinished",
+            "missingClosed": "paidUnfinished"
+          }
+        },
+        {
+          "id": "MailNo",
+          "kind": "call",
+          "description": "Mail the customer why there is no refund.",
+          "outcome": "The customer was sent the text of why, or problem says why not.",
+          "src": "If it does not qualify, the customer gets a mail that says why",
+          "goal": "The customer knows why no money comes and need not ask again.",
+          "acceptance": [
+            {
+              "says": "The mail with the reason went out to the customer.",
+              "by": "MailNo.whyMailed"
+            }
+          ],
+          "enters": {
+            "whyMailed": "customer.toldWhy"
+          },
+          "call": {
+            "operation": "mail.send",
+            "input": {
+              "to": "vars.customerEmail",
+              "subject": "\"Your request for a refund for order \" + params.order",
+              "text": "\"We cannot pay back the money you asked for on order \" + params.order + \". The reason: \" + vars.why"
+            }
+          },
+          "outcomes": [
+            {
+              "event": "whyMailed",
+              "description": "The mail with the reason went out."
+            },
+            {
+              "event": "whyRefused",
+              "description": "The mail with the reason was refused.",
+              "on": "refused",
+              "tell": "problem"
+            },
+            {
+              "event": "whyDown",
+              "description": "The mail system did not answer.",
+              "on": "unavailable",
+              "tell": "problem"
+            }
+          ],
+          "next": {
+            "whyMailed": "notRefunded",
+            "whyRefused": "TellMara",
+            "whyDown": "TellMara"
+          }
+        },
+        {
+          "id": "MailMara",
+          "kind": "call",
+          "description": "Mail Mara what went wrong with the request.",
+          "outcome": "Mara was sent the text of problem, or mailToMara says why not.",
+          "src": "If something goes wrong on the way, Mara has to hear about it",
+          "reads": ["why?", "approval?"],
+          "call": {
+            "operation": "mail.send",
+            "input": {
+              "to": "params.supportMail",
+              "subject": "\"The refund for order \" + params.order + \" needs you\"",
+              "text": "\"The request for \" + string(params.amount) + \" euros back for order \" + params.order + \" could not be finished: \" + vars.problem + (has(vars.why) && vars.why != \"\" ? \" There is no refund, and the customer has not been told why: \" + vars.why : \" The customer has not been told anything. Look in the payment system before you pay by hand.\") + (has(vars.approval) && vars.approval != \"\" ? \" \" + vars.approval : \"\") + \" The customer's reason: \" + params.customerReason"
+            }
+          },
+          "outcomes": [
+            {
+              "event": "maraTold",
+              "description": "The mail to Mara went out."
+            },
+            {
+              "event": "maraMailRefused",
+              "description": "The mail to Mara was refused.",
+              "on": "refused",
+              "tell": "mailToMara"
+            },
+            {
+              "event": "maraMailDown",
+              "description": "The mail system did not answer.",
+              "on": "unavailable",
+              "tell": "mailToMara"
+            }
+          ],
+          "next": {
+            "maraTold": "wentWrong",
+            "maraMailRefused": "ShowMara",
+            "maraMailDown": "ShowMara"
+          }
+        },
+        {
+          "id": "ShowMara",
+          "kind": "form",
+          "role": "support lead",
+          "src": "If something goes wrong on the way, Mara has to hear about it",
+          "description": "Read what went wrong with the request.",
+          "outcome": "Mara has seen the text of problem.",
+          "goal": "Mara hears of the trouble even when no mail reaches her.",
+          "acceptance": [
+            {
+              "says": "Mara was shown what went wrong.",
+              "by": "ShowMara"
+            }
+          ],
+          "reads": ["problem", "why?", "approval?", "mailToMara"],
+          "form": {
+            "kind": "questions",
+            "message": "${\"The request for \" + string(params.amount) + \" euros back for order \" + params.order + \" could not be finished: \" + vars.problem + (has(vars.why) && vars.why != \"\" ? \" There is no refund, and the customer has not been told why: \" + vars.why : \" The customer has not been told anything. Look in the payment system before you pay by hand.\") + (has(vars.approval) && vars.approval != \"\" ? \" \" + vars.approval : \"\") + \" The customer's reason: \" + params.customerReason}\n\nThis could not be mailed to you: ${vars.mailToMara}",
+            "fields": [
+              {
+                "name": "seen",
+                "type": "boolean",
+                "description": "I have seen it and take care of it.",
+                "example": true
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "troubleSeen",
+              "description": "Mara answered the form that shows what went wrong."
+            },
+            {
+              "event": "troubleClosed",
+              "description": "Mara closed the form after it was shown.",
+              "declined": true
+            }
+          ],
+          "next": {
+            "troubleSeen": "wentWrong",
+            "troubleClosed": "wentWrong"
+          }
+        }
+      ],
+      "loops": [
+        {
+          "id": "payRounds",
+          "step": "WasPaid",
+          "event": "payAgain",
+          "bound": 5,
+          "exhausted": {
+            "event": "payGivenUp",
+            "description": "The payment system gave no answer to six attempts.",
+            "set": {
+              "problem": "\"A payment of \" + string(params.amount) + \" euros was asked for and got no answer (\" + vars.payProblem + \"). It was tried six times, and after each try the payment system listed no refund of the order.\""
+            },
+            "src": "If something goes wrong on the way, Mara has to hear about it"
+          },
+          "src": "(engine) an outside system may be down for an hour"
+        }
+      ],
+      "ends": [
+        {
+          "event": "refunded",
+          "description": "The money was paid back, the order has its note and the customer was told the amount.",
+          "success": true,
+          "src": "When it is approved we pay the money back through the payment system",
+          "outputs": ["refundId"]
+        },
+        {
+          "event": "notRefunded",
+          "description": "No money was paid by this request, and the customer was told why.",
+          "success": false,
+          "src": "If it does not qualify, the customer gets a mail that says why",
+          "outputs": ["why"]
+        },
+        {
+          "event": "paidUnfinished",
+          "description": "The money was paid back, but the note or the customer's mail is missing; Mara was told.",
+          "success": false,
+          "src": "If something goes wrong on the way, Mara has to hear about it",
+          "outputs": ["refundId", "problem"]
+        },
+        {
+          "event": "wentWrong",
+          "description": "The request could not be finished; Mara was told and has to look.",
+          "success": false,
+          "src": "If something goes wrong on the way, Mara has to hear about it",
+          "outputs": ["problem"]
+        }
+      ],
+      "entities": [
+        {
+          "id": "refund",
+          "description": "The refund the customer asks for.",
+          "src": "When a customer asks for a refund on our website, we get the order number, how much they want back, and why",
+          "states": [
+            {
+              "id": "asked",
+              "fact": "The customer asked for the refund."
+            },
+            {
+              "id": "qualified",
+              "fact": "The request meets every rule for a refund."
+            },
+            {
+              "id": "allowed",
+              "fact": "The amount needs no approval, or Mara or Jonas approved it."
+            },
+            {
+              "id": "turnedDown",
+              "fact": "The request breaks a rule, or Mara or Jonas did not approve it."
+            },
+            {
+              "id": "paid",
+              "fact": "The payment system paid the money back."
+            }
+          ]
+        },
+        {
+          "id": "customer",
+          "description": "What the customer has been told.",
+          "src": "we must never write to them that money is coming when it is not",
+          "states": [
+            {
+              "id": "waiting",
+              "fact": "The customer has no answer yet."
+            },
+            {
+              "id": "toldAmount",
+              "fact": "The customer was mailed the amount paid back."
+            },
+            {
+              "id": "toldWhy",
+              "fact": "The customer was mailed why there is no refund."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "unknownOrder",
+      "question": "When there is no order with the number the customer gave, we have no mail address to write to. Who deals with it?",
+      "options": ["Mara gets a mail and looks into it", "Nobody: the request is dropped"],
+      "default": "Mara gets a mail and looks into it",
+      "src": "We look the order up"
+    },
+    {
+      "id": "cardExpired",
+      "question": "When the money cannot go back because the customer's card has expired, does the customer get a mail too?",
+      "options": [
+        "No, only Mara hears, and she settles it with the customer",
+        "Yes, a mail that the card has expired, and Mara hears too"
+      ],
+      "default": "No, only Mara hears, and she settles it with the customer",
+      "src": "If something goes wrong on the way, Mara has to hear about it"
+    },
+    {
+      "id": "windowDay",
+      "question": "If the approval takes so long that the 30 days run out meanwhile, is the refund still paid?",
+      "options": ["Yes, the day the customer asked counts", "No, the day we pay counts"],
+      "default": "Yes, the day the customer asked counts",
+      "src": "delivered at most 30 days ago"
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "An approver who turns the form down without an answer counts as a no, and the customer is told that the refund was not approved",
+      "why": "The source knows only a yes and a no; no reason was given that could be passed on.",
+      "src": "If they say no, the customer gets a mail with the reason they gave"
+    },
+    {
+      "what": "An amount that is not above zero does not qualify",
+      "why": "There is nothing to pay back.",
+      "src": "We give money back only if the order was delivered at most 30 days ago, never more than the customer paid, and only once for each order"
+    },
+    {
+      "what": "Any earlier refund of the order, a partial one too, rules out another",
+      "why": "The source allows one refund for each order, whatever its amount.",
+      "src": "only once for each order"
+    },
+    {
+      "what": "Mara and Jonas are asked by their forms; the reminders, and what went wrong, are mails first",
+      "why": "The form is what asks a person; the source names mail for Mara only as a reminder and when something goes wrong.",
+      "src": "Jonas is jonas@lumenshop.example"
+    },
+    {
+      "what": "Jonas's form has no deadline and sends no reminder",
+      "why": "The source gives him all the time.",
+      "src": "He takes the time he needs"
+    }
+  ],
+  "departures": [
+    {
+      "what": "After an interrupted payment step the engine's own pause still leads back to PayMoney without passing LookAfter",
+      "finding": "review:1.bounds.1",
+      "why": "The rest of the finding is fixed: PayMoney makes one attempt, and a lost answer goes through PayWait, LookAfter and WasPaid, where a refund of the same amount counts as paid. The pause after an interruption is made by the compiler, and a call cannot route it. There the protection is the operation's own: kit/operations.json declares payments.refund as repeat find, so a repeated call is to look in payments.refunds first and take the refund it finds. The model relies on that and cannot prove it.",
+      "src": "A customer must never get the money twice"
+    },
+    {
+      "what": "After an interrupted payment step the engine's own pause still leads back to PayMoney without passing LookAfter",
+      "finding": "review:1.results.1",
+      "why": "The rest of the finding is fixed: PayMoney makes one attempt, and a lost answer goes through PayWait, LookAfter and WasPaid, where a refund of the same amount counts as paid. The pause after an interruption is made by the compiler, and a call cannot route it. There the protection is the operation's own: kit/operations.json declares payments.refund as repeat find, so a repeated call is to look in payments.refunds first and take the refund it finds. The model relies on that and cannot prove it.",
+      "src": "A customer must never get the money twice"
+    },
+    {
+      "what": "Two requests for one order at the very same moment are not locked against each other",
+      "why": "No operation can reserve an order or a refund. The process looks for an earlier refund directly before it pays, the nearest that the payment system allows.",
+      "src": "A customer must never get the money twice"
+    }
+  ]
+}
