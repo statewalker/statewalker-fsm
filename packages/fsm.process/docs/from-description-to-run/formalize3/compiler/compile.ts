@@ -386,6 +386,20 @@ export async function compile(
       return x ? [[x[1], x[2]] as const] : [];
     }),
   );
+  // a person who gives a form the same answers in the next round is asked again and again: the round never ends
+  for (const r of proposed.routes) {
+    if (!r.repeat || names.has(r.name) || !names.has(`${r.name}-once`)) continue;
+    const why = sim.notes.find((n) => n.startsWith(`path ${r.name} dropped`)) ?? "";
+    const [, id, got, wanted] = /\((\w+) sends (\w+), not (\w+)\)$/.exec(why) ?? [];
+    const again = r.hops.filter((h) => h.e.step === id && h.e.event === wanted).length > 1;
+    // somebody else's form in the round sent it back: a decision that must move something is no such round
+    const role = (x?: string) => root.steps.find((s) => s.id === x && s.kind === "form")?.role;
+    const other = r.hops.some((h) => role(h.e.step) && role(h.e.step) !== role(id) && h.visit > 1);
+    if (again && other && got === "reask")
+      simFindings.push(
+        `COVER   ${root.name}/${id}: given the same answers in a second round, it asks again instead of sending ${wanted}, so whoever sent the work back never gets it: take the unchanged answers (whether they are enough is for that person to say)`,
+      );
+  }
   /** What stopped these paths: the first one's reason. */
   const blocked = (tried: typeof proposed.routes) => {
     const x = tried.map((r) => reasons.get(r.name)).find(Boolean);

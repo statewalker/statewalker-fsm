@@ -700,3 +700,22 @@ describe("the rule cases of the model's own examples", () => {
     ).toMatchObject({ maybe: true, expect: "someConfirmed" });
   });
 });
+
+describe("a form given the same answers again", () => {
+  it("is a finding where its rule wants something changed, so the round never ends", async () => {
+    const file = "docs/from-description-to-run/evals/runs/r3/s1-purchase-request/model.json";
+    const { model } = loadModel(fileURLToPath(new URL(`../../${file}`, import.meta.url)));
+    const said = async () =>
+      (await compiled(model!))
+        .read("logs/compile.json")
+        .data.filter((d: string) => d.includes("given the same answers"));
+    expect(await said()).toEqual([]);
+    const edit = model!.processes[0].steps.find((s) => s.id === "EditRequest")!;
+    edit.answers![0].when = "trim(answer.item) != vars.item || trim(answer.why) != vars.why";
+    expect(await said()).toEqual([
+      expect.stringMatching(
+        /^COVER {3}\w+\/EditRequest: .* it asks again instead of sending edited/,
+      ),
+    ]);
+  });
+});

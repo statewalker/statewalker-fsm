@@ -12,7 +12,7 @@ Look for:
 3. **Loops and waits**: one that never ends, ends too early, or waits on somebody with nothing that goes on without them, where the contract does not allow it.
 4. **A stage that does not serve the goal**: a goal or criterion of a state or phase that no other state needs, or that its own rules do not hold.
 
-Naming, style and what you would have done otherwise are no findings. Follow the route in `process.fsm.json` that shows a finding before you give it, and drop it when you cannot. Give no more than twelve; an empty list is a good answer.
+A person's answer that changes nothing is a valid answer: whether it is enough is for whoever reads it next, so never ask for a rule that a form must differ from the last time. Naming, style and what you would have done otherwise are no findings. Follow the route in `process.fsm.json` that shows a finding before you give it, and drop it when you cannot. Give no more than twelve; an empty list is a good answer.
 
 - `severity`: `critical` when a run breaks the contract on a common route, or acts wrongly outside; `high` when it breaks the contract in a case that will happen; `medium` in a rare case, or when a person would notice and correct it; `low` for the rest.
 - `simple`: true when the fix is a small change in one place (a condition, a text, a missing value), false when states or routes must be added or moved.
