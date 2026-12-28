@@ -284,6 +284,17 @@ if (!existsSync("kit/told")) { writeFileSync("kit/told", ""); const left = Objec
     says: "A session for each storyline, one that aligns them in scenes, and a session for each scene's inside.",
     layers: "stage",
   },
+  zoom2: {
+    aspect: "unit of work",
+    says: "Zoom, and closing a block hides its steps, never its results: every end the source tells apart stays an end.",
+    layers: "zoom",
+    prompt: (t) =>
+      t.replace(
+        "An open block is written the same way:",
+        () =>
+          "Closing a block hides how the work is done, never what came of it. Every result the source tells apart, and every state it can leave things in, is an outcome of the step and an end of the process under its own name: whoever starts the process must see from its end alone which one it was, never from a value. Every reason, choice or wish a person gives reaches the steps that act on it, on every route.\n\nAn open block is written the same way:",
+      ),
+  },
   held: {
     aspect: "unit of work",
     says: "Storylines, scenes and layers, with code holding the model to its scenes.",
