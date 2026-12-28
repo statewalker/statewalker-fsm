@@ -1,6 +1,8 @@
 // A model written by layers: the big blocks and the contracts between them first, proven by code; then the inside of
 // each block, which may be split again the same way.
 //   roles        the main roles and what passes between them first, then the secondary ones, layer by layer
+//   grow         a very simple version of the process first, modelled and run, then one ring of detail after another
+//   plots        a storyline for each aspect with its own lifecycle, then the scenes that move several at once
 //   layers       one session does both
 //   layers-fork  each block is written by its own fork of the session that wrote the contract; code merges them
 import { spawn } from "node:child_process";
@@ -45,7 +47,13 @@ Work quickly, from these files only.`;
 
 const CHECK = `Run \`node kit/check.mjs\` and fix the model until it prints \`model: ok\`: each finding is one line, \`[id] what is wrong\`: fix its cause, not the wording that triggered it, and put one you judge wrong in the model's \`departures\` with \`finding: "<id>"\` and why. Fix all it prints before you run it again.`;
 
-const ROLES = `${READ.replace("You write it by layers: first the big blocks and the contracts between them, then the inside of each block.", "You write it as a play is staged: first the main roles and what passes between them, then the secondary roles, layer by layer.")}
+const how = (by: string) =>
+  READ.replace(
+    "You write it by layers: first the big blocks and the contracts between them, then the inside of each block.",
+    by,
+  );
+
+const ROLES = `${how("You write it as a play is staged: first the main roles and what passes between them, then the secondary roles, layer by layer.")}
 
 **The main roles.** Write \`cast.json\`: \`{ given, roles, exchanges, start, ends }\`.
 - \`roles\`: only the two to four without whom there is no process (people, agents, outside systems), each \`{ id, kind, goal, behaviour }\`: what they want, and how they act on what they are told (what they decide and by what rule, what they never do).
@@ -57,6 +65,32 @@ Run \`node kit/cast.mjs\` until it prints \`cast: ok\`.
 **The secondary roles, layer by layer.** Where an exchange hides more work than its sender does alone (a reviewer who checks, a helper that gathers, a system that is called, someone who stands in, several workers side by side), give it \`inside: { roles, exchanges, start }\`: the secondary roles and their exchanges, opened by the exchange's sender and leaving by its \`then\`. Do the same inside those where they hide more. The outer exchanges stay as they are: they are the contract. Run the same check until it prints \`cast: ok\`. Cover every sentence of the source.
 
 **The model.** Then write \`model.json\` from the cast: a role's turn is a step (its behaviour is the step's brief, answers and rules; what it sends are the step's events; what passes are cells); an exchange with an inside is a phase, or another process where several run side by side; the behaviour a role owes is its goal and acceptance. Whatever the source leaves open and a route depends on goes in \`questions\` (at most 8), built on their \`default\`.
+
+${CHECK}
+
+Work quickly, from these files only.`;
+
+const GROW = `${how("You write it in versions: first a very simple version of the process that already runs, then one ring of detail after another.")}
+
+**Version 1.** Write \`versions/1.md\`: the process retold in at most eight short sentences, with the fewest participants it can have (two or three), the main thing that passes between them, the main way through and the ends that way can reach. Leave the rest out on purpose. Then model exactly that text in \`model.json\`: the global shape, whose steps name big pieces of work (a later version opens them). Run \`node kit/grown.mjs 1\` until it prints \`version 1: kept\`.
+
+**Each next version** adds one ring around the last, the most important first: the decisions and refusals; then repeats, limits and silence; then secondary participants, side work and what is produced; then the fine print. Two to four rings do. For each, write \`versions/<n>.md\`: the last text rewritten with the new detail in its place, closer to the source's own words; then change \`model.json\` to match, with small edits. What stands stays: a step keeps its id, or opens into a phase of that name with steps inside; ends and roles stay, new ones join. Run \`node kit/grown.mjs <n>\` until the version is kept: each finding is one line, \`[id] what is wrong\`: fix its cause, all of them before you run it again; put one you judge wrong in the model's \`departures\` with \`finding: "<id>"\` and why.
+
+The last version's text says everything the source says: go through the source sentence by sentence and see that each is in the model as a step, a route, an end or a note. Its goals and acceptance are those of the full process. What the source leaves open and a route depends on goes in \`questions\` (at most 8), built on their \`default\`.
+
+Work quickly, from these files only.`;
+
+const PLOTS = `${how("You write it as a play with several storylines: each aspect of the process has a story of its own, and the scenes bring them together.")}
+
+**The storylines.** Write \`plots.json\`: \`{ roles, plots, scenes, start, ends }\`.
+- \`roles\`: the main ones, each \`{ id, kind, goal, behaviour }\` (what they want, decide and by what rule, and never do).
+- \`plots\`: two to five, each one aspect that has a life of its own: a thing handled, an approval, a piece of knowledge that grows, a promise to someone, a clock that runs. \`{ id, about, starts, moves: [{ event, from, to, by }], rests }\`: the states are facts, \`from\` may be a list, \`by\` is the role that makes the move, \`rests\` the states it may be left in when the process ends. Write each alone, from its first state to its last, with its own refusals and repeats, without looking at the others.
+
+**The scenes.** Then align them in \`scenes\`: \`{ id, on, says, outcomes: [{ event, says, moves, then }] }\`: the roles on stage together (\`on\`), and each way the scene can end: the fact that holds, the \`moves\` it makes (\`"<plot>.<event>"\`, often of several plots at once), and the scene or end that follows. A role that hides more work gets its secondary roles in the model, inside the scene. \`ends\`: \`[{ event, description }]\`.
+
+Run \`node kit/plots.mjs\` until it prints \`plots: ok\`: it plays every order of the scenes. Cover every sentence of the source with a move, a scene or an end.
+
+**The model.** Then write \`model.json\`: a scene is a step, or a phase where several steps make it; its outcomes are the events; a plot about a thing is an entity with its states, entered where the scenes move it; a plot's data are cells; a rule that joins two plots is a decision. Whatever the source leaves open and a route depends on goes in \`questions\` (at most 8), built on their \`default\`.
 
 ${CHECK}
 
@@ -82,9 +116,9 @@ const last = `The blocks were written, each against its contract, and merged int
 export async function layered(
   dir: string,
   files: Record<string, string>,
-  options: { way: "one" | "fork" | "roles"; model: string; effort: string },
+  options: { way: "one" | "fork" | "roles" | "grow" | "plots"; model: string; effort: string },
 ): Promise<Used & { calls: Json[] }> {
-  mkdirSync(join(dir, "blocks"), { recursive: true });
+  for (const d of ["blocks", "versions"]) mkdirSync(join(dir, d), { recursive: true });
   for (const [p, t] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, p)), { recursive: true });
     writeFileSync(join(dir, p), t);
@@ -126,7 +160,8 @@ export async function layered(
     });
   const json = (p: string) => JSON.parse(readFileSync(join(dir, p), "utf8"));
 
-  if (options.way !== "fork") await ask("all", options.way === "roles" ? ROLES : ONE);
+  if (options.way !== "fork")
+    await ask("all", { one: ONE, roles: ROLES, grow: GROW, plots: PLOTS }[options.way]);
   else {
     const first = await ask("contracts", FIRST);
     const contracts = json("contracts.json");

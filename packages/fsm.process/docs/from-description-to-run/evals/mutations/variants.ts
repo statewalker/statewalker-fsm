@@ -14,7 +14,7 @@ export type Variant = {
   /** The body of a module run before each check, in the writer's folder: it leaves model.json. */
   convert?: string;
   /** The model is written by layers: contracts between blocks, then the insides. */
-  layers?: "one" | "fork" | "roles";
+  layers?: "one" | "fork" | "roles" | "grow" | "plots";
   agent?: { effort?: "low" | "medium" | "high"; tier?: string };
 };
 
@@ -110,6 +110,19 @@ export const VARIANTS: Record<string, Variant> = {
     }),
     prompt: (t) => types(t).replace(/3\. `kit\/talk[^\n]*\n4\. /, "3. "),
   },
+  page2: {
+    aspect: "guidance",
+    says: "The page with the three things it lacked (children, deadlines, lists); the checker's findings teach the rest.",
+    kit: (f) => ({
+      ...compact(f),
+      "kit/GUIDE.md":
+        readFileSync(join(HERE, "page.md"), "utf8") +
+        readFileSync(join(HERE, "page-patterns.md"), "utf8"),
+      "kit/talk/model.json": null,
+      "kit/talk/source.md": null,
+    }),
+    prompt: (t) => types(t).replace(/3\. `kit\/talk[^\n]*\n4\. /, "3. "),
+  },
   examples: {
     aspect: "guidance",
     says: "No guide: the types and two worked examples.",
@@ -187,6 +200,16 @@ if (!existsSync("kit/told")) { writeFileSync("kit/told", ""); const left = Objec
     aspect: "unit of work",
     says: "The main roles, their behaviour and what passes between them first; secondary roles inside, layer by layer.",
     layers: "roles",
+  },
+  grow: {
+    aspect: "unit of work",
+    says: "A very simple version first, modelled and run; each next version adds a ring of detail and loses nothing.",
+    layers: "grow",
+  },
+  plots: {
+    aspect: "unit of work",
+    says: "A storyline for each aspect with its own lifecycle; scenes align them, played in every order.",
+    layers: "plots",
   },
   "layers-fork": {
     aspect: "unit of work",
