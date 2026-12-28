@@ -269,7 +269,8 @@ describe("an answer refused for what is known elsewhere", () => {
 });
 
 describe("a form that refuses what an earlier step left out", () => {
-  it("has a path that leaves it out, is sent back, and goes on once it is there", async () => {
+  /** Who asks may leave out why, and the approval then takes no yes: it sends the request back. */
+  const lacking = () => {
     const m = refusing("Say why you ask.");
     const [ask, approve] = m.processes[0].steps;
     m.processes[0].cells?.push({
@@ -295,7 +296,11 @@ describe("a form that refuses what an earlier step left out", () => {
     const no = approve.answers!.find((a) => a.event === "refused" && !a.declined)!;
     no.event = "returned";
     approve.next = { ...approve.next, returned: "Ask" };
-    const o = await compiled(m);
+    return m;
+  };
+
+  it("has a path that leaves it out, is sent back, and goes on once it is there", async () => {
+    const o = await compiled(lacking());
     expect(o.problems).toEqual([]);
     const path = o.paths["ask-asked-sets-2-sent-back"] ?? o.paths["ask-asked-sets-sent-back"];
     expect(path?.route.slice(0, 4)).toEqual([
@@ -306,6 +311,26 @@ describe("a form that refuses what an earlier step left out", () => {
     ]);
     const asked = path.answers.filter((a: { request: string }) => a.request === "ask");
     expect(asked.map((a: { value: { why?: string } }) => !!a.value.why)).toEqual([false, true]);
+  });
+
+  it("goes round by another form that writes the same", async () => {
+    const m = lacking();
+    const [ask, approve] = m.processes[0].steps;
+    m.processes[0].steps.push({ ...structuredClone(ask), id: "Complete" });
+    approve.next.returned = "Complete";
+    const o = await compiled(m);
+    expect(o.problems).toEqual([]);
+    const [, path] = Object.entries(o.paths).find(([name]) => name.endsWith("-sent-back")) ?? [];
+    expect(path?.route.slice(0, 4)).toEqual([
+      "Ask:asked",
+      "Approve:returned",
+      "Complete:asked",
+      "Approve:approved",
+    ]);
+    // and the run then ends well
+    const end = m.processes[0].ends.find((e) => e.event === path?.expect);
+    expect(end).toBeDefined();
+    expect(end?.success).not.toBe(false);
   });
 });
 

@@ -127,6 +127,16 @@ describe("a date a person types", () => {
     for (const p of Object.values(out.paths))
       for (const a of p.answers)
         if (a.request === "propose" && a.value) expect(a.value.day).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    // a day the calendar has: every one of these years', no more and no fewer
+    const is = new RegExp(/day\.matches\("([^"]+)"\)/.exec(sent?.when ?? "")![1]);
+    for (const year of ["1900", "2000", "2027", "2028", "2100"])
+      for (let m = 0; m <= 13; m++)
+        for (let d = 0; d <= 32; d++) {
+          const day = `${year}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+          const at = new Date(`${day}T00:00:00Z`);
+          const real = !Number.isNaN(+at) && at.toISOString().startsWith(day);
+          if (is.test(day) !== real) expect.fail(`${day}: ${is.test(day)}`);
+        }
   });
 });
 

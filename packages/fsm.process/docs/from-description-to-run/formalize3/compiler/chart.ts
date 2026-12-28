@@ -227,8 +227,9 @@ function describeNeed(p: Process, name: string): string {
   return `${name} (${c.schema?.enum ? `one of ${c.schema.enum.join(", ")}` : (c.schema?.type ?? "a value")})`;
 }
 
-/** A calendar date as text (its month and day in range; whether the month has that day is not told). */
-const DATE = "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$";
+/** A calendar date as text: a day its month has, 29 February in leap years alone. */
+const FOURTH = "0[48]|[2468][048]|[13579][26]";
+const DATE = `^([0-9]{4}-((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-8]))|([0-9]{2}(${FOURTH})|(00|${FOURTH})00)-02-29)$`;
 const datesOf = (s: Step) => (s.form?.fields ?? []).filter((f) => f.format === "date");
 
 /** The cell-less variable that keeps what an agent step last handed on, to tell whether a later round changed it. */

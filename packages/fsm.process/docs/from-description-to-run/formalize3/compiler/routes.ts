@@ -1247,13 +1247,21 @@ export function sentBackRoute(p: Process, r: Route, at: number): Route | undefin
   const { step, event } = r.hops[at].e;
   if (!n) return undefined;
   const patched = Object.keys(r.patch ?? {});
+  const left = new Set(patched.flatMap((x) => writesOf(p, stepOf(p, x)!)));
+  // round by the step that left it out, or by another that writes the same (a second form to complete the first)
+  const mends = (x: string) =>
+    patched.includes(x) || writesOf(p, stepOf(p, x)!).some((c) => left.has(c));
   for (const e of movesOf(p, stepOf(p, step)!)) {
     if (e.how !== "answer" || e.event === event || !e.to) continue;
     const after = stepNext(p, n, e);
     const again = after && search(p, after, (x) => x.step === step && x.event === event, false);
-    // round by the step that left it out
-    if (!again?.hops.some((h) => patched.includes(h.e.step))) continue;
-    const rest = again.node.step ? search(p, again.node, (x) => !x.to, false)?.hops : [];
+    if (!again?.hops.some((h) => mends(h.e.step))) continue;
+    // on to an end that is a success where there is one
+    const well = (x: Edge) =>
+      !x.to && p.ends.find((y) => y.event === (x.end ?? x.event))?.success !== false;
+    const rest = again.node.step
+      ? (search(p, again.node, well, false) ?? search(p, again.node, (x) => !x.to, false))?.hops
+      : [];
     if (!rest) continue;
     const hops = [...before, { e, visit: r.hops[at].visit }, ...again.hops, ...rest];
     const last = hops[hops.length - 1].e;
