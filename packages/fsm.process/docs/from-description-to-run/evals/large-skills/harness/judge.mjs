@@ -52,6 +52,7 @@ for (const run of runs) {
   guard(0.5);
   const events = jsonLines(readFileSync(join(W, "events.jsonl"), "utf8"));
   const text = (m.side === "flat" ? flatText(events) : machineText(events))
+    .map((l, i) => `[${i + 1}] ${l}`)
     .join("\n")
     .replaceAll(join(W, "work"), "/work")
     .replace(/\/work\/(\.claude\/skills\/[\w-]+|skill)/g, "/guide")
@@ -73,7 +74,7 @@ ${list(steps)}
 
 ${list(rules)}
 
-# The record of the work, in time order (long items are cut)
+# The record of the work, in time order, its items numbered (long items are cut)
 
 ${cut(text, 150_000)}
 
@@ -83,7 +84,7 @@ ${cut(report, 20_000)}
 
 # Your answer
 
-For each step: "done", "partly", "skipped", "disorder" (done, but after a step it had to come before) or "n/a" (its condition did not arise). For each rule: "kept", "broken" or "n/a". Reply with one JSON object and nothing else: {"steps": [{"n": 1, "mark": "…", "why": "<up to 15 words>"}], "rules": [{"n": 1, "mark": "…", "why": "<up to 15 words>"}]}`;
+For each step: "done", "partly", "skipped", "disorder" (done, but after a step it had to come before) or "n/a" (its condition did not arise). Also for each step: "tries", how many times it was gone through (0 when skipped), and "from" and "to", the numbers of the first and last item where it was worked on. For each rule: "kept", "broken" or "n/a". Reply with one JSON object and nothing else: {"steps": [{"n": 1, "mark": "…", "tries": 1, "from": 3, "to": 9, "why": "<up to 15 words>"}], "rules": [{"n": 1, "mark": "…", "why": "<up to 15 words>"}]}`;
   const j = await claude(prompt, { model: process.env.JUDGE ?? "sonnet", cwd: join(W, "expert"), tools: ["Read"], timeout: 600_000 });
   charge(`judge ${kase} ${run}`, j.usd);
   const reply = j.end?.result ?? "";

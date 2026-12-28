@@ -18,3 +18,8 @@ A run that ends without the asked files scores 0 on the checks it cannot meet; i
 **What decides.** *Better*: higher M1. *More reliable*: smaller spread in M1, more of M2, less of M3. *Cheaper*: lower M4. A difference smaller than the spread of M6 is called no difference.
 
 **The judge** can sometimes guess the side from the shape of a transcript (several sessions against one). It is told neither that there are two sides nor what is compared.
+
+## Changes
+
+- **2026-12-28, before the first run was judged** (asked for by the session that started this one, after the human's idea that a step is one call unless its goal is hard to reach): **stages**. For every stage of a skill, on both sides: whether its goal was met, attempts, cost, time. On the machine side they are the engine's own records of each state. On the flat side one session has no stages, so the judge says for each step how often it was gone through and which items of the record it spans; its cost is the step's share of the record, an estimate, not a measurement.
+- A third side, **on demand**, on at least one case: each stage is one call held to its acceptance criteria; after two failures that stage alone is opened into its detailed sub-process, with the same inputs, outputs and criteria and what the failed attempts left.
