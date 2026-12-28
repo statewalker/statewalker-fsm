@@ -385,8 +385,118 @@ describe("a cancel at any point", () => {
     m.processes[0].cancel = { ...CANCEL, role: "boss", event: "gone", before: "Nowhere" };
     expect(modelProblems(m)).toEqual([
       "Leave: cancel's role boss is not in roles",
-      "Leave: cancel sends gone, which is no end of Leave",
+      "Leave: cancel sends gone, which is no end of Leave: name the end it stops at, or give the step that follows it as `next`",
       "Leave: cancel is offered before Nowhere, which is no step or phase",
+    ]);
+  });
+
+  /** The manager is told of a cancel once the leave was approved; the file is closed in any case. */
+  const closing = (): Model => {
+    const m = withFile(leave());
+    const p = m.processes[0];
+    p.cells?.push(
+      {
+        name: "approved",
+        kind: "var",
+        schema: { type: "boolean" },
+        description: "Whether the manager approved it.",
+      },
+      { name: "closing.md", kind: "file", description: "Why the request was closed." },
+    );
+    const approve = p.steps.find((s) => s.id === "Approve")!;
+    const yes = approve.answers!.find((a) => a.event === "approved")!;
+    yes.set = { ...yes.set, approved: "true" };
+    p.cancel = { ...CANCEL, event: "cancelAsked", next: "Known" };
+    // the asker's own form takes it as its decline
+    const ask = p.steps[0];
+    ask.answers!.find((a) => a.declined)!.event = "cancelAsked";
+    ask.next = { asked: "Approve", cancelAsked: "Known" };
+    const src = "a withdrawn request is closed, and the manager told where it was approved";
+    p.steps.push(
+      {
+        id: "Known",
+        kind: "decision",
+        description: "Whether the manager must be told.",
+        outcome: "Known: the request was approved before it was withdrawn.",
+        src,
+        reads: ["approved?"],
+        branches: [
+          {
+            event: "toTell",
+            description: "It was approved.",
+            when: "has(vars.approved) && vars.approved",
+            example: { approved: true },
+          },
+          { event: "nobodyToTell", description: "It was not approved yet.", when: "true" },
+        ],
+        next: { toTell: "TellManager", nobodyToTell: "Close" },
+      },
+      {
+        id: "TellManager",
+        kind: "form",
+        role: "manager",
+        description: "Read that the leave is withdrawn.",
+        outcome: "The manager knows.",
+        src,
+        reads: ["days"],
+        form: { kind: "approval", message: "The leave of ${vars.days} days is withdrawn." },
+        answers: [
+          { event: "seen", description: "The manager read it." },
+          { event: "seen", declined: true, description: "The manager put it away." },
+        ],
+        next: { seen: "Close" },
+      },
+      {
+        id: "Close",
+        kind: "write",
+        description: "Close the request.",
+        outcome: "closing.md says the request is withdrawn.",
+        src,
+        writes: ["closing.md"],
+        files: [{ path: "closing.md", content: "# Closed\n\nThe asker withdrew the request.\n" }],
+        event: "closed",
+        eventDescription: "The request is closed.",
+        next: { closed: "withdrawn" },
+      },
+    );
+    return m;
+  };
+
+  it("is followed by the steps it names, which offer it no more", async () => {
+    const m = closing();
+    expect(modelProblems(m)).toEqual([]);
+    const o = await compiled(m);
+    expect(o.problems).toEqual([]);
+    expect(o.validation.issues).toEqual([]);
+    const chart = o.read("processes/Leave/process.fsm.json");
+    expect(Object.keys(leaf(chart, "Approve").asks)).toContain("withdrawApprove");
+    expect(Object.keys(leaf(chart, "Ask").asks)).toEqual(["ask"]);
+    expect(Object.keys(leaf(chart, "TellManager").asks)).toEqual(["tellManager"]);
+    const after = Object.values(o.paths)
+      .filter((p) => p.route?.some((x: string) => x.endsWith(":cancelAsked")))
+      .map((p) => [
+        p.route.slice(p.route.findIndex((x: string) => x.endsWith(":cancelAsked"))),
+        p.expect,
+      ]);
+    // one path for each kind of step it is asked from, and the asker's own decline
+    expect(after).toHaveLength(3);
+    // before the approval nobody is told, after it the manager is; both close the file
+    expect(after).toContainEqual([
+      ["Approve:cancelAsked", "Known:nobodyToTell", "Close:withdrawn"],
+      "withdrawn",
+    ]);
+    expect(after).toContainEqual([
+      ["Rest:cancelAsked", "Known:toTell", "TellManager:seen", "Close:withdrawn"],
+      "withdrawn",
+    ]);
+  });
+
+  it("is refused where what follows is no step, or its event is an end's name", () => {
+    const m = closing();
+    Object.assign(m.processes[0].cancel!, { event: "withdrawn", next: "Nowhere" });
+    expect(modelProblems(m).filter((x) => /cancel/.test(x))).toEqual([
+      "Leave: cancel goes on to Nowhere, which is no step or phase",
+      "Leave: cancel sends withdrawn, the name of an end, but goes on to Nowhere: name what the person did (cancelAsked)",
     ]);
   });
 });

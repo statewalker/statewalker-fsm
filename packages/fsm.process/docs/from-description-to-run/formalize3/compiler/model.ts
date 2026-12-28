@@ -195,6 +195,8 @@ export type Cancel = {
   event: string;
   description: string;
   before?: string;
+  /** The step that follows it (a closing file, a notice); without one the event is the end it stops at. */
+  next?: string;
   message?: string;
   src: string;
 };
@@ -396,27 +398,36 @@ export function edgesOf(p: Process, s: Step): Edge[] {
 /**
  * The process with its cancel offered on every step that waits (a form, children, a timer) and can be reached
  * before `cancel.before`. The canceller's own form needs none when declining it already cancels. Agent work is
- * left out: it ends by itself, and the next step that waits offers the cancel.
+ * left out: it ends by itself, and the next step that waits offers the cancel. So are the steps that follow the
+ * cancel: what was cancelled is not cancelled again.
  */
 export function placeCancel(p0: Process): Process {
   const c = p0.cancel;
   if (!c) return p0;
   const p: Process = structuredClone(p0);
   const stop = c.before ? entryStep(p, c.before) : undefined;
-  const seen = new Set<string>();
-  const todo = [entryStep(p, p.start ?? p.steps[0].id)];
-  while (todo.length) {
-    const s = stepOf(p, todo.pop() ?? "");
-    if (!s || s.id === stop || seen.has(s.id)) continue;
-    seen.add(s.id);
-    for (const e of edgesOf(p, s)) if (e.to) todo.push(entryStep(p, e.to));
-  }
+  const target = c.next ?? c.event;
+  /** The steps reached from one, short of `short`. */
+  const from = (id: string | undefined, short?: string) => {
+    const seen = new Set<string>();
+    const todo = [id];
+    while (todo.length) {
+      const s = stepOf(p, todo.pop() ?? "");
+      if (!s || s.id === short || seen.has(s.id)) continue;
+      seen.add(s.id);
+      for (const e of edgesOf(p, s)) if (e.to) todo.push(entryStep(p, e.to));
+    }
+    return seen;
+  };
+  const seen = from(entryStep(p, p.start ?? p.steps[0].id), stop);
+  const after = c.next ? from(entryStep(p, c.next)) : new Set<string>();
   for (const s of p.steps) {
-    if (!seen.has(s.id) || !["form", "spawn", "wait"].includes(s.kind)) continue;
-    const cancels = (s.answers ?? []).some((a) => a.declined && s.next[a.event] === c.event);
+    if (!seen.has(s.id) || after.has(s.id)) continue;
+    if (!["form", "spawn", "wait"].includes(s.kind)) continue;
+    const cancels = (s.answers ?? []).some((a) => a.declined && s.next[a.event] === target);
     if (s.kind === "form" && s.role === c.role && cancels) continue;
     s.withdraw = c;
-    s.next[c.event] ??= c.event;
+    s.next[c.event] ??= target;
   }
   return p;
 }
@@ -688,13 +699,21 @@ export function modelProblems(m: Model): string[] {
     if (p.cancel) {
       const c = p.cancel;
       if (!roles.has(c.role)) out.push(`${p.name}: cancel's role ${c.role} is not in roles`);
-      if (!ends.has(c.event))
-        out.push(`${p.name}: cancel sends ${c.event}, which is no end of ${p.name}`);
+      if (c.next === undefined && !ends.has(c.event))
+        out.push(
+          `${p.name}: cancel sends ${c.event}, which is no end of ${p.name}: name the end it stops at, or give the step that follows it as \`next\``,
+        );
+      if (c.next !== undefined && !ids.has(c.next))
+        out.push(`${p.name}: cancel goes on to ${c.next}, which is no step or phase`);
+      if (c.next !== undefined && ends.has(c.event))
+        out.push(
+          `${p.name}: cancel sends ${c.event}, the name of an end, but goes on to ${c.next}: name what the person did (cancelAsked)`,
+        );
       if (c.before && !ids.has(c.before))
         out.push(`${p.name}: cancel is offered before ${c.before}, which is no step or phase`);
-      if (ends.has(c.event))
+      if (c.next !== undefined || ends.has(c.event))
         for (const s of placeCancel(p).steps)
-          if (s.withdraw && s.next[c.event] !== c.event)
+          if (s.withdraw && s.next[c.event] !== (c.next ?? c.event))
             out.push(
               `${at(s.id)}: sends ${c.event} to ${s.next[c.event]}, but ${c.event} is the cancel's event: rename the step's`,
             );
@@ -725,6 +744,8 @@ export function modelProblems(m: Model): string[] {
     const seen = new Set<string>();
     const first = entryStep(p, p.start ?? p.steps[0].id);
     const todo = first ? [first] : [];
+    const cancelled = p.cancel?.next && entryStep(p, p.cancel.next);
+    if (cancelled) todo.push(cancelled);
     while (todo.length) {
       const x = todo.pop()!;
       if (seen.has(x)) continue;

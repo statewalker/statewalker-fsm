@@ -830,7 +830,8 @@ export function coveringRoutes(p: Process): Route[] {
   }
   for (const s of p.steps)
     for (const e of edgesOf(p, s)) {
-      if (!e.to || e.how === "revise" || e.how === "exhausted") continue;
+      // (the steps after a cancel come early in this order, and no cancel goes back)
+      if (!e.to || ["revise", "exhausted", "withdraw"].includes(e.how)) continue;
       const t = entryStep(p, e.to)!;
       if ((order.get(t) ?? 0) > (order.get(s.id) ?? 0)) continue;
       if (routes.some((r) => r.hops.some((h) => h.e.step === s.id && h.e.event === e.event)))
