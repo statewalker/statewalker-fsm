@@ -5,6 +5,9 @@
 //   whole    one reader: the source and all processes
 //   cases    one reader plays concrete cases of the source through the processes, step by step
 //   vote     `parts` by the small tier, three times each; a finding two of three name stands
+//   follow   three readers, each following one kind of thread through every process to its end: what people say,
+//            what is promised or bounded, what the work finds or makes
+//   follow-small   the same threads read by the small tier, twice each; every finding stands
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,6 +19,7 @@ const MODEL = process.env.REVIEW_MODEL ?? "sonnet";
 const PROMPTS = join(import.meta.dirname, "../../formalize3/processes/ReviewPart/prompts");
 // biome-ignore lint/suspicious/noExplicitAny: JSON
 type Json = any;
+const SMALL = ["vote", "follow-small"].includes(strategy);
 type Finding = {
   severity: string;
   simple: boolean;
@@ -104,6 +108,15 @@ const answer = `- \`severity\`: \`critical\` when a run acts against the source 
 Give no more than twelve; an empty list is a good answer. Follow the route that shows a finding before you give it, and drop it when you cannot. Naming and style are no findings.`;
 const about =
   '`process.fsm.json` holds a hierarchical state machine: its states, their data, their events (`when`, `set` and templates are CEL code that decides) and its `transitions` (`[from, event, to]`; `""` as the target leaves the phase or the process). `prompts.md` holds what each agent state is told.';
+const THREADS = {
+  words: `**what people say**: each request, answer, choice, reason, note and refusal. From the source and the forms, list every one a person can give, on each answer a form allows, blank ones too. Follow each: which cell keeps it, on this answer and on the others of the same form; what later step reads it; whether it reaches everybody the source says must act on it or be told. A value lost, overwritten, kept from an earlier round, or read by nobody is a finding; so is an answer the next steps do not carry out`,
+  bounds: `**what is promised or bounded**: each limit, count, deadline, wait, order ("before", "never", "only after"), permission and exception. List every one of the source. Follow each: where it is counted or tested; what the value is at the first round, at the bound, after a stop and when the loop is entered again; what happens on silence. Follow every failure and every early exit also: what is then left undone, and whether the steps after it act as if it were done`,
+  results: `**what the work finds or makes**: each document, verdict, list, record, message and change outside. List every one the source asks for. Follow each: who makes it and from what; on which routes it is missing or old; which record must name it, on the failed routes too; who must be shown it before they decide, and whether they are. Something done outside and then forgotten by the run is a finding; so is a report that says something was done where it was not`,
+};
+const follow = Object.entries(THREADS).map(([part, what]) => ({
+  part,
+  prompt: `A written process (\`source.md\`, with \`answers.md\` from its owner) was turned into the processes below. ${about}\n\nOther readers judge the rest. You follow one kind of thread through all the processes, from where it starts to its end: ${what}.\n\nWork thread by thread, on the rare routes as on the common one: the plain route has been tested.\n\n${answer}\n\n${everything()}\n`,
+}));
 const prompts: Record<string, { part: string; prompt: string }[]> = {
   parts,
   whole: [
@@ -119,11 +132,13 @@ const prompts: Record<string, { part: string; prompt: string }[]> = {
     },
   ],
   vote: [1, 2, 3].flatMap(() => parts),
+  follow,
+  "follow-small": [1, 2].flatMap(() => follow),
 };
 const got = await Promise.all(
   prompts[strategy].map(async (p) => ({
     part: p.part,
-    ...(await ask(p.prompt, strategy === "vote" ? "haiku" : MODEL)),
+    ...(await ask(p.prompt, SMALL ? "haiku" : MODEL)),
   })),
 );
 let findings = got.flatMap((g) => g.findings);
@@ -143,7 +158,7 @@ if (strategy === "vote") {
 }
 const row = {
   strategy,
-  model: strategy === "vote" ? "haiku" : MODEL,
+  model: SMALL ? "haiku" : MODEL,
   library: library.split("/").at(-1),
   cost: Math.round(got.reduce((n, g) => n + g.cost, 0) * 1000) / 1000,
   sec: Math.max(...got.map((g) => g.sec)),
