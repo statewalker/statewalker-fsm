@@ -13,15 +13,25 @@
 // and the outputs to stand-in rows (scripted/standins.json, played by lib/standins.ts), written into a copy of the work
 // folder (<work>/.home/_smoke), where check.sh runs that one path once. A leaf whose events come from trigger code has no
 // table to solve: the smoke run is then not generated, and says where.
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { processGraph } from "./witness.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const UNHAPPY = /^(declin|reject|refus|fail|timedOut|timeout|checkFailed|childFailed|abandon|cancel|expired|withdraw|unconfirm|missing|outOfScope|stopped|escalat)/i;
+const UNHAPPY =
+  /^(declin|reject|refus|fail|timedOut|timeout|checkFailed|childFailed|abandon|cancel|expired|withdraw|unconfirm|missing|outOfScope|stopped|escalat)/i;
 const ENGINE = new Set(["failed", "timedOut", "childFailed", "checkFailed"]);
 const SEND_BACK = new Set(["revise", "reask"]);
 const LIT = String.raw`("(?:[^"\\]|\\.)*"|true|false|-?\d+(?:\.\d+)?)`;
@@ -33,7 +43,8 @@ const GEN = "gen-"; // generated path files (--paths): paths/gen-<end>[-<n>].jso
 const pathHash = (file) => createHash("sha256").update(JSON.stringify(file)).digest("hex");
 /** Whether a parsed path file is a generated one as written (marked, its content matching its hash). */
 export function isGeneratedPathFile(p) {
-  if (!p || typeof p !== "object" || p.generated !== true || typeof p.hash !== "string") return false;
+  if (!p || typeof p !== "object" || p.generated !== true || typeof p.hash !== "string")
+    return false;
   const { generated, hash, ...rest } = p;
   return pathHash(rest) === hash;
 }
@@ -55,7 +66,10 @@ export function pathKinds(pdir) {
 }
 /** The path names a stand-in row's gate names (`^(a|b)$`), undefined when it is no gen-* gate. */
 const gateNames = (r) => {
-  const m = typeof r?.when?.path?.matches === "string" ? /^\^\((gen-[^()]*)\)\$$/.exec(r.when.path.matches) : undefined;
+  const m =
+    typeof r?.when?.path?.matches === "string"
+      ? /^\^\((gen-[^()]*)\)\$$/.exec(r.when.path.matches)
+      : undefined;
   return m ? m[1].split("|") : undefined;
 };
 /** A generated stand-in row: gated to gen-* paths only, none of them a hand path (`hand`: the names a session took over). */
@@ -77,7 +91,8 @@ export function formWays(when) {
   const w = String(when ?? "");
   const ways = [];
   if (DECLINE_RE.test(w)) ways.push("declined");
-  if (!DECLINE_RE.test(w) || /forms\.\w+\.value\b|\.status\s*==\s*"answered"/.test(w)) ways.push("answered");
+  if (!DECLINE_RE.test(w) || /forms\.\w+\.value\b|\.status\s*==\s*"answered"/.test(w))
+    ways.push("answered");
   return ways;
 }
 
@@ -88,13 +103,18 @@ const parseLit = (s) => JSON.parse(s);
 function hintsOf(text, acc) {
   const e = acc.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const out = [];
-  for (const m of text.matchAll(new RegExp(`${e}\\s*(==|!=)\\s*${LIT}`, "g"))) out.push(parseLit(m[2]));
-  for (const m of text.matchAll(new RegExp(`${e}\\s+in\\s+\\[([^\\]]*)\\]`, "g"))) for (const l of m[1].matchAll(new RegExp(LIT, "g"))) out.push(parseLit(l[1]));
+  for (const m of text.matchAll(new RegExp(`${e}\\s*(==|!=)\\s*${LIT}`, "g")))
+    out.push(parseLit(m[2]));
+  for (const m of text.matchAll(new RegExp(`${e}\\s+in\\s+\\[([^\\]]*)\\]`, "g")))
+    for (const l of m[1].matchAll(new RegExp(LIT, "g"))) out.push(parseLit(l[1]));
   for (const m of text.matchAll(new RegExp(`${e}\\s*(<=|>=|<|>)\\s*(-?\\d+(?:\\.\\d+)?)`, "g"))) {
     const b = Number(m[2]);
     out.push(b, b + 1, b - 1);
   }
-  for (const m of text.matchAll(new RegExp(`${e}\\.(?:contains|startsWith|endsWith)\\(${LIT}\\)`, "g"))) out.push(String(parseLit(m[1])));
+  for (const m of text.matchAll(
+    new RegExp(`${e}\\.(?:contains|startsWith|endsWith)\\(${LIT}\\)`, "g"),
+  ))
+    out.push(String(parseLit(m[1])));
   return out;
 }
 
@@ -102,22 +122,40 @@ function hintsOf(text, acc) {
 function candidates(schema = {}, hints = [], params = {}) {
   const out = [];
   const t = schema.type ?? (schema.enum ? typeof schema.enum[0] : undefined);
-  if (schema.enum) return [...new Set([...hints.filter((h) => schema.enum.includes(h)), ...schema.enum])];
+  if (schema.enum)
+    return [...new Set([...hints.filter((h) => schema.enum.includes(h)), ...schema.enum])];
   if (schema.const !== undefined) return [schema.const];
   if (t === "string") {
     const min = schema.minLength ?? 0;
     for (const h of hints) if (typeof h === "string") out.push(h);
     // blank last (a re-ask's answer: a rule refusing `trim(x) == ""`), after every value that fills the field
     out.push("x".padEnd(Math.max(1, min), "x"), "Example text.", " ", "");
-    return [...new Set(out.filter((v) => v.length >= min && (schema.maxLength === undefined || v.length <= schema.maxLength)))];
+    return [
+      ...new Set(
+        out.filter(
+          (v) =>
+            v.length >= min && (schema.maxLength === undefined || v.length <= schema.maxLength),
+        ),
+      ),
+    ];
   }
   if (t === "integer" || t === "number") {
     for (const h of hints) if (typeof h === "number") out.push(h);
     for (const v of Object.values(params)) if (typeof v === "number") out.push(v, v + 1, v - 1);
     out.push(schema.minimum ?? 1, 0, 1, 2, 1000000000001);
-    return [...new Set(out.filter((v) => (schema.minimum === undefined || v >= schema.minimum) && (schema.maximum === undefined || v <= schema.maximum) && (t === "number" || Number.isInteger(v))))];
+    return [
+      ...new Set(
+        out.filter(
+          (v) =>
+            (schema.minimum === undefined || v >= schema.minimum) &&
+            (schema.maximum === undefined || v <= schema.maximum) &&
+            (t === "number" || Number.isInteger(v)),
+        ),
+      ),
+    ];
   }
-  if (t === "boolean") return [...new Set([...hints.filter((h) => typeof h === "boolean"), true, false])];
+  if (t === "boolean")
+    return [...new Set([...hints.filter((h) => typeof h === "boolean"), true, false])];
   if (t === "array") {
     const item = candidates(schema.items ?? { type: "string" }, [], params)[0];
     const n = Math.max(1, schema.minItems ?? 1);
@@ -128,22 +166,31 @@ function candidates(schema = {}, hints = [], params = {}) {
 }
 function objectBase(schema, hintFor, params) {
   const o = {};
-  for (const k of schema.required ?? []) o[k] = candidates(schema.properties?.[k], hintFor(k), params)[0];
+  for (const k of schema.required ?? [])
+    o[k] = candidates(schema.properties?.[k], hintFor(k), params)[0];
   return o;
 }
 /** A value of `schema` whose every array (nested ones too) has `n` items, every field filled. */
 function filled(schema = {}, n, hint) {
-  const t = schema.type ?? (schema.enum ? typeof schema.enum[0] : schema.properties ? "object" : undefined);
+  const t =
+    schema.type ?? (schema.enum ? typeof schema.enum[0] : schema.properties ? "object" : undefined);
   if (schema.enum) return hint !== undefined && schema.enum.includes(hint) ? hint : schema.enum[0];
-  if (t === "array") return Array.from({ length: Math.max(n, schema.minItems ?? 0) }, (_, i) => filled(schema.items ?? { type: "string" }, n, undefined, i));
-  if (t === "object") return Object.fromEntries(Object.entries(schema.properties ?? {}).map(([k, v]) => [k, filled(v, n)]));
+  if (t === "array")
+    return Array.from({ length: Math.max(n, schema.minItems ?? 0) }, (_, i) =>
+      filled(schema.items ?? { type: "string" }, n, undefined, i),
+    );
+  if (t === "object")
+    return Object.fromEntries(
+      Object.entries(schema.properties ?? {}).map(([k, v]) => [k, filled(v, n)]),
+    );
   if (t === "string") return typeof hint === "string" ? hint : `x${arguments[3] ?? ""}`;
   return candidates(schema, hint === undefined ? [] : [hint])[0];
 }
 /** A stand-in row's strings filled as lib/standins.ts fills them: {{inputs.<name>…}}, {{reason}}, {{visit}}; a string
  * that is one {{…}} alone takes the value as it is (a list, a number). */
 function fillTemplate(v, scope) {
-  const lookup = (p) => p.split(".").reduce((x, k) => (x && typeof x === "object" ? x[k] : undefined), scope);
+  const lookup = (p) =>
+    p.split(".").reduce((x, k) => (x && typeof x === "object" ? x[k] : undefined), scope);
   if (typeof v === "string") {
     const whole = /^\{\{\s*([\w.]+)\s*\}\}$/.exec(v);
     if (whole) return clone(lookup(whole[1]));
@@ -153,7 +200,8 @@ function fillTemplate(v, scope) {
     });
   }
   if (Array.isArray(v)) return v.map((x) => fillTemplate(x, scope));
-  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fillTemplate(x, scope)]));
+  if (v && typeof v === "object")
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fillTemplate(x, scope)]));
   return v;
 }
 
@@ -166,11 +214,15 @@ function fillTemplate(v, scope) {
 function* constructed(schema = {}, text = "", vars = {}, hintFor = () => [], acc = "outputs.") {
   const props = schema.properties ?? {};
   const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const typeOf = (sc) => sc?.type ?? (sc?.enum ? typeof sc.enum[0] : sc?.properties ? "object" : undefined);
+  const typeOf = (sc) =>
+    sc?.type ?? (sc?.enum ? typeof sc.enum[0] : sc?.properties ? "object" : undefined);
   const plural = (p) => [`${p}s`, `${p}es`, p.replace(/y$/, "ies")];
   const lengthOf = (k) => {
     const o = `size\\(${esc(acc + k)}\\)`;
-    for (const re of [new RegExp(`${o}\\s*==\\s*size\\(vars\\.(\\w+)\\)`), new RegExp(`size\\(vars\\.(\\w+)\\)\\s*==\\s*${o}`)]) {
+    for (const re of [
+      new RegExp(`${o}\\s*==\\s*size\\(vars\\.(\\w+)\\)`),
+      new RegExp(`size\\(vars\\.(\\w+)\\)\\s*==\\s*${o}`),
+    ]) {
       const m = re.exec(text);
       if (m && Array.isArray(vars[m[1]])) return { n: vars[m[1]].length, from: m[1] };
     }
@@ -179,23 +231,35 @@ function* constructed(schema = {}, text = "", vars = {}, hintFor = () => [], acc
   };
   const sizesOf = (p) => {
     const out = [];
-    for (const m of text.matchAll(new RegExp(`size\\([\\w.]*\\b${esc(p)}\\)\\s*(>=|<=|>|<|==)\\s*(\\d+)`, "g"))) {
+    for (const m of text.matchAll(
+      new RegExp(`size\\([\\w.]*\\b${esc(p)}\\)\\s*(>=|<=|>|<|==)\\s*(\\d+)`, "g"),
+    )) {
       const b = Number(m[2]);
       out.push(m[1] === ">" ? b + 1 : m[1] === "<" ? b - 1 : b);
     }
     return [...new Set([...out, 1, 2, 3])].filter((x) => x >= 0);
   };
   const copied = (k) => {
-    const m = new RegExp(`${esc(acc + k)}\\s*==\\s*vars\\.(\\w+)\\b|vars\\.(\\w+)\\s*==\\s*${esc(acc + k)}\\b`).exec(text);
+    const m = new RegExp(
+      `${esc(acc + k)}\\s*==\\s*vars\\.(\\w+)\\b|vars\\.(\\w+)\\s*==\\s*${esc(acc + k)}\\b`,
+    ).exec(text);
     if (m) return (m[1] ?? m[2]) in vars ? { v: clone(vars[m[1] ?? m[2]]) } : undefined;
     // a variable of the field's name, when it holds something (a revision's title)
     const v = vars[k];
-    return v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length) ? undefined : { v: clone(v) };
+    return v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length)
+      ? undefined
+      : { v: clone(v) };
   };
   const sourceFor = (p, from) => {
     for (const q of plural(p)) if (Array.isArray(vars[q])) return vars[q];
     // or the list the length follows, for the field the rule compares with something (`normalize(s.question) == …`)
-    if (from && new RegExp(`\\.${esc(p)}\\b\\)*\\s*==|==\\s*[\\w(]*\\w+\\.${esc(p)}\\b`).test(text) && Array.isArray(vars[from]) && vars[from].every((x) => typeof x !== "object")) return vars[from];
+    if (
+      from &&
+      new RegExp(`\\.${esc(p)}\\b\\)*\\s*==|==\\s*[\\w(]*\\w+\\.${esc(p)}\\b`).test(text) &&
+      Array.isArray(vars[from]) &&
+      vars[from].every((x) => typeof x !== "object")
+    )
+      return vars[from];
     return undefined;
   };
   // the value of `sc` at item `i` of a list (`from`: the variable its length follows), sizes picked by `t`
@@ -203,7 +267,8 @@ function* constructed(schema = {}, text = "", vars = {}, hintFor = () => [], acc
     const ty = typeOf(sc);
     if (sc?.const !== undefined) return sc.const;
     if (sc?.enum) return hint !== undefined && sc.enum.includes(hint) ? hint : sc.enum[0];
-    if (ty === "integer" || ty === "number") return typeof hint === "number" ? hint : Math.max(sc?.minimum ?? 1, i + 1);
+    if (ty === "integer" || ty === "number")
+      return typeof hint === "number" ? hint : Math.max(sc?.minimum ?? 1, i + 1);
     if (ty === "boolean") return typeof hint === "boolean" ? hint : true;
     if (ty === "string") {
       const src = sourceFor(name, from);
@@ -215,9 +280,17 @@ function* constructed(schema = {}, text = "", vars = {}, hintFor = () => [], acc
     if (ty === "array") {
       const sizes = sizesOf(name);
       const n = sizes[Math.min(t, sizes.length - 1)];
-      return Array.from({ length: Math.max(n, sc?.minItems ?? 0) }, (_, j) => value(sc?.items ?? { type: "string" }, singular(name), j, t, undefined));
+      return Array.from({ length: Math.max(n, sc?.minItems ?? 0) }, (_, j) =>
+        value(sc?.items ?? { type: "string" }, singular(name), j, t, undefined),
+      );
     }
-    if (ty === "object") return Object.fromEntries(Object.entries(sc.properties ?? {}).map(([k, v]) => [k, value(v, k, i, t, from, undefined)]));
+    if (ty === "object")
+      return Object.fromEntries(
+        Object.entries(sc.properties ?? {}).map(([k, v]) => [
+          k,
+          value(v, k, i, t, from, undefined),
+        ]),
+      );
     return `${name} ${i + 1}`;
   };
   const singular = (p) => p.replace(/ies$/, "y").replace(/s$/, "");
@@ -237,7 +310,9 @@ function* constructed(schema = {}, text = "", vars = {}, hintFor = () => [], acc
         }
         const sizes = sizesOf(k);
         const n = len?.n ?? sizes[Math.min(t, sizes.length - 1)];
-        o[k] = Array.from({ length: Math.max(n, sc.minItems ?? 0) }, (_, i) => value(sc.items ?? { type: "string" }, singular(k), i, t, len?.from));
+        o[k] = Array.from({ length: Math.max(n, sc.minItems ?? 0) }, (_, i) =>
+          value(sc.items ?? { type: "string" }, singular(k), i, t, len?.from),
+        );
         continue;
       }
       const c = copied(k);
@@ -269,7 +344,12 @@ function* objectsRaw(schema, hintFor, params, samples = [], now = Date.now()) {
   {
     // every field filled with its first value (time fields with now)
     const all = { ...base };
-    for (const [k, v] of Object.entries(props)) all[k] = (/(At|Time|Ms)$/.test(k) || /epoch/i.test(v?.description ?? "")) && (v?.type === "integer" || v?.type === "number") ? now : (all[k] ?? candidates(v, hintFor(k), params)[0]);
+    for (const [k, v] of Object.entries(props))
+      all[k] =
+        (/(At|Time|Ms)$/.test(k) || /epoch/i.test(v?.description ?? "")) &&
+        (v?.type === "integer" || v?.type === "number")
+          ? now
+          : (all[k] ?? candidates(v, hintFor(k), params)[0]);
     yield all;
   }
   for (const n of [1, 2, 3]) {
@@ -285,13 +365,21 @@ function* objectsRaw(schema, hintFor, params, samples = [], now = Date.now()) {
       yield c;
     }
   // a time field (`pagedAt`, epoch milliseconds) gets now first: timers count from the run's clock
-  const timeLike = (k, v) => (v?.type === "integer" || v?.type === "number") && (/(At|Time|Ms)$/.test(k) || /epoch/i.test(v?.description ?? ""));
-  const fields = Object.keys(props).map((k) => ({ k, vals: [...(timeLike(k, props[k]) ? [now] : []), ...candidates(props[k], hintFor(k), params)], req: (schema.required ?? []).includes(k) }));
+  const timeLike = (k, v) =>
+    (v?.type === "integer" || v?.type === "number") &&
+    (/(At|Time|Ms)$/.test(k) || /epoch/i.test(v?.description ?? ""));
+  const fields = Object.keys(props).map((k) => ({
+    k,
+    vals: [...(timeLike(k, props[k]) ? [now] : []), ...candidates(props[k], hintFor(k), params)],
+    req: (schema.required ?? []).includes(k),
+  }));
   let n = 0;
   for (const f of fields) for (const v of f.vals) if (n++ < CAP) yield { ...base, [f.k]: v };
   for (let i = 0; i < fields.length; i++)
     for (let j = i + 1; j < fields.length; j++)
-      for (const a of fields[i].vals) for (const b of fields[j].vals) if (n++ < CAP) yield { ...base, [fields[i].k]: a, [fields[j].k]: b };
+      for (const a of fields[i].vals)
+        for (const b of fields[j].vals)
+          if (n++ < CAP) yield { ...base, [fields[i].k]: a, [fields[j].k]: b };
   // every optional field filled with its hinted value
   const all = { ...base };
   for (const f of fields) all[f.k] = f.vals[0];
@@ -308,11 +396,25 @@ function askSchema(ask, engine) {
     if (n) return n;
   } catch {}
   if (ask?.kind === "approval")
-    return { type: "object", properties: { decision: { type: "string", title: "Decision", enum: ["approve", "reject"] }, comment: { type: "string", title: "Comment" } }, required: ["decision"] };
+    return {
+      type: "object",
+      properties: {
+        decision: { type: "string", title: "Decision", enum: ["approve", "reject"] },
+        comment: { type: "string", title: "Comment" },
+      },
+      required: ["decision"],
+    };
   if (ask?.kind === "choice") {
     const other = ask.other === true;
     const values = (ask.options ?? []).map((o) => (o && typeof o === "object" ? o.value : o));
-    return { type: "object", properties: { choice: { type: "string", title: "Choice", enum: [...values, ...(other ? ["other"] : [])] }, ...(other ? { other: { type: "string", title: "Other" } } : {}) }, required: ["choice"] };
+    return {
+      type: "object",
+      properties: {
+        choice: { type: "string", title: "Choice", enum: [...values, ...(other ? ["other"] : [])] },
+        ...(other ? { other: { type: "string", title: "Other" } } : {}),
+      },
+      required: ["choice"],
+    };
   }
   return { type: "object" };
 }
@@ -323,16 +425,34 @@ function fileContent(text, path) {
   const e = path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const parts = [];
   const lits = [];
-  for (const m of text.matchAll(new RegExp(`has(?:Markdown)?Heading\\(files\\["${e}"\\],\\s*${LIT}\\)`, "g"))) parts.push(`## ${parseLit(m[1])}`, "Text.");
-  for (const m of text.matchAll(new RegExp(`files\\["${e}"\\]\\.(?:contains|startsWith|endsWith)\\(${LIT}\\)`, "g"))) lits.push(String(parseLit(m[1])));
+  for (const m of text.matchAll(
+    new RegExp(`has(?:Markdown)?Heading\\(files\\["${e}"\\],\\s*${LIT}\\)`, "g"),
+  ))
+    parts.push(`## ${parseLit(m[1])}`, "Text.");
+  for (const m of text.matchAll(
+    new RegExp(`files\\["${e}"\\]\\.(?:contains|startsWith|endsWith)\\(${LIT}\\)`, "g"),
+  ))
+    lits.push(String(parseLit(m[1])));
   // containsLoose(<anything reading files["path"]>, "lit"): the literal after the file's expression
-  for (const m of text.matchAll(new RegExp(`containsLoose\\((?:[^"]|"(?!,))*?files\\["${e}"\\][^,]*(?:\\[[^\\]]*\\])?[^,]*,\\s*${LIT}\\)`, "g"))) lits.push(String(parseLit(m[1])));
+  for (const m of text.matchAll(
+    new RegExp(
+      `containsLoose\\((?:[^"]|"(?!,))*?files\\["${e}"\\][^,]*(?:\\[[^\\]]*\\])?[^,]*,\\s*${LIT}\\)`,
+      "g",
+    ),
+  ))
+    lits.push(String(parseLit(m[1])));
   if (lits.length) parts.push([...new Set(lits)].join(" "));
   return `${parts.length ? parts.join("\n") : "# Draft\n\nText."}\n`;
 }
 
 /** A library's smoke route walker over the engine's table functions. */
-function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBudget = BUDGET, force = {} } = {}) {
+function Walker(
+  loaded,
+  engine,
+  routes,
+  work,
+  { now = Date.now(), budget: stepBudget = BUDGET, force = {} } = {},
+) {
   // the library's own samples come first: its stand-in rows' outputs and its paths' answers (schema-valid, authored)
   const standins = {};
   const caseOutputs = {};
@@ -343,13 +463,24 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
     for (const proc of Object.keys(loaded.lib)) {
       const f = join(work, "processes", proc, "scripted", "standins.json");
       // generated rows (--paths: gated to generated gen-* paths) are no samples: the generated paths stay reproducible
-      if (existsSync(f)) try { standins[proc] = Object.fromEntries(Object.entries(JSON.parse(readFileSync(f, "utf8"))).map(([k, rs]) => [k, (Array.isArray(rs) ? rs : []).filter((r) => !isGeneratedRow(r, kinds.hand))])); } catch {}
+      if (existsSync(f))
+        try {
+          standins[proc] = Object.fromEntries(
+            Object.entries(JSON.parse(readFileSync(f, "utf8"))).map(([k, rs]) => [
+              k,
+              (Array.isArray(rs) ? rs : []).filter((r) => !isGeneratedRow(r, kinds.hand)),
+            ]),
+          );
+        } catch {}
     }
     // processes/cases.json's rows: an agent leaf's outputs (a row's `outputs`, else its `vars` the leaf declares as
     // outputs) and files are samples after the stand-in rows, keyed "<Leaf>" or "<Process>/<Leaf>"
     const cf = join(work, "processes", "cases.json");
     let cases = {};
-    if (existsSync(cf)) try { cases = JSON.parse(readFileSync(cf, "utf8")) ?? {}; } catch {}
+    if (existsSync(cf))
+      try {
+        cases = JSON.parse(readFileSync(cf, "utf8")) ?? {};
+      } catch {}
     for (const [k, rows] of Object.entries(cases)) {
       if (k === "_params" || !Array.isArray(rows)) continue;
       const [proc, leaf] = k.includes("/") ? k.split("/") : [undefined, k];
@@ -364,16 +495,26 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
         find(p.chart);
         const names = new Set((st?.outputs?.variables ?? []).map((v) => v.name));
         for (const r of rows) {
-          const o = r?.outputs && typeof r.outputs === "object" ? r.outputs : Object.fromEntries(Object.entries(r?.vars ?? {}).filter(([n]) => names.has(n)));
+          const o =
+            r?.outputs && typeof r.outputs === "object"
+              ? r.outputs
+              : Object.fromEntries(Object.entries(r?.vars ?? {}).filter(([n]) => names.has(n)));
           if (!Object.keys(o).length && !r?.files) continue;
-          ((caseOutputs[pn] ??= {})[leaf] ??= []).push({ outputs: o, ...(r.files ? { files: r.files } : {}) });
+          ((caseOutputs[pn] ??= {})[leaf] ??= []).push({
+            outputs: o,
+            ...(r.files ? { files: r.files } : {}),
+          });
         }
       }
     }
     if (existsSync(pdir))
-      for (const f of readdirSync(pdir).filter((x) => x.endsWith(".json") && !kinds.generated.has(x.slice(0, -5))).sort())
+      for (const f of readdirSync(pdir)
+        .filter((x) => x.endsWith(".json") && !kinds.generated.has(x.slice(0, -5)))
+        .sort())
         try {
-          for (const a of JSON.parse(readFileSync(join(pdir, f), "utf8")).answers ?? []) if (a.value !== undefined) (pathAnswers[a.request.split("/").pop()] ??= []).push(a.value);
+          for (const a of JSON.parse(readFileSync(join(pdir, f), "utf8")).answers ?? [])
+            if (a.value !== undefined)
+              (pathAnswers[a.request.split("/").pop()] ??= []).push(a.value);
         } catch {}
   }
   const { compileTable, chartVariableSchemas, evaluateTable, evaluateEntry } = engine;
@@ -392,7 +533,15 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
     if (!(id in compiled)) {
       const p = loaded.lib[proc];
       const agent = p.prompts.includes(s.key);
-      compiled[id] = s.table ? compileTable({ state: s, agent, parameters: p.manifest.parameters, variables: chartVariableSchemas(p.chart), constants: p.chart.constants }).table : undefined;
+      compiled[id] = s.table
+        ? compileTable({
+            state: s,
+            agent,
+            parameters: p.manifest.parameters,
+            variables: chartVariableSchemas(p.chart),
+            constants: p.chart.constants,
+          }).table
+        : undefined;
     }
     return compiled[id];
   };
@@ -403,28 +552,47 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
     const rs = (routes.processes[proc]?.routes ?? []).filter((r) => r.end === end);
     const timers = new Set();
     const walk = (s) => {
-      for (const v of [...Object.values(s.after ?? {}), ...Object.values(s.at ?? {})]) timers.add(`${s.key}:${v}`);
+      for (const v of [...Object.values(s.after ?? {}), ...Object.values(s.at ?? {})])
+        timers.add(`${s.key}:${v}`);
       for (const c of s.states ?? []) walk(c);
     };
     walk(loaded.lib[proc].chart);
-    const leafEv = (pair) => `${pair.slice(0, pair.lastIndexOf(":")).split("/").at(-1)}:${pair.slice(pair.lastIndexOf(":") + 1)}`;
-    const ok = rs.filter((r) => !r.route.some((p) => timers.has(leafEv(p)) || SEND_BACK.has(p.slice(p.lastIndexOf(":") + 1))));
-    const score = (r) => new Set(r.route.map((p) => p.slice(0, p.lastIndexOf(":")))).size * 100 - r.route.length;
+    const leafEv = (pair) =>
+      `${pair.slice(0, pair.lastIndexOf(":")).split("/").at(-1)}:${pair.slice(pair.lastIndexOf(":") + 1)}`;
+    const ok = rs.filter(
+      (r) =>
+        !r.route.some(
+          (p) => timers.has(leafEv(p)) || SEND_BACK.has(p.slice(p.lastIndexOf(":") + 1)),
+        ),
+    );
+    const score = (r) =>
+      new Set(r.route.map((p) => p.slice(0, p.lastIndexOf(":")))).size * 100 - r.route.length;
     return (ok.length ? ok : rs).sort((a, b) => score(b) - score(a))[0];
   };
   const mainEnd = (proc) => {
-    const declared = [...new Set((loaded.lib[proc].chart.transitions ?? []).filter((t) => t[2] === "" && t[1] !== "*").map((t) => t[1]))];
+    const declared = [
+      ...new Set(
+        (loaded.lib[proc].chart.transitions ?? [])
+          .filter((t) => t[2] === "" && t[1] !== "*")
+          .map((t) => t[1]),
+      ),
+    ];
     const reached = new Set((routes.processes[proc]?.routes ?? []).map((r) => r.end));
     // the happy end whose route takes the most leaves (resolved over falseAlarm)
-    const leaves = (e) => new Set(routeTo(proc, e)?.route.map((p) => p.slice(0, p.lastIndexOf(":"))) ?? []).size;
+    const leaves = (e) =>
+      new Set(routeTo(proc, e)?.route.map((p) => p.slice(0, p.lastIndexOf(":"))) ?? []).size;
     const pick = (es) => es.sort((a, b) => leaves(b) - leaves(a))[0];
-    return pick(declared.filter((e) => !UNHAPPY.test(e) && !ENGINE.has(e) && reached.has(e))) ?? pick(declared.filter((e) => !ENGINE.has(e) && reached.has(e)));
+    return (
+      pick(declared.filter((e) => !UNHAPPY.test(e) && !ENGINE.has(e) && reached.has(e))) ??
+      pick(declared.filter((e) => !ENGINE.has(e) && reached.has(e)))
+    );
   };
   const paramsOf = (proc, given = {}) => {
     const props = loaded.lib[proc].manifest.parameters?.properties ?? {};
     const out = {};
     for (const [k, s] of Object.entries(props)) if (s.default !== undefined) out[k] = s.default;
-    for (const k of loaded.lib[proc].manifest.parameters?.required ?? []) if (!(k in out)) out[k] = candidates(props[k])[0];
+    for (const k of loaded.lib[proc].manifest.parameters?.required ?? [])
+      if (!(k in out)) out[k] = candidates(props[k])[0];
     return { ...out, ...given };
   };
   /** A root's start parameters are free (any value their schema allows; the default is one sample): its defaults
@@ -451,7 +619,9 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
     const reads = (t, k) => new RegExp(`\\bparams\\.${k}\\b`).test(t);
     const valuesOf = (k) => {
       const vs = candidates(props[k], hintsOf(text, `params.${k}`));
-      return k in base ? [base[k], ...vs.filter((v) => JSON.stringify(v) !== JSON.stringify(base[k]))] : vs;
+      return k in base
+        ? [base[k], ...vs.filter((v) => JSON.stringify(v) !== JSON.stringify(base[k]))]
+        : vs;
     };
     const seen = new Set([JSON.stringify(base)]);
     const push = (o) => {
@@ -472,7 +642,12 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
       const ks = Object.keys(props).filter((k) => reads(w, k));
       if (ks.length < 2) continue;
       let combos = [{}];
-      for (const k of ks.slice(0, 3)) combos = combos.flatMap((c) => valuesOf(k).slice(0, 4).map((v) => ({ ...c, [k]: v })));
+      for (const k of ks.slice(0, 3))
+        combos = combos.flatMap((c) =>
+          valuesOf(k)
+            .slice(0, 4)
+            .map((v) => ({ ...c, [k]: v })),
+        );
       for (const c of combos.slice(0, 16)) push({ ...base, ...c });
     }
     for (const k of Object.keys(props)) {
@@ -491,7 +666,9 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
   /** The parameters `params` sets beyond the defaults (a path file's `params`). */
   const paramsGiven = (proc, params, given = {}) => {
     const d = paramsOf(proc, given);
-    const over = Object.fromEntries(Object.entries(params).filter(([k, v]) => JSON.stringify(d[k]) !== JSON.stringify(v)));
+    const over = Object.fromEntries(
+      Object.entries(params).filter(([k, v]) => JSON.stringify(d[k]) !== JSON.stringify(v)),
+    );
     return { ...given, ...over };
   };
   /** Walks `proc` to `end` from `params`; returns its final data (vars, files, shared written). */
@@ -507,11 +684,18 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
       Object.assign(shared, structuredClone(hit.shared));
       // the answers and stand-in rows its walk made, made again
       answers.push(...hit.answers.map((a) => ({ ...a })));
-      for (const [p, byState] of Object.entries(hit.rows)) for (const [k, rs] of Object.entries(byState)) ((rows[p] ??= {})[k] ??= []).push(...structuredClone(rs));
+      for (const [p, byState] of Object.entries(hit.rows))
+        for (const [k, rs] of Object.entries(byState))
+          ((rows[p] ??= {})[k] ??= []).push(...structuredClone(rs));
       return structuredClone(hit.result);
     }
     const a0 = answers.length;
-    const r0 = Object.fromEntries(Object.entries(rows).map(([p, byState]) => [p, Object.fromEntries(Object.entries(byState).map(([k, rs]) => [k, rs.length]))]));
+    const r0 = Object.fromEntries(
+      Object.entries(rows).map(([p, byState]) => [
+        p,
+        Object.fromEntries(Object.entries(byState).map(([k, rs]) => [k, rs.length])),
+      ]),
+    );
     try {
       const result = walkProcessOnce(proc, end, params, shared, depth);
       const made = {};
@@ -520,7 +704,12 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
           const fresh = rs.slice(r0[p]?.[k] ?? 0);
           if (fresh.length) (made[p] ??= {})[k] = structuredClone(fresh);
         }
-      walked.set(memo, { result: structuredClone(result), shared: structuredClone(shared), answers: answers.slice(a0).map((a) => ({ ...a })), rows: made });
+      walked.set(memo, {
+        result: structuredClone(result),
+        shared: structuredClone(shared),
+        answers: answers.slice(a0).map((a) => ({ ...a })),
+        rows: made,
+      });
       return result;
     } catch (e) {
       if (e instanceof SmokeError) walked.set(memo, { error: e });
@@ -532,7 +721,9 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
     const route = routeTo(proc, end);
     if (!route) throw new SmokeError(`${proc}: no covering route ends ${end}`);
     // the chosen route first, then the process's other routes to that end (a child's parameters may decide its branch)
-    const others = (routes.processes[proc]?.routes ?? []).filter((r) => r.end === end && r !== route && !/^failure/.test(r.kind)).sort((a, b) => a.route.length - b.route.length);
+    const others = (routes.processes[proc]?.routes ?? [])
+      .filter((r) => r.end === end && r !== route && !/^failure/.test(r.kind))
+      .sort((a, b) => a.route.length - b.route.length);
     // the routes to try: the chosen one and the others, and for a route a step refuses, the other events into the
     // refused state (or one before it) on the way (repairRoutes): a child's parameters may need another way there
     const queue = [route, ...others].slice(0, 8).map((r) => r.route);
@@ -552,7 +743,12 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
         if (!(e instanceof SmokeError)) throw e;
         first ??= e;
         const g = graphOf(proc);
-        if (g) queue.push(...repairRoutes(g, pairs, e.at ?? 0).filter((x) => !tried.has(x.join(" "))).slice(0, 6));
+        if (g)
+          queue.push(
+            ...repairRoutes(g, pairs, e.at ?? 0)
+              .filter((x) => !tried.has(x.join(" ")))
+              .slice(0, 6),
+          );
         continue;
       }
       for (const k of Object.keys(shared)) delete shared[k];
@@ -562,7 +758,8 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
     throw first;
   };
   const graphs = {};
-  const graphOf = (proc) => (graphs[proc] ??= loaded.lib[proc] ? processGraph(loaded.lib[proc].chart).g : undefined);
+  const graphOf = (proc) =>
+    (graphs[proc] ??= loaded.lib[proc] ? processGraph(loaded.lib[proc].chart).g : undefined);
   /** Walks `proc` along the given pairs (`Stack/Leaf:event`) from `params` (--paths: a route of its own). */
   const walkRoute = (proc, pairs, params, shared = {}) => {
     const data = { vars: { ...params }, files: {}, shared };
@@ -581,15 +778,28 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
       visits[key] = (visits[key] ?? 0) + 1;
       const visitNo = visits[key];
       const table = tableOf(proc, s);
-      if (!table) throw new SmokeError(`${proc}/${key} is code (a trigger): no table to derive its input from`);
+      if (!table)
+        throw new SmokeError(
+          `${proc}/${key} is code (a trigger): no table to derive its input from`,
+        );
       const state = { visit: visits[key], enteredAt: 0, key, reason: "" };
-      const base = { vars: data.vars, files: data.files, forms: {}, children: [], shared: data.shared, state };
+      const base = {
+        vars: data.vars,
+        files: data.files,
+        forms: {},
+        children: [],
+        shared: data.shared,
+        state,
+      };
       const plan = evaluateEntry(table, base);
       if (onEntry?.(key, plan, data) === "stop") {
         yield { stop: true };
         return;
       }
-      if (plan.problems.length) throw new SmokeError(`${proc}/${key}: its entry fails on the simulated data: ${plan.problems[0]}`);
+      if (plan.problems.length)
+        throw new SmokeError(
+          `${proc}/${key}: its entry fails on the simulated data: ${plan.problems[0]}`,
+        );
       const enter = () => {
         for (const w of plan.writes) (w.shared ? data.shared : data.files)[w.path] = w.content;
         if (plan.into) data.vars[plan.into] = plan.spawns.map((x) => x.key);
@@ -603,26 +813,42 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
       const after = (hit) => {
         Object.assign(data.vars, hit.proposal?.assign ?? {});
         const counter = table.rounds?.counter ?? table.reask?.counter;
-        if (counter && SEND_BACK.has(ev) && !(counter in (hit.proposal?.assign ?? {}))) data.vars[counter] = (Number(data.vars[counter]) || 0) + 1;
+        if (counter && SEND_BACK.has(ev) && !(counter in (hit.proposal?.assign ?? {})))
+          data.vars[counter] = (Number(data.vars[counter]) || 0) + 1;
       };
       let found = 0;
-      const text = (s.table ?? []).map((r) => [r.when, ...Object.values(r.set ?? {})].join("\n")).join("\n");
+      const text = (s.table ?? [])
+        .map((r) => [r.when, ...Object.values(r.set ?? {})].join("\n"))
+        .join("\n");
       const agent = loaded.lib[proc].prompts.includes(key);
       // a send-back: the engine's own proposal of it (a re-ask, with its round), or no rule holding
-      const wants = (out) => (SEND_BACK.has(ev) ? out.proposal?.event === ev || (!out.proposal && !out.failure) : out.proposal?.event === ev);
+      const wants = (out) =>
+        SEND_BACK.has(ev)
+          ? out.proposal?.event === ev || (!out.proposal && !out.failure)
+          : out.proposal?.event === ev;
       let hit;
       if (plan.spawns.length) {
         // the children: each walked to an end its join rule accepts
         // each child walked to each end it can reach (its main end first); the join is evaluated over the ends the
         // children were walked to, each child's own (v1.3, B2/s7: one end assumed for every child, and a child whose
         // walk failed, gave no join): every child at one end first, then one child at another end, the rest at theirs
-        const endsOf = (proc) => [...new Set([mainEnd(proc), ...(routes.processes[proc]?.routes ?? []).filter((r) => !/^failure/.test(r.kind ?? "")).map((r) => r.end)].filter((e) => e && !ENGINE.has(e)))];
+        const endsOf = (proc) => [
+          ...new Set(
+            [
+              mainEnd(proc),
+              ...(routes.processes[proc]?.routes ?? [])
+                .filter((r) => !/^failure/.test(r.kind ?? ""))
+                .map((r) => r.end),
+            ].filter((e) => e && !ENGINE.has(e)),
+          ),
+        ];
         const combos = [];
         const ends0 = endsOf(plan.spawns[0].process);
         for (const e of ends0) combos.push(plan.spawns.map(() => e));
         if (plan.spawns.length > 1)
           for (let i = 0; i < plan.spawns.length && combos.length < 12; i++)
-            for (const e of endsOf(plan.spawns[i].process).slice(1)) combos.push(plan.spawns.map((c, j) => (j === i ? e : endsOf(c.process)[0])));
+            for (const e of endsOf(plan.spawns[i].process).slice(1))
+              combos.push(plan.spawns.map((c, j) => (j === i ? e : endsOf(c.process)[0])));
         const failedEnds = new Set();
         let childErr;
         for (const combo of combos) {
@@ -634,9 +860,22 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
           let bad = false;
           for (const [j, c] of plan.spawns.entries()) {
             try {
-              const walked = walkProcess(c.process, combo[j], paramsOf(c.process, c.parameters), shared, depth + 1);
+              const walked = walkProcess(
+                c.process,
+                combo[j],
+                paramsOf(c.process, c.parameters),
+                shared,
+                depth + 1,
+              );
               const end = walked.route.end ?? combo[j];
-              children.push({ key: c.key, status: "done", end, process: c.process, parameters: c.parameters, outcome: { event: end } });
+              children.push({
+                key: c.key,
+                status: "done",
+                end,
+                process: c.process,
+                parameters: c.parameters,
+                outcome: { event: end },
+              });
             } catch (err) {
               if (!(err instanceof SmokeError)) throw err;
               childErr ??= err;
@@ -664,24 +903,55 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
           yield {};
           return;
         }
-        if (!found) throw new SmokeError(`${proc}/${key}: no child end makes its join take ${ev}${childErr ? ` (a child: ${childErr.message})` : ""}`);
+        if (!found)
+          throw new SmokeError(
+            `${proc}/${key}: no child end makes its join take ${ev}${childErr ? ` (a child: ${childErr.message})` : ""}`,
+          );
       } else if (agent) {
         const outSpec = s.outputs?.variables ?? [];
-        const schema = { type: "object", properties: Object.fromEntries(outSpec.map((v) => [v.name, v.schema ?? {}])), required: outSpec.filter((v) => v.required !== false).map((v) => v.name) };
+        const schema = {
+          type: "object",
+          properties: Object.fromEntries(outSpec.map((v) => [v.name, v.schema ?? {}])),
+          required: outSpec.filter((v) => v.required !== false).map((v) => v.name),
+        };
         const rule = (s.table ?? []).find((r) => r.event === ev);
-        const claim = /outputs\.event\s*==\s*"([^"]+)"/.exec(String(rule?.when ?? ""))?.[1] ?? (SEND_BACK.has(ev) ? undefined : ev);
-        const files = Object.fromEntries((s.outputs?.files ?? []).filter((f) => f.required !== false).map((f) => [f.path.replace(/^\/+/, ""), fileContent(text, f.path.replace(/^\/+/, ""))]));
-        for (const m of text.matchAll(/files\["([^"]+)"\]/g)) if (!(m[1] in data.files)) files[m[1]] ??= fileContent(text, m[1]);
-        const hintFor = (k) => (k === "event" ? (claim ? [claim] : []) : hintsOf(text, `outputs.${k}`));
+        const claim =
+          /outputs\.event\s*==\s*"([^"]+)"/.exec(String(rule?.when ?? ""))?.[1] ??
+          (SEND_BACK.has(ev) ? undefined : ev);
+        const files = Object.fromEntries(
+          (s.outputs?.files ?? [])
+            .filter((f) => f.required !== false)
+            .map((f) => [
+              f.path.replace(/^\/+/, ""),
+              fileContent(text, f.path.replace(/^\/+/, "")),
+            ]),
+        );
+        for (const m of text.matchAll(/files\["([^"]+)"\]/g))
+          if (!(m[1] in data.files)) files[m[1]] ??= fileContent(text, m[1]);
+        const hintFor = (k) =>
+          k === "event" ? (claim ? [claim] : []) : hintsOf(text, `outputs.${k}`);
         // the library's stand-in rows for the state, in file order, filled as the player fills them from the inputs
         // the route leaves (a row's {{inputs.questions.0}} is this run's first question), its files with them
-        const scope = { inputs: { ...data.vars }, reason: state.reason, visit: visits[key], ask: [] };
+        const scope = {
+          inputs: { ...data.vars },
+          reason: state.reason,
+          visit: visits[key],
+          ask: [],
+        };
         const samples = [];
         // then processes/cases.json's rows for the leaf (their outputs, after the stand-in rows)
         for (const r of [...(standins[proc]?.[key] ?? []), ...(caseOutputs[proc]?.[key] ?? [])]) {
           if (!r?.outputs || r.fail) continue;
           const o = fillTemplate(r.outputs, scope);
-          if (r.files) Object.defineProperty(o, FILES, { value: Object.fromEntries(Object.entries(r.files).map(([p, t]) => [p.replace(/^\/+/, ""), String(fillTemplate(t, scope))])) });
+          if (r.files)
+            Object.defineProperty(o, FILES, {
+              value: Object.fromEntries(
+                Object.entries(r.files).map(([p, t]) => [
+                  p.replace(/^\/+/, ""),
+                  String(fillTemplate(t, scope)),
+                ]),
+              ),
+            });
           samples.push(o);
         }
         // then, only when none of those takes the event, outputs built from the rule (a cross-field check no sample
@@ -695,11 +965,25 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
           if (claim && "event" in schema.properties) o.event = claim;
           // an agent whose outputs are all optional and that returns none and writes nothing fails the call (the
           // engine, #317): no such output stands for a send-back (B2/s7: gen-checkFailed ended failed)
-          if (!Object.keys(o).length && !Object.keys(fs).length && !schema.required.length && !(s.outputs?.files ?? []).some((f) => f.required !== false)) continue;
-          const out = evaluateTable(table, { ...base, vars: { ...data.vars, ...o }, files: { ...data.files, ...fs } });
+          if (
+            !Object.keys(o).length &&
+            !Object.keys(fs).length &&
+            !schema.required.length &&
+            !(s.outputs?.files ?? []).some((f) => f.required !== false)
+          )
+            continue;
+          const out = evaluateTable(table, {
+            ...base,
+            vars: { ...data.vars, ...o },
+            files: { ...data.files, ...fs },
+          });
           if (!wants(out)) continue;
           (rows[proc] ??= {})[key] ??= [];
-          rows[proc][key].push({ attempt: visits[key], ...(Object.keys(fs).length ? { files: fs } : {}), outputs: o });
+          rows[proc][key].push({
+            attempt: visits[key],
+            ...(Object.keys(fs).length ? { files: fs } : {}),
+            outputs: o,
+          });
           Object.assign(data.vars, o);
           Object.assign(data.files, fs);
           after(out);
@@ -708,13 +992,18 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
           reenter();
           if (found >= BRANCH) return;
         }
-        if (!found) throw new SmokeError(`${proc}/${key}: no output of its agent takes ${ev} (schema-minimal, its stand-in rows, built from its rule)`);
+        if (!found)
+          throw new SmokeError(
+            `${proc}/${key}: no output of its agent takes ${ev} (schema-minimal, its stand-in rows, built from its rule)`,
+          );
       } else if (Object.keys(s.asks ?? {}).length) {
         const ids = Object.keys(s.asks);
         // each way the event's rule allows: a decline first when it reads one, then answers when it reads the value
         // (`declined || value.decision == "reject"`: both); `force` (--paths) keeps one way for a `Leaf:event`
         const rule = (s.table ?? []).find((r) => r.event === ev);
-        const ways = formWays(rule?.when).filter((x) => !force[`${key}:${ev}`] || x === force[`${key}:${ev}`]);
+        const ways = formWays(rule?.when).filter(
+          (x) => !force[`${key}:${ev}`] || x === force[`${key}:${ev}`],
+        );
         const declines = ways.includes("declined");
         const answering = ways.includes("answered");
         for (const id of ids) {
@@ -723,15 +1012,31 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
           // the generated answers, then the library's path answers (samples), then answers built from the event's rule
           const own = String(rule?.when ?? "");
           const tried = new Set();
-          if (answering) for (const v of objects(schema, (k) => hintsOf(text, `forms.${id}.value.${k}`), data.vars, pathAnswers[id] ?? [], now)) {
-            tries.push({ status: "answered", value: v, reason: "" });
-            tried.add(JSON.stringify(v));
-          }
+          if (answering)
+            for (const v of objects(
+              schema,
+              (k) => hintsOf(text, `forms.${id}.value.${k}`),
+              data.vars,
+              pathAnswers[id] ?? [],
+              now,
+            )) {
+              tries.push({ status: "answered", value: v, reason: "" });
+              tried.add(JSON.stringify(v));
+            }
           // built from the event's rule, tried only when no answer above takes the event (below)
-          const built = answering ? constructed(schema, own, data.vars, (k) => hintsOf(own, `forms.${id}.value.${k}`), `forms.${id}.value.`) : [];
+          const built = answering
+            ? constructed(
+                schema,
+                own,
+                data.vars,
+                (k) => hintsOf(own, `forms.${id}.value.${k}`),
+                `forms.${id}.value.`,
+              )
+            : [];
           const late = function* () {
             if (found) return;
-            for (const v of built) if (!tried.has(JSON.stringify(v))) yield { status: "answered", value: v, reason: "" };
+            for (const v of built)
+              if (!tried.has(JSON.stringify(v))) yield { status: "answered", value: v, reason: "" };
           };
           const all = function* () {
             yield* tries;
@@ -740,7 +1045,10 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
           for (const f of all()) {
             const out = evaluateTable(table, { ...base, forms: { [id]: f } });
             if (!wants(out)) continue;
-            const a = f.status === "declined" ? { request: id, decline: f.reason } : { request: id, value: f.value };
+            const a =
+              f.status === "declined"
+                ? { request: id, decline: f.reason }
+                : { request: id, value: f.value };
             a[WAY] = `${key}:${ev}#${f.status}`;
             answers.push(a);
             after(out);
@@ -750,10 +1058,14 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
             if (found >= BRANCH) return;
           }
         }
-        if (!found) throw new SmokeError(`${proc}/${key}: no answer its form schema allows takes ${ev}`);
+        if (!found)
+          throw new SmokeError(`${proc}/${key}: no answer its form schema allows takes ${ev}`);
       } else {
         hit = evaluateTable(table, base);
-        if (!wants(hit)) throw new SmokeError(`${proc}/${key}: the simulated data takes ${hit.proposal?.event ?? "no event"}, not ${ev} (the route's earlier inputs decide it)`);
+        if (!wants(hit))
+          throw new SmokeError(
+            `${proc}/${key}: the simulated data takes ${hit.proposal?.event ?? "no event"}, not ${ev} (the route's earlier inputs decide it)`,
+          );
         after(hit);
         yield {};
       }
@@ -764,7 +1076,12 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
   const walkPairs = (proc, pairs, data, visits, depth = 0, onEntry) => {
     let budget = stepBudget;
     let deepest;
-    const snap = () => ({ d: structuredClone({ vars: data.vars, files: data.files, shared: data.shared }), v: { ...visits }, a: answers.length, r: structuredClone(rows) });
+    const snap = () => ({
+      d: structuredClone({ vars: data.vars, files: data.files, shared: data.shared }),
+      v: { ...visits },
+      a: answers.length,
+      r: structuredClone(rows),
+    });
     const restore = (x) => {
       for (const k of ["vars", "files", "shared"]) {
         for (const p of Object.keys(data[k])) delete data[k][p];
@@ -779,7 +1096,9 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
     const go = (i) => {
       if (i >= pairs.length) return true;
       if (budget-- <= 0) {
-        const err = new SmokeError(`${proc}: no inputs found within ${stepBudget} steps (${deepest?.message ?? "the search ran out"})`);
+        const err = new SmokeError(
+          `${proc}: no inputs found within ${stepBudget} steps (${deepest?.message ?? "the search ran out"})`,
+        );
         err.at = deepest?.i ?? i;
         throw err;
       }
@@ -849,9 +1168,17 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
     for (const v of variants) {
       try {
         const before = answers.length;
-        if (v === undefined) walkPairs(proc, [`${key}:${ev}`], dataAt(proc, pairs, witnessOf), {}, 0);
+        if (v === undefined)
+          walkPairs(proc, [`${key}:${ev}`], dataAt(proc, pairs, witnessOf), {}, 0);
         // the witness route and the step in one search: an earlier step's input may be what the step needs
-        else walkPairs(proc, [...pairs, `${key}:${ev}`], { vars: { ...v }, files: {}, shared: {} }, {}, 0);
+        else
+          walkPairs(
+            proc,
+            [...pairs, `${key}:${ev}`],
+            { vars: { ...v }, files: {}, shared: {} },
+            {},
+            0,
+          );
         answers.length = before;
         return { ok: true };
       } catch (e) {
@@ -927,7 +1254,21 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
     for (const p of Object.keys(rows)) delete rows[p];
     return steps;
   };
-  return { walkProcess, walkRoute, routeTo, mainEnd, paramsOf, paramVariants, paramsGiven, paramsMatter, answers, rows, produce, entriesOn, explore };
+  return {
+    walkProcess,
+    walkRoute,
+    routeTo,
+    mainEnd,
+    paramsOf,
+    paramVariants,
+    paramsGiven,
+    paramsMatter,
+    answers,
+    rows,
+    produce,
+    entriesOn,
+    explore,
+  };
 }
 
 /** The start parameters the library itself gives a process, in file order: fixtures/smoke-params.json's `params`
@@ -935,7 +1276,8 @@ function Walker(loaded, engine, routes, work, { now = Date.now(), budget: stepBu
  * no samples) and, given `lib` (the loaded library), the parameters cases.json's rows set in their `vars`.
  * Each: { params, from, sample?, expect?, route? } (`route`: the hand path's `Leaf:event` steps, when it gives them;
  * `sample`: a hand path's or a case row's, tried after the bases). */
-const hasLeaf = (chart, key) => !!chart && (chart.key === key || (chart.states ?? []).some((c) => hasLeaf(c, key)));
+const hasLeaf = (chart, key) =>
+  !!chart && (chart.key === key || (chart.states ?? []).some((c) => hasLeaf(c, key)));
 export function libraryParams(work, proc, { root = true, hand = true, lib } = {}) {
   const out = [];
   const seen = new Set();
@@ -957,7 +1299,10 @@ export function libraryParams(work, proc, { root = true, hand = true, lib } = {}
   const sp = join(work, "fixtures", "smoke-params.json");
   if (root && existsSync(sp)) {
     const j = read(sp);
-    if (j && (!j.process || j.process === proc)) add(j.params ?? (j.expect || j.process ? undefined : j), "fixtures/smoke-params.json", { expect: j.expect });
+    if (j && (!j.process || j.process === proc))
+      add(j.params ?? (j.expect || j.process ? undefined : j), "fixtures/smoke-params.json", {
+        expect: j.expect,
+      });
   }
   const cf = join(work, "processes", "cases.json");
   const cases = existsSync(cf) ? read(cf) : undefined;
@@ -966,9 +1311,18 @@ export function libraryParams(work, proc, { root = true, hand = true, lib } = {}
   const pdir = join(work, "paths");
   const { generated } = pathKinds(pdir);
   if (existsSync(pdir))
-    for (const f of readdirSync(pdir).filter((x) => x.endsWith(".json") && !generated.has(x.slice(0, -5)) && !x.endsWith(".params.json")).sort()) {
+    for (const f of readdirSync(pdir)
+      .filter(
+        (x) => x.endsWith(".json") && !generated.has(x.slice(0, -5)) && !x.endsWith(".params.json"),
+      )
+      .sort()) {
       const p = read(join(pdir, f));
-      if (p?.process === proc) add(p.params, `paths/${f}`, { sample: true, expect: p.expect, route: Array.isArray(p.route) ? p.route : undefined });
+      if (p?.process === proc)
+        add(p.params, `paths/${f}`, {
+          sample: true,
+          expect: p.expect,
+          route: Array.isArray(p.route) ? p.route : undefined,
+        });
     }
   // then processes/cases.json's rows: the vars a row sets that name the process's start parameters, a sample whose
   // route is the row's leaf and event (keyed "<Leaf>", or "<Process>/<Leaf>" for this process only)
@@ -980,15 +1334,20 @@ export function libraryParams(work, proc, { root = true, hand = true, lib } = {}
       const leaf = k.split("/").at(-1);
       if (lib && !hasLeaf(lib[proc]?.chart, leaf)) continue;
       for (const r of rows) {
-        const params = Object.fromEntries(Object.entries(r?.vars ?? {}).filter(([n]) => names.has(n)));
-        add(params, `processes/cases.json ${k} "${r?.name ?? ""}"`, { sample: true, route: typeof r?.expect === "string" ? [`${leaf}:${r.expect}`] : [leaf] });
+        const params = Object.fromEntries(
+          Object.entries(r?.vars ?? {}).filter(([n]) => names.has(n)),
+        );
+        add(params, `processes/cases.json ${k} "${r?.name ?? ""}"`, {
+          sample: true,
+          route: typeof r?.expect === "string" ? [`${leaf}:${r.expect}`] : [leaf],
+        });
       }
     }
   return out;
 }
 
 /** Builds the smoke path of the library's root and runs it once. */
-export { Walker, SmokeError };
+export { SmokeError, Walker };
 
 export function smoke(work, loaded, engine, routes, { run = true } = {}) {
   const spawned = new Set();
@@ -1008,7 +1367,9 @@ export function smoke(work, loaded, engine, routes, { run = true } = {}) {
   let given = {};
   const pdir = join(work, "paths");
   if (existsSync(pdir))
-    for (const f of readdirSync(pdir).filter((f) => f.endsWith(".json") && !pathKinds(pdir).generated.has(f.slice(0, -5))).sort()) {
+    for (const f of readdirSync(pdir)
+      .filter((f) => f.endsWith(".json") && !pathKinds(pdir).generated.has(f.slice(0, -5)))
+      .sort()) {
       try {
         const p = JSON.parse(readFileSync(join(pdir, f)));
         if (p.process === root && p.params && Object.keys(p.params).length) {
@@ -1031,16 +1392,29 @@ export function smoke(work, loaded, engine, routes, { run = true } = {}) {
     }
   }
   if (!walked) return { status: "NOT GENERATED", reason: first.message, end, root };
-  const pathFile = { process: root, expect: end, ...(Object.keys(given).length ? { params: given } : {}), route: walked.route.route.map((p) => `${p.slice(0, p.lastIndexOf(":")).split("/").at(-1)}:${p.slice(p.lastIndexOf(":") + 1)}`), answers: w.answers };
+  const pathFile = {
+    process: root,
+    expect: end,
+    ...(Object.keys(given).length ? { params: given } : {}),
+    route: walked.route.route.map(
+      (p) =>
+        `${p.slice(0, p.lastIndexOf(":")).split("/").at(-1)}:${p.slice(p.lastIndexOf(":") + 1)}`,
+    ),
+    answers: w.answers,
+  };
   const out = { status: "GENERATED", root, end, path: pathFile, rows: w.rows };
   mkdirSync(join(work, "logs", "check"), { recursive: true });
-  writeFileSync(join(work, "logs", "check", "smoke.path.json"), `${JSON.stringify(pathFile, null, 1)}\n`);
+  writeFileSync(
+    join(work, "logs", "check", "smoke.path.json"),
+    `${JSON.stringify(pathFile, null, 1)}\n`,
+  );
   if (!run) return out;
   // a copy of the work folder: the generated rows replace its stand-ins there, never in the work folder itself
   const copy = join(work, ".home", "_smoke");
   rmSync(copy, { recursive: true, force: true });
   mkdirSync(copy, { recursive: true });
-  for (const d of ["processes", "fixtures"]) if (existsSync(join(work, d))) cpSync(join(work, d), join(copy, d), { recursive: true });
+  for (const d of ["processes", "fixtures"])
+    if (existsSync(join(work, d))) cpSync(join(work, d), join(copy, d), { recursive: true });
   mkdirSync(join(copy, "paths"), { recursive: true });
   writeFileSync(join(copy, "paths", "smoke.json"), `${JSON.stringify(pathFile, null, 1)}\n`);
   for (const [proc, byState] of Object.entries(w.rows)) {
@@ -1052,13 +1426,32 @@ export function smoke(work, loaded, engine, routes, { run = true } = {}) {
     writeFileSync(join(dir, "scripted", "standins.json"), `${JSON.stringify(byState, null, 1)}\n`);
     writeFileSync(join(dir, "scripted", "standins.gen.json"), "{}\n");
     cpSync(join(here, "standins.ts"), join(dir, "lib", "standins.ts"));
-    for (const f of readdirSync(join(dir, "scripted"))) if (f.endsWith(".ts")) rmSync(join(dir, "scripted", f));
-    writeFileSync(join(dir, "scripted", "index.ts"), `// Generated by the static check's smoke run (smoke.mjs).\nimport { play } from "../lib/standins.ts";\n${Object.keys(byState).map((k) => `export const ${k} = play(${JSON.stringify(k)});`).join("\n")}\n`);
+    for (const f of readdirSync(join(dir, "scripted")))
+      if (f.endsWith(".ts")) rmSync(join(dir, "scripted", f));
+    writeFileSync(
+      join(dir, "scripted", "index.ts"),
+      `// Generated by the static check's smoke run (smoke.mjs).\nimport { play } from "../lib/standins.ts";\n${Object.keys(
+        byState,
+      )
+        .map((k) => `export const ${k} = play(${JSON.stringify(k)});`)
+        .join("\n")}\n`,
+    );
   }
   const t = performance.now();
-  const r = spawnSync("bash", [join(here, "check.sh"), copy, "smoke"], { encoding: "utf8", env: { ...process.env, CHECK_LAYERS: "0", CHECK_LIMIT: process.env.CHECK_LIMIT ?? "120" } });
-  const line = (r.stdout ?? "").split("\n").find((l) => /^(PASS|FAIL|NOT ENDED|REFUSED) /.test(l)) ?? (r.stdout ?? "").split("\n").filter(Boolean).slice(-3).join(" / ");
-  return { ...out, status: /^PASS /.test(line) ? "PASS" : "FAIL", line: line.trim(), ms: Math.round(performance.now() - t), copy };
+  const r = spawnSync("bash", [join(here, "check.sh"), copy, "smoke"], {
+    encoding: "utf8",
+    env: { ...process.env, CHECK_LAYERS: "0", CHECK_LIMIT: process.env.CHECK_LIMIT ?? "120" },
+  });
+  const line =
+    (r.stdout ?? "").split("\n").find((l) => /^(PASS|FAIL|NOT ENDED|REFUSED) /.test(l)) ??
+    (r.stdout ?? "").split("\n").filter(Boolean).slice(-3).join(" / ");
+  return {
+    ...out,
+    status: /^PASS /.test(line) ? "PASS" : "FAIL",
+    line: line.trim(),
+    ms: Math.round(performance.now() - t),
+    copy,
+  };
 }
 
 // --paths (static.mjs --paths, check.sh --static --paths): one generated path per reachable end of the root, per
@@ -1091,7 +1484,9 @@ function rootAndParams(work, loaded) {
   let given = {};
   const pdir = join(work, "paths");
   if (existsSync(pdir))
-    for (const f of readdirSync(pdir).filter((f) => f.endsWith(".json") && !pathKinds(pdir).generated.has(f.slice(0, -5))).sort()) {
+    for (const f of readdirSync(pdir)
+      .filter((f) => f.endsWith(".json") && !pathKinds(pdir).generated.has(f.slice(0, -5)))
+      .sort()) {
       try {
         const p = JSON.parse(readFileSync(join(pdir, f), "utf8"));
         if (p.process === root && p.params && Object.keys(p.params).length) {
@@ -1103,7 +1498,8 @@ function rootAndParams(work, loaded) {
   return { root, given };
 }
 
-const leafPairOf = (pair) => `${pair.slice(0, pair.lastIndexOf(":")).split("/").at(-1)}:${pair.slice(pair.lastIndexOf(":") + 1)}`;
+const leafPairOf = (pair) =>
+  `${pair.slice(0, pair.lastIndexOf(":")).split("/").at(-1)}:${pair.slice(pair.lastIndexOf(":") + 1)}`;
 const safeName = (s) => String(s).replace(/[^A-Za-z0-9_-]+/g, "_");
 
 /** Shortest route over `g` from `from` to a node `accept` takes, over edges `allowed` takes. */
@@ -1139,7 +1535,8 @@ export function repairRoutes(g, pairs, at, allowed = () => true) {
     nodes.push(e.to);
   }
   const into = new Map();
-  for (const [from, es] of g.edges) for (const e of es) (into.get(e.to) ?? into.set(e.to, []).get(e.to)).push({ ...e, from });
+  for (const [from, es] of g.edges)
+    for (const e of es) (into.get(e.to) ?? into.set(e.to, []).get(e.to)).push({ ...e, from });
   const out = [];
   const seen = new Set([pairs.join(" ")]);
   for (let i = Math.min(at, pairs.length - 1); i >= 1; i--) {
@@ -1158,7 +1555,7 @@ export function repairRoutes(g, pairs, at, allowed = () => true) {
 }
 
 export function generatePaths(work, loaded, engine, routes, w, { run = true } = {}) {
-  const { root, given } = rootAndParams(work, loaded);
+  const { root } = rootAndParams(work, loaded);
   const chart = loaded.lib[root].chart;
   const g = w.graphs[root].g;
   const ends = Object.keys(w.processes[root].ends).filter((e) => !ENGINE_ENDS.has(e));
@@ -1167,18 +1564,23 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
   const formLeaf = new Set();
   const decisions = []; // `Leaf:event`, in chart order
   const walk = (s) => {
-    for (const v of [...Object.values(s.after ?? {}), ...Object.values(s.at ?? {})]) timers.add(`${s.key}:${v}`);
+    for (const v of [...Object.values(s.after ?? {}), ...Object.values(s.at ?? {})])
+      timers.add(`${s.key}:${v}`);
     if (!s.states?.length) {
       if (Object.keys(s.asks ?? {}).length) formLeaf.add(s.key);
       const evs = [...new Set((s.table ?? []).map((r) => r.event))];
-      if (evs.length > 1) for (const e of evs) if (!ENGINE_ENDS.has(e)) decisions.push(`${s.key}:${e}`);
+      if (evs.length > 1)
+        for (const e of evs) if (!ENGINE_ENDS.has(e)) decisions.push(`${s.key}:${e}`);
     }
     for (const c of s.states ?? []) walk(c);
   };
   walk(chart);
   const edgePairs = new Set([...g.edges.values()].flat().map((e) => leafPairOf(e.pair)));
   const branches = decisions.filter((d) => edgePairs.has(d));
-  const scriptable = (e) => !timers.has(leafPairOf(e.pair)) && !ENGINE_ENDS.has(e.ev) && !(e.to.startsWith("END:") && ENGINE_ENDS.has(e.to.slice(4)));
+  const scriptable = (e) =>
+    !timers.has(leafPairOf(e.pair)) &&
+    !ENGINE_ENDS.has(e.ev) &&
+    !(e.to.startsWith("END:") && ENGINE_ENDS.has(e.to.slice(4)));
   const noSendBack = (e) => scriptable(e) && !SEND_BACK.has(e.ev);
   const happy = ends.filter((e) => !UNHAPPY.test(e));
   const toEndFrom = (k, ok) => {
@@ -1196,8 +1598,19 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
     // the smoke run's choice first, then every other layer-1 route to the end, shortest first (timers and engine
     // failures left out): one the data refuses is not the only way there
     const r = probe.routeTo(root, end);
-    const others = (routes.processes[root]?.routes ?? []).filter((x) => x.end === end && x !== r && !/^failure/.test(x.kind ?? "") && !x.route.some((p) => timers.has(leafPairOf(p)))).sort((a, b) => a.route.length - b.route.length);
-    targets.push({ what: `end ${end}`, candidates: [...(r ? [r.route] : []), ...others.map((x) => x.route)] });
+    const others = (routes.processes[root]?.routes ?? [])
+      .filter(
+        (x) =>
+          x.end === end &&
+          x !== r &&
+          !/^failure/.test(x.kind ?? "") &&
+          !x.route.some((p) => timers.has(leafPairOf(p))),
+      )
+      .sort((a, b) => a.route.length - b.route.length);
+    targets.push({
+      what: `end ${end}`,
+      candidates: [...(r ? [r.route] : []), ...others.map((x) => x.route)],
+    });
   }
   const loops = [];
   const nodesAt = (stackKey) => [...g.nodes.keys()].filter((k) => k.split("#")[0] === stackKey);
@@ -1208,7 +1621,13 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
   // a person's send-back to the same leaf (a rounds re-ask): the round's edge, then the leaf's acceptance
   for (const [k, es] of g.edges)
     for (const e of es)
-      if (SEND_BACK.has(e.ev) && e.to.split("#")[0] === k.split("#")[0] && k.endsWith("#0") && formLeaf.has(leafPairOf(e.pair).split(":")[0])) loops.push([e.pair]);
+      if (
+        SEND_BACK.has(e.ev) &&
+        e.to.split("#")[0] === k.split("#")[0] &&
+        k.endsWith("#0") &&
+        formLeaf.has(leafPairOf(e.pair).split(":")[0])
+      )
+        loops.push([e.pair]);
   for (const cyc of loops) {
     // each rotation of the loop, entered without its first step and left by another way: the loop taken once
     const cands = [];
@@ -1217,7 +1636,12 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
       const stack = rot[0].slice(0, rot[0].lastIndexOf(":"));
       for (const k of nodesAt(stack).filter((x) => x.endsWith("#0")))
         for (const ok of [noSendBack, scriptable]) {
-          const pre = shortest(g, g.init, (x) => x === k, (e) => ok(e) && e.pair !== rot[0]);
+          const pre = shortest(
+            g,
+            g.init,
+            (x) => x === k,
+            (e) => ok(e) && e.pair !== rot[0],
+          );
           if (!pre) continue;
           let at = k;
           const loop = [];
@@ -1228,13 +1652,23 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
             at = e.to;
           }
           if (loop.length !== rot.length) continue;
-          const suf = toEndFrom(at, (e) => noSendBack(e) && e.pair !== rot[0]) ?? toEndFrom(at, (e) => scriptable(e) && e.pair !== rot[0]);
+          const suf =
+            toEndFrom(at, (e) => noSendBack(e) && e.pair !== rot[0]) ??
+            toEndFrom(at, (e) => scriptable(e) && e.pair !== rot[0]);
           if (suf) cands.push([...pre, ...loop, ...suf].map((e) => e.pair));
         }
     }
     // an accepted end first (the send-back, then acceptance), then the fewest repeats of a loop step, then the shortest
-    const endOf = (c) => [...g.edges.values()].flat().find((e) => e.pair === c.at(-1) && e.to.startsWith("END:"))?.to.slice(4);
-    const key = (c) => [happy.includes(endOf(c)) ? 0 : 1, Math.max(...cyc.map((p) => c.filter((x) => x === p).length)), c.length];
+    const endOf = (c) =>
+      [...g.edges.values()]
+        .flat()
+        .find((e) => e.pair === c.at(-1) && e.to.startsWith("END:"))
+        ?.to.slice(4);
+    const key = (c) => [
+      happy.includes(endOf(c)) ? 0 : 1,
+      Math.max(...cyc.map((p) => c.filter((x) => x === p).length)),
+      c.length,
+    ];
     cands.sort((x, y) => {
       const [a, b] = [key(x), key(y)];
       return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
@@ -1263,7 +1697,13 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
   const branchTargets = branchKeys.map((bk) => {
     const [b, way] = bk.split("#");
     const what = way ? `branch ${b} (${way})` : `branch ${b}`;
-    if (timers.has(b)) return { what, branch: bk, candidates: [], reason: "a timer's event: no scripted path waits on the clock" };
+    if (timers.has(b))
+      return {
+        what,
+        branch: bk,
+        candidates: [],
+        reason: "a timer's event: no scripted path waits on the clock",
+      };
     const cands = [];
     for (const [k, es] of g.edges)
       for (const e of es) {
@@ -1275,7 +1715,13 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
         }
       }
     // the layer-1 routes taking it too (shortest prefix and suffix), timers and engine failures left out
-    for (const r of routes.processes[root]?.routes ?? []) if (!/^failure/.test(r.kind) && r.route.some((p) => leafPairOf(p) === b) && !r.route.some((p) => timers.has(leafPairOf(p)))) cands.push(r.route);
+    for (const r of routes.processes[root]?.routes ?? [])
+      if (
+        !/^failure/.test(r.kind) &&
+        r.route.some((p) => leafPairOf(p) === b) &&
+        !r.route.some((p) => timers.has(leafPairOf(p)))
+      )
+        cands.push(r.route);
     return { what, branch: bk, candidates: cands, ...(way ? { force: { [b]: way } } : {}) };
   });
   // solve each target: its candidates in order, the first that walks; a branch an earlier path took needs none
@@ -1305,7 +1751,9 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
     if (i < 0) return [];
     const from = i ? es[i - 1].to : g.init;
     const loops = (g.edges.get(from) ?? []).filter((e) => e.to === from && scriptable(e));
-    return loops.flatMap((l) => [1, 2].map((n) => [...c.slice(0, i), ...Array(n).fill(l.pair), ...c.slice(i)]));
+    return loops.flatMap((l) =>
+      [1, 2].map((n) => [...c.slice(0, i), ...Array(n).fill(l.pair), ...c.slice(i)]),
+    );
   };
   // the start parameters to try for a route (v1.3, B2/s3, s4, s6): the library's own start, in file order
   // (fixtures/smoke-params.json, cases.json `_params`), else the schema defaults, each with its variants
@@ -1329,12 +1777,24 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
   };
   const startsFor = (c) => {
     const end = edgesOf(c)?.at(-1)?.to.slice(4);
-    const ranked = handSamples.map((x, i) => ({ x, i, n: sharesWith(x, c, end) })).filter((r) => r.n > 0).sort((a, b) => b.n - a.n || a.i - b.i).slice(0, SAMPLES).map((r) => ({ params: r.x.params, vary: false }));
-    return [...(bases.length ? bases.map((b, i) => ({ params: b.params, vary: i === 0 })) : [{ params: {}, vary: true }]), ...ranked];
+    const ranked = handSamples
+      .map((x, i) => ({ x, i, n: sharesWith(x, c, end) }))
+      .filter((r) => r.n > 0)
+      .sort((a, b) => b.n - a.n || a.i - b.i)
+      .slice(0, SAMPLES)
+      .map((r) => ({ params: r.x.params, vary: false }));
+    return [
+      ...(bases.length
+        ? bases.map((b, i) => ({ params: b.params, vary: i === 0 }))
+        : [{ params: {}, vary: true }]),
+      ...ranked,
+    ];
   };
   const solve = (t) => {
     const tried = new Set();
-    let reason = t.reason ?? (t.candidates.length ? undefined : "no route to it without a timer or an engine failure");
+    let reason =
+      t.reason ??
+      (t.candidates.length ? undefined : "no route to it without a timer or an engine failure");
     const queue = [...t.candidates];
     const sigOf = (c) => `${c.join(" ")}${t.force ? ` ${JSON.stringify(t.force)}` : ""}`; // a forced way is a route of its own
     let n = 0;
@@ -1352,9 +1812,15 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
       let deepest;
       const starts = startsFor(c);
       attempt: for (const start of starts) {
-        const vs = start.vary ? probe.paramVariants(root, start.params) : [probe.paramsOf(root, start.params)];
+        const vs = start.vary
+          ? probe.paramVariants(root, start.params)
+          : [probe.paramsOf(root, start.params)];
         for (const v of vs) {
-          wk = Walker(loaded, engine, routes, work, { now: FIXED_NOW, budget: PATH_BUDGET, force: t.force ?? {} });
+          wk = Walker(loaded, engine, routes, work, {
+            now: FIXED_NOW,
+            budget: PATH_BUDGET,
+            force: t.force ?? {},
+          });
           try {
             walked = wk.walkRoute(root, c, v, {});
             params = wk.paramsGiven(root, v, {});
@@ -1362,7 +1828,8 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
           } catch (e) {
             if (!(e instanceof SmokeError)) throw e;
             failed ??= e.message;
-            if (!deepest || (e.at ?? 0) > deepest.at) deepest = { at: e.at ?? 0, message: e.message };
+            if (!deepest || (e.at ?? 0) > deepest.at)
+              deepest = { at: e.at ?? 0, message: e.message };
             if (!wk.paramsMatter(e.message)) break;
           }
         }
@@ -1373,14 +1840,28 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
         // refused state or one before it, nearest first (repairRoutes), queued after the candidates already listed
         // for a branch (they take it by construction), before them for an end
         queue.unshift(...withSelfLoops(c, failed).filter((x) => !tried.has(sigOf(x))));
-        const fixes = repairRoutes(g, c, deepest?.at ?? 0, scriptable).filter((x) => !tried.has(sigOf(x)) && (!t.branch || x.some((p) => leafPairOf(p) === t.branch.split("#")[0])) && x.at(-1) && edgesOf(x)?.at(-1)?.to.startsWith("END:"));
+        const fixes = repairRoutes(g, c, deepest?.at ?? 0, scriptable).filter(
+          (x) =>
+            !tried.has(sigOf(x)) &&
+            (!t.branch || x.some((p) => leafPairOf(p) === t.branch.split("#")[0])) &&
+            x.at(-1) &&
+            edgesOf(x)?.at(-1)?.to.startsWith("END:"),
+        );
         if (t.branch) queue.push(...fixes.slice(0, 8));
         else queue.splice(Math.min(queue.length, 2), 0, ...fixes.slice(0, 8));
         continue;
       }
       seen.add(sig);
       const lastEdge = edgesOf(c)?.at(-1);
-      return { route: c, end: lastEdge?.to.startsWith("END:") ? lastEdge.to.slice(4) : undefined, answers: wk.answers, rows: wk.rows, params, visits: walked.visits, vars: walked.vars };
+      return {
+        route: c,
+        end: lastEdge?.to.startsWith("END:") ? lastEdge.to.slice(4) : undefined,
+        answers: wk.answers,
+        rows: wk.rows,
+        params,
+        visits: walked.visits,
+        vars: walked.vars,
+      };
     }
     return { reason: reason ?? "no candidate route solved" };
   };
@@ -1392,7 +1873,9 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
       notMade.push({ what: t.what, reason: r.reason, ...(t.branch ? { branch: t.branch } : {}) });
       continue;
     }
-    const covers = [...new Set([...r.route.map(leafPairOf), ...r.answers.map((a) => a[WAY]).filter(Boolean)])];
+    const covers = [
+      ...new Set([...r.route.map(leafPairOf), ...r.answers.map((a) => a[WAY]).filter(Boolean)]),
+    ];
     for (const k of covers) covered.add(k);
     made.push({ what: t.what, ...r, covers });
   }
@@ -1436,17 +1919,30 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
   const endVars = (route, vars) => {
     const out = {};
     for (const name of readsOf(route)) {
-      const v = name.split(".").reduce((o, k) => (o != null && typeof o === "object" ? o[k] : undefined), vars);
+      const v = name
+        .split(".")
+        .reduce((o, k) => (o != null && typeof o === "object" ? o[k] : undefined), vars);
       if (v !== undefined) out[name] = clone(v);
     }
     // a name read whole and by its fields too (`vars.request`, `vars.request.amount`): the whole value says both
-    for (const n of Object.keys(out)) if (Object.keys(out).some((o) => n.startsWith(`${o}.`))) delete out[n];
+    for (const n of Object.keys(out))
+      if (Object.keys(out).some((o) => n.startsWith(`${o}.`))) delete out[n];
     return out;
   };
   for (const m of made) {
-    const visits = Object.fromEntries(Object.entries(m.visits ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+    const visits = Object.fromEntries(
+      Object.entries(m.visits ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    );
     const vars = endVars(m.route, m.vars ?? {});
-    const file = { process: root, expect: m.end, ...(Object.keys(m.params).length ? { params: m.params } : {}), route: m.route.map(leafPairOf), visits, ...(Object.keys(vars).length ? { vars } : {}), answers: m.answers };
+    const file = {
+      process: root,
+      expect: m.end,
+      ...(Object.keys(m.params).length ? { params: m.params } : {}),
+      route: m.route.map(leafPairOf),
+      visits,
+      ...(Object.keys(vars).length ? { vars } : {}),
+      answers: m.answers,
+    };
     m.file = { generated: true, hash: pathHash(JSON.parse(JSON.stringify(file))), ...file };
     writeFileSync(join(pdir, `${m.name}.json`), `${JSON.stringify(m.file, null, 1)}\n`);
   }
@@ -1457,9 +1953,15 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
       for (const [state, rs] of Object.entries(byState)) {
         const list = [...rs, { ...rs.at(-1), attempt: undefined }]; // the last row also plays on a visit the route did not foresee
         for (const r of list) {
-          const row = { ...(r.attempt !== undefined ? { attempt: r.attempt } : {}), ...(r.files ? { files: r.files } : {}), outputs: r.outputs };
+          const row = {
+            ...(r.attempt !== undefined ? { attempt: r.attempt } : {}),
+            ...(r.files ? { files: r.files } : {}),
+            outputs: r.outputs,
+          };
           const key = JSON.stringify(row);
-          const at = (((merged[proc] ??= {})[state] ??= new Map()).get(key) ?? merged[proc][state].set(key, { row, paths: [] }).get(key));
+          const at =
+            ((merged[proc] ??= {})[state] ??= new Map()).get(key) ??
+            merged[proc][state].set(key, { row, paths: [] }).get(key);
           if (!at.paths.includes(m.name)) at.paths.push(m.name);
         }
       }
@@ -1471,58 +1973,116 @@ export function generatePaths(work, loaded, engine, routes, w, { run = true } = 
     const f = join(work, "processes", proc, "scripted", "standins.json");
     const gf = join(work, "processes", proc, "scripted", "standins.gen.json");
     let hand = {};
-    if (existsSync(f)) try { hand = JSON.parse(readFileSync(f, "utf8")); } catch { continue; }
+    if (existsSync(f))
+      try {
+        hand = JSON.parse(readFileSync(f, "utf8"));
+      } catch {
+        continue;
+      }
     const out = {};
     // the rows an earlier run generated for a gen-* path a session has since taken over keep playing for it, gated to
     // those paths alone (no new path takes their names)
     let old = {};
-    if (existsSync(gf)) try { old = JSON.parse(readFileSync(gf, "utf8")) ?? {}; } catch {}
+    if (existsSync(gf))
+      try {
+        old = JSON.parse(readFileSync(gf, "utf8")) ?? {};
+      } catch {}
     const keptOld = {};
     for (const [st, rs] of Object.entries(old))
       for (const r of Array.isArray(rs) ? rs : []) {
         const names = (gateNames(r) ?? []).filter((n) => kinds.hand.has(n));
-        if (names.length) (keptOld[st] ??= []).push({ ...r, when: { ...r.when, path: { ...r.when.path, matches: `^(${names.join("|")})$` } } });
+        if (names.length)
+          (keptOld[st] ??= []).push({
+            ...r,
+            when: { ...r.when, path: { ...r.when.path, matches: `^(${names.join("|")})$` } },
+          });
       }
     for (const st of new Set([...Object.keys(merged[proc] ?? {}), ...Object.keys(keptOld)])) {
-      const gen = [...(merged[proc]?.[st]?.values() ?? [])].map(({ row, paths }) => ({ when: { path: { matches: `^(${paths.join("|")})$` } }, ...row }));
+      const gen = [...(merged[proc]?.[st]?.values() ?? [])].map(({ row, paths }) => ({
+        when: { path: { matches: `^(${paths.join("|")})$` } },
+        ...row,
+      }));
       const all = [...gen, ...(keptOld[st] ?? [])];
       // a path's rows for a visit first, then the rows playing on any visit: one path's fallback never hides another's visit
-      out[st] = [...all.filter((r) => r.attempt !== undefined), ...all.filter((r) => r.attempt === undefined)];
+      out[st] = [
+        ...all.filter((r) => r.attempt !== undefined),
+        ...all.filter((r) => r.attempt === undefined),
+      ];
     }
     const text = `${JSON.stringify(Object.fromEntries(Object.entries(out).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))), null, 1)}\n`;
-    if (existsSync(gf) ? readFileSync(gf, "utf8") !== text : Object.keys(out).length || existsSync(f)) {
+    if (
+      existsSync(gf) ? readFileSync(gf, "utf8") !== text : Object.keys(out).length || existsSync(f)
+    ) {
       mkdirSync(dirname(gf), { recursive: true });
       writeFileSync(gf, text);
       standinFiles.push(gf);
     }
     // only ever a removal: nothing generated is written into standins.json
-    const kept = Object.fromEntries(Object.entries(hand).map(([st, rs]) => [st, Array.isArray(rs) ? rs.filter((r) => !isGeneratedRow(r, kinds.hand)) : rs]));
+    const kept = Object.fromEntries(
+      Object.entries(hand).map(([st, rs]) => [
+        st,
+        Array.isArray(rs) ? rs.filter((r) => !isGeneratedRow(r, kinds.hand)) : rs,
+      ]),
+    );
     if (JSON.stringify(kept) !== JSON.stringify(hand)) {
       writeFileSync(f, `${JSON.stringify(kept, null, 1)}\n`);
       standinFiles.push(f);
     }
   }
-  const result = { root, ends, branches: branchKeys, covered: [...covered], made, notMade: left, standinFiles };
+  const result = {
+    root,
+    ends,
+    branches: branchKeys,
+    covered: [...covered],
+    made,
+    notMade: left,
+    standinFiles,
+  };
   if (!run || !made.length) return result;
   // the run: a copy of the work folder whose agent states all play scripted/standins.json, the generated paths only
   const copy = join(work, ".home", "_paths");
   rmSync(copy, { recursive: true, force: true });
   mkdirSync(join(copy, "paths"), { recursive: true });
-  for (const d of ["processes", "fixtures"]) if (existsSync(join(work, d))) cpSync(join(work, d), join(copy, d), { recursive: true });
+  for (const d of ["processes", "fixtures"])
+    if (existsSync(join(work, d))) cpSync(join(work, d), join(copy, d), { recursive: true });
   for (const m of made) cpSync(join(pdir, `${m.name}.json`), join(copy, "paths", `${m.name}.json`));
   for (const [proc, p] of Object.entries(loaded.lib)) {
     if (!p.prompts.length) continue;
     const dir = join(copy, "processes", proc);
     mkdirSync(join(dir, "scripted"), { recursive: true });
     mkdirSync(join(dir, "lib"), { recursive: true });
-    if (!existsSync(join(dir, "scripted", "standins.json"))) writeFileSync(join(dir, "scripted", "standins.json"), "{}\n");
-    if (!existsSync(join(dir, "scripted", "standins.gen.json"))) writeFileSync(join(dir, "scripted", "standins.gen.json"), "{}\n");
+    if (!existsSync(join(dir, "scripted", "standins.json")))
+      writeFileSync(join(dir, "scripted", "standins.json"), "{}\n");
+    if (!existsSync(join(dir, "scripted", "standins.gen.json")))
+      writeFileSync(join(dir, "scripted", "standins.gen.json"), "{}\n");
     cpSync(join(here, "standins.ts"), join(dir, "lib", "standins.ts"));
-    for (const f of readdirSync(join(dir, "scripted"))) if (f.endsWith(".ts")) rmSync(join(dir, "scripted", f));
-    writeFileSync(join(dir, "scripted", "index.ts"), `// Generated by the static check's --paths run (smoke.mjs).\nimport { play } from "../lib/standins.ts";\n${[...p.prompts].sort().map((k) => `export const ${k} = play(${JSON.stringify(k)});`).join("\n")}\n`);
+    for (const f of readdirSync(join(dir, "scripted")))
+      if (f.endsWith(".ts")) rmSync(join(dir, "scripted", f));
+    writeFileSync(
+      join(dir, "scripted", "index.ts"),
+      `// Generated by the static check's --paths run (smoke.mjs).\nimport { play } from "../lib/standins.ts";\n${[
+        ...p.prompts,
+      ]
+        .sort()
+        .map((k) => `export const ${k} = play(${JSON.stringify(k)});`)
+        .join("\n")}\n`,
+    );
   }
   const t = performance.now();
-  const r = spawnSync("bash", [join(here, "check.sh"), copy, "scripted", ...made.map((m) => m.name)], { encoding: "utf8", env: { ...process.env, CHECK_LAYERS: "0", CHECK_LIMIT: "30", CHECK_JOBS: "2", CHECK_FROM_STAGE: "" } });
+  const r = spawnSync(
+    "bash",
+    [join(here, "check.sh"), copy, "scripted", ...made.map((m) => m.name)],
+    {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        CHECK_LAYERS: "0",
+        CHECK_LIMIT: "30",
+        CHECK_JOBS: "2",
+        CHECK_FROM_STAGE: "",
+      },
+    },
+  );
   const lines = (r.stdout ?? "").split("\n");
   for (const m of made) {
     const l = lines.find((x) => new RegExp(`^(PASS|FAIL|NOT ENDED|REFUSED) +${m.name} `).test(x));

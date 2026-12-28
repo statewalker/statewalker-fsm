@@ -46,7 +46,9 @@ function conjuncts(e) {
   }
   out.push(e.slice(start));
   // an expression wholly in parentheses is one conjunct of its own `&&`s
-  return out.length === 1 && /^\s*\(.*\)\s*$/s.test(out[0]) && depth === 0 ? conjuncts(out[0].trim().slice(1, -1)).filter(Boolean) : out;
+  return out.length === 1 && /^\s*\(.*\)\s*$/s.test(out[0]) && depth === 0
+    ? conjuncts(out[0].trim().slice(1, -1)).filter(Boolean)
+    : out;
 }
 
 const ENGINE_FAILURES = new Set(["failed", "timedOut", "childFailed"]);
@@ -64,16 +66,28 @@ const lit = (expr) => {
     return undefined;
   }
 };
-const globRe = (p) => new RegExp(`^${p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*")}$`);
+const globRe = (p) =>
+  new RegExp(`^${p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*")}$`);
 /** Whether a written cell (a literal or a pattern) can be the cell a read names (a literal or a pattern). */
-const sameCell = (w, r) => w === r || (w.includes("*") && globRe(w).test(r)) || (r.includes("*") && globRe(r).test(w)) || (w.includes("*") && r.includes("*") && w.replace(/\*/g, "") === r.replace(/\*/g, ""));
+const sameCell = (w, r) =>
+  w === r ||
+  (w.includes("*") && globRe(w).test(r)) ||
+  (r.includes("*") && globRe(r).test(w)) ||
+  (w.includes("*") && r.includes("*") && w.replace(/\*/g, "") === r.replace(/\*/g, ""));
 const has = (set, c) => {
   if (set.has(c)) return true;
   for (const w of set) if (sameCell(w, c)) return true;
   return false;
 };
 const claimOf = (rule) => /outputs\.event\s*==\s*"([^"]+)"/.exec(String(rule?.when ?? ""))?.[1];
-const canonSchema = (s) => (s ? JSON.stringify({ type: s.type ?? (s.enum ? "string" : undefined), enum: s.enum ? [...s.enum].map(String).sort() : undefined, items: s.items?.type }) : undefined);
+const canonSchema = (s) =>
+  s
+    ? JSON.stringify({
+        type: s.type ?? (s.enum ? "string" : undefined),
+        enum: s.enum ? [...s.enum].map(String).sort() : undefined,
+        items: s.items?.type,
+      })
+    : undefined;
 
 /** Per-process leaf facts: the cells each leaf writes on each event, reads, and how. */
 function leafFacts(name, p, scopes, libScopes) {
@@ -92,7 +106,13 @@ function leafFacts(name, p, scopes, libScopes) {
   const facts = {};
   for (const [key, s] of Object.entries(byKey)) {
     if (s.states?.length || s === chart) continue;
-    const a = access[key] ?? { reads: [], writes: [], sharedReads: [], sharedWrites: [], roles: [] };
+    const a = access[key] ?? {
+      reads: [],
+      writes: [],
+      sharedReads: [],
+      sharedWrites: [],
+      roles: [],
+    };
     const agent = prompts.includes(key) || (!!s.agent && !s.asks);
     const code = a.roles.includes("code");
     const outVars = s.outputs?.variables ?? [];
@@ -125,16 +145,18 @@ function leafFacts(name, p, scopes, libScopes) {
     // a computed write path: the scope analysis gives its pattern
     for (const sw of a.sharedWrites ?? []) {
       const c = `shared:${sw.path}`;
-      if (!accounted.has(c)) (accounted.add(c), mustAll.add(c));
+      if (!accounted.has(c)) accounted.add(c), mustAll.add(c);
     }
-    if (s.spawn?.into) (accounted.add(varCell(s.spawn.into)), mustAll.add(varCell(s.spawn.into)));
+    if (s.spawn?.into) accounted.add(varCell(s.spawn.into)), mustAll.add(varCell(s.spawn.into));
     // a spawning state's children export shared paths (and their children's), written when the join leaves
     const childShared = new Set();
     const addChild = (proc, seen = new Set()) => {
       if (seen.has(proc) || !libScopes.get(proc)) return;
       seen.add(proc);
-      for (const x of libScopes.get(proc).interface.exports.shared) childShared.add(`shared:${x.path}`);
-      for (const st of libScopes.get(proc).states) for (const q of st.spawn?.processes ?? []) addChild(q, seen);
+      for (const x of libScopes.get(proc).interface.exports.shared)
+        childShared.add(`shared:${x.path}`);
+      for (const st of libScopes.get(proc).states)
+        for (const q of st.spawn?.processes ?? []) addChild(q, seen);
     };
     for (const q of a.spawn?.processes ?? []) addChild(q);
     for (const c of childShared) mustAll.add(c);
@@ -142,50 +164,106 @@ function leafFacts(name, p, scopes, libScopes) {
     for (const r of s.table ?? []) {
       const keys = new Set(Object.keys(r.set ?? {}).map(varCell));
       for (const k of keys) accounted.add(k);
-      setOn[r.event] = setOn[r.event] ? { must: new Set([...setOn[r.event].must].filter((x) => keys.has(x))), may: new Set([...setOn[r.event].may, ...keys]) } : { must: keys, may: new Set(keys) };
+      setOn[r.event] = setOn[r.event]
+        ? {
+            must: new Set([...setOn[r.event].must].filter((x) => keys.has(x))),
+            may: new Set([...setOn[r.event].may, ...keys]),
+          }
+        : { must: keys, may: new Set(keys) };
     }
     // what else the scope analysis says it writes: code (a handler, a trigger's assign), a computed file write
     const codeWrites = new Set(a.writes.filter((c) => !accounted.has(c) && !engine.has(c)));
     for (const c of codeWrites) mustAll.add(c);
-    const ownWrites = new Set([...mustAll, ...mayAll].filter((c) => !Object.values(setOn).some((o) => o.may.has(c)) || codeWrites.has(c) || writeCells.includes(c)));
+    const ownWrites = new Set(
+      [...mustAll, ...mayAll].filter(
+        (c) =>
+          !Object.values(setOn).some((o) => o.may.has(c)) ||
+          codeWrites.has(c) ||
+          writeCells.includes(c),
+      ),
+    );
     // required declared outputs: must on every event they are checked on
-    const required = [...outVars.filter((v) => v.required !== false).map((v) => varCell(v.name)), ...outFiles.filter((f) => f.required !== false).map((f) => fileCell(f.path))];
+    const required = [
+      ...outVars.filter((v) => v.required !== false).map((v) => varCell(v.name)),
+      ...outFiles.filter((f) => f.required !== false).map((f) => fileCell(f.path)),
+    ];
     // an optional output the event's rule requires (a top-level conjunct `size(outputs.tickets) > 0`,
     // `has(outputs.sourceIssue)`, `"notes.md" in files`): written whenever the event is taken (v1.3, B2/s6)
-    const optionalOut = new Set([...outVars.filter((v) => v.required === false).map((v) => v.name)]);
-    const optionalFiles = new Set(outFiles.filter((f) => f.required === false).map((f) => f.path.replace(/^\/+/, "")));
+    const optionalOut = new Set([
+      ...outVars.filter((v) => v.required === false).map((v) => v.name),
+    ]);
+    const optionalFiles = new Set(
+      outFiles.filter((f) => f.required === false).map((f) => f.path.replace(/^\/+/, "")),
+    );
     const requiredBy = {};
     for (const r of s.table ?? []) {
       const got = new Set();
       for (const part of conjuncts(String(r.when ?? ""))) {
         if (/\|\||!\s*has\(|\?/.test(part)) continue;
-        for (const m of part.matchAll(/\boutputs\.([A-Za-z_]\w*)/g)) if (optionalOut.has(m[1])) got.add(varCell(m[1]));
+        for (const m of part.matchAll(/\boutputs\.([A-Za-z_]\w*)/g))
+          if (optionalOut.has(m[1])) got.add(varCell(m[1]));
         for (const m of part.matchAll(/"([^"]+)"\s+in\s+files\b|files\["([^"]+)"\]/g)) {
           const f = (m[1] ?? m[2]).replace(/^\/+/, "");
           if (optionalFiles.has(f)) got.add(fileCell(f));
         }
       }
-      requiredBy[r.event] = requiredBy[r.event] ? new Set([...requiredBy[r.event]].filter((x) => got.has(x))) : got;
+      requiredBy[r.event] = requiredBy[r.event]
+        ? new Set([...requiredBy[r.event]].filter((x) => got.has(x)))
+        : got;
     }
     const writesOn = (ev) => {
-      if (ENGINE_FAILURES.has(ev) || SEND_BACKS.has(ev) || ev === s.rounds?.onExhausted) return { must: new Set(), may: new Set([...mustAll, ...mayAll]) };
+      if (ENGINE_FAILURES.has(ev) || SEND_BACKS.has(ev) || ev === s.rounds?.onExhausted)
+        return { must: new Set(), may: new Set([...mustAll, ...mayAll]) };
       const o = setOn[ev] ?? { must: new Set(), may: new Set() };
-      const must = new Set([...mustAll, ...o.must, ...required, ...(agent ? (requiredBy[ev] ?? []) : [])]);
+      const must = new Set([
+        ...mustAll,
+        ...o.must,
+        ...required,
+        ...(agent ? (requiredBy[ev] ?? []) : []),
+      ]);
       return { must, may: new Set([...must, ...mayAll, ...o.may]) };
     };
     // guards: the reads that hold when the cell is absent
-    const text = [...(s.table ?? []).flatMap((r) => [r.when, ...Object.values(r.set ?? {}), r.reason ?? ""]), JSON.stringify(s.asks ?? {}), JSON.stringify(s.write ?? []), JSON.stringify(s.spawn ?? {})].join("\n");
-    const optional = new Set([...(s.inputs?.variables ?? []).filter((v) => v.required === false).map((v) => varCell(v.name)), ...(s.inputs?.files ?? []).filter((f) => f.required === false).map((f) => fileCell(f.path))]);
+    const text = [
+      ...(s.table ?? []).flatMap((r) => [r.when, ...Object.values(r.set ?? {}), r.reason ?? ""]),
+      JSON.stringify(s.asks ?? {}),
+      JSON.stringify(s.write ?? []),
+      JSON.stringify(s.spawn ?? {}),
+    ].join("\n");
+    const optional = new Set([
+      ...(s.inputs?.variables ?? [])
+        .filter((v) => v.required === false)
+        .map((v) => varCell(v.name)),
+      ...(s.inputs?.files ?? []).filter((f) => f.required === false).map((f) => fileCell(f.path)),
+    ]);
     const guarded = (c) => {
       if (optional.has(c)) return true;
       const n = c.replace(/^(var:|file:\/|shared:)/, "");
       const e = n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      if (c.startsWith("var:")) return new RegExp(`has\\(\\s*vars\\.${e}\\b|"${e}"\\s+in\\s+vars`).test(text);
-      if (c.startsWith("file:")) return new RegExp(`"${e}"\\s+in\\s+files|has\\(\\s*files\\["${e}"\\]`).test(text);
+      if (c.startsWith("var:"))
+        return new RegExp(`has\\(\\s*vars\\.${e}\\b|"${e}"\\s+in\\s+vars`).test(text);
+      if (c.startsWith("file:"))
+        return new RegExp(`"${e}"\\s+in\\s+files|has\\(\\s*files\\["${e}"\\]`).test(text);
       return new RegExp(`"${e}"\\s+in\\s+shared`).test(text);
     };
-    const reads = [...a.reads.filter((c) => !engine.has(c)), ...(a.sharedReads ?? []).map((x) => `shared:${x}`)].filter((c) => !ownWrites.has(c));
-    facts[key] = { s, parent: parentOf[key], agent, code, table: !!s.table, writesOn, reads: [...new Set(reads)], guarded, required, setOn, outVars, codeWrites };
+    const reads = [
+      ...a.reads.filter((c) => !engine.has(c)),
+      ...(a.sharedReads ?? []).map((x) => `shared:${x}`),
+    ].filter((c) => !ownWrites.has(c));
+    facts[key] = {
+      s,
+      parent: parentOf[key],
+      agent,
+      code,
+      table: !!s.table,
+      writesOn,
+      reads: [...new Set(reads)],
+      guarded,
+      required,
+      setOn,
+      outVars,
+      codeWrites,
+    };
   }
   const imports = new Set([
     ...Object.keys(manifest.parameters?.properties ?? {}).map(varCell),
@@ -194,7 +272,9 @@ function leafFacts(name, p, scopes, libScopes) {
     ...(manifest.imports?.shared ?? []).map((f) => `shared:${typeof f === "string" ? f : f.path}`),
   ]);
   const withDefaults = (s) => {
-    for (const side of [s.cells, s.inputs, s.outputs]) for (const v of side?.variables ?? []) if (v.default !== undefined) imports.add(varCell(v.name));
+    for (const side of [s.cells, s.inputs, s.outputs])
+      for (const v of side?.variables ?? [])
+        if (v.default !== undefined) imports.add(varCell(v.name));
     for (const c of s.states ?? []) withDefaults(c);
   };
   withDefaults(chart);
@@ -224,13 +304,13 @@ function fixpoints(g, facts, imports, skipFrom) {
         changed = true;
       } else {
         const inter = new Set([...old].filter((x) => outMust.has(x)));
-        if (inter.size !== old.size) (must.set(e.to, inter), (changed = true));
+        if (inter.size !== old.size) must.set(e.to, inter), (changed = true);
         const um = may.get(e.to);
         const before = um.size;
         for (const x of outMay) um.add(x);
         if (um.size !== before) changed = true;
       }
-      if (changed && !queued.has(e.to)) (queued.add(e.to), q.push(e.to));
+      if (changed && !queued.has(e.to)) queued.add(e.to), q.push(e.to);
     }
   }
   return { must, may };
@@ -277,7 +357,8 @@ function eventValueRoute(g, facts, leaf, wanted) {
     const [k, v] = q.shift();
     if (isEnd(k)) continue;
     if (leafOf(k) === leaf) {
-      if (v.split("@")[0] === wanted) return { route: path(prev, `${k}|${v}`), by: v.split("@")[1] };
+      if (v.split("@")[0] === wanted)
+        return { route: path(prev, `${k}|${v}`), by: v.split("@")[1] };
       continue; // the leaf's own exits are later visits
     }
     for (const e of g.edges.get(k) ?? []) {
@@ -294,7 +375,8 @@ function eventValueRoute(g, facts, leaf, wanted) {
 /** Layer 3 over a loaded library (with witness.mjs's graphs and the engine's analyzeLibrary). */
 export function dataflowOf(loaded, scopesByProcess, graphs) {
   const findings = [];
-  const add = (severity, kind, where, reason) => findings.push({ layer: "DATA", severity, kind, where, reason });
+  const add = (severity, kind, where, reason) =>
+    findings.push({ layer: "DATA", severity, kind, where, reason });
   const totals = { reads: 0, cells: 0 };
   const schemas = {};
   for (const [name, p] of Object.entries(loaded.lib)) {
@@ -320,21 +402,60 @@ export function dataflowOf(loaded, scopesByProcess, graphs) {
         const w = routeWithout(g, facts, key, c, true) ?? routeWithout(g, facts, key, c, false);
         const where = `${name}/${key} ${c.replace(/^var:/, "")}`;
         const route = `(route: ${witnessText(w)})`;
-        if (never && !g1 && !f.code) add("error", "READ BEFORE WRITE", where, `no state writes it before this one on any route, and it is no parameter, import or default ${route}`);
-        else if (never) add("warning", "READ BEFORE WRITE", where, `never written before this state on any route${g1 ? " (the read is guarded)" : " (read by code)"} ${route}`);
-        else if (!g1) add("warning", "READ BEFORE WRITE", where, `${nodes.some((n) => has(must.get(n), c)) ? "some routes in write it first, this one does not" : "only conditional writes (a required: false output, another event's rule) come before it"}, and the read is unguarded ${route}`);
+        if (never && !g1 && !f.code)
+          add(
+            "error",
+            "READ BEFORE WRITE",
+            where,
+            `no state writes it before this one on any route, and it is no parameter, import or default ${route}`,
+          );
+        else if (never)
+          add(
+            "warning",
+            "READ BEFORE WRITE",
+            where,
+            `never written before this state on any route${g1 ? " (the read is guarded)" : " (read by code)"} ${route}`,
+          );
+        else if (!g1)
+          add(
+            "warning",
+            "READ BEFORE WRITE",
+            where,
+            `${nodes.some((n) => has(must.get(n), c)) ? "some routes in write it first, this one does not" : "only conditional writes (a required: false output, another event's rule) come before it"}, and the read is unguarded ${route}`,
+          );
       }
     }
     // required outputs: written by the state itself on every exit
     for (const [key, f] of Object.entries(facts)) {
       if (!(nodesOf[key] ?? []).length || f.agent || f.code || f.codeWrites.size) continue;
       const parent = f.parent;
-      const events = new Set([...(parent?.transitions ?? []).filter((t) => t[0] === key).map((t) => t[1]), ...(f.s.table ?? []).map((r) => r.event)]);
+      const events = new Set([
+        ...(parent?.transitions ?? []).filter((t) => t[0] === key).map((t) => t[1]),
+        ...(f.s.table ?? []).map((r) => r.event),
+      ]);
       for (const ev of events) {
-        if (ev === "*" || ENGINE_FAILURES.has(ev) || SEND_BACKS.has(ev) || ev === f.s.rounds?.onExhausted) continue;
+        if (
+          ev === "*" ||
+          ENGINE_FAILURES.has(ev) ||
+          SEND_BACKS.has(ev) ||
+          ev === f.s.rounds?.onExhausted
+        )
+          continue;
         const own = f.setOn[ev]?.must ?? new Set();
-        const wr = new Set([...(f.s.write ?? []).filter((x) => !x.when && lit(x.path)).map((x) => fileCell(lit(x.path))), ...(f.s.spawn?.into ? [varCell(f.s.spawn.into)] : [])]);
-        for (const c of f.required) if (c !== "var:event" && !own.has(c) && !wr.has(c)) add("error", "MISSING OUTPUT", `${name}/${key} ${c.replace(/^var:/, "")}`, `a required output that ${ev} leaves without writing (no rule of ${ev} sets it, no write makes it): the engine fails the visit; set it in ${ev}'s rule or mark it "required": false`);
+        const wr = new Set([
+          ...(f.s.write ?? [])
+            .filter((x) => !x.when && lit(x.path))
+            .map((x) => fileCell(lit(x.path))),
+          ...(f.s.spawn?.into ? [varCell(f.s.spawn.into)] : []),
+        ]);
+        for (const c of f.required)
+          if (c !== "var:event" && !own.has(c) && !wr.has(c))
+            add(
+              "error",
+              "MISSING OUTPUT",
+              `${name}/${key} ${c.replace(/^var:/, "")}`,
+              `a required output that ${ev} leaves without writing (no rule of ${ev} sets it, no write makes it): the engine fails the visit; set it in ${ev}'s rule or mark it "required": false`,
+            );
       }
     }
     // required outputs an earlier state may already have written: the first visit must change them
@@ -344,20 +465,48 @@ export function dataflowOf(loaded, scopesByProcess, graphs) {
       const first = fixpoints(g, facts, imports, (k) => leafOf(k) === key);
       for (const c of f.required) {
         if (c === "var:event" && f.agent) {
-          const events = new Set((f.parent?.transitions ?? []).filter((t) => t[0] === key && !ENGINE_FAILURES.has(t[1]) && !SEND_BACKS.has(t[1])).map((t) => t[1]));
+          const events = new Set(
+            (f.parent?.transitions ?? [])
+              .filter((t) => t[0] === key && !ENGINE_FAILURES.has(t[1]) && !SEND_BACKS.has(t[1]))
+              .map((t) => t[1]),
+          );
           for (const ev of events) {
             const claim = claimOf((f.s.table ?? []).find((r) => r.event === ev));
             if (!claim) continue;
             const w = eventValueRoute(g, facts, key, claim);
-            if (w) add("error", "UNCHANGED OUTPUT", `${name}/${key} event`, `to take ${ev} on its first visit its agent must return event "${claim}", the value ${w.by}'s agent left on the way in, so the engine fails the visit (declared outputs did not change: event); mark the output "required": false (route: ${witnessText(w.route)} → ${key}:${ev})`);
+            if (w)
+              add(
+                "error",
+                "UNCHANGED OUTPUT",
+                `${name}/${key} event`,
+                `to take ${ev} on its first visit its agent must return event "${claim}", the value ${w.by}'s agent left on the way in, so the engine fails the visit (declared outputs did not change: event); mark the output "required": false (route: ${witnessText(w.route)} → ${key}:${ev})`,
+              );
           }
           continue;
         }
-        if (f.setOn && Object.values(f.setOn).length && Object.values(f.setOn).every((o) => o.must.has(c))) continue; // every rule assigns it
+        if (
+          f.setOn &&
+          Object.values(f.setOn).length &&
+          Object.values(f.setOn).every((o) => o.must.has(c))
+        )
+          continue; // every rule assigns it
         const hit = nodes.find((n) => first.may.get(n) && has(first.may.get(n), c));
         if (!hit) continue;
-        const writers = Object.entries(facts).filter(([k2, f2]) => k2 !== key && [...(f2.s.table ?? []).map((r) => r.event), "*"].some((ev) => has(f2.writesOn(ev).may, c))).map(([k2]) => k2);
-        add("warning", "UNCHANGED OUTPUT", `${name}/${key} ${c.replace(/^var:/, "")}`, `a required output ${writers.join(", ") || "an earlier state"} may already have written on the way in: on its first visit it must change, or the engine fails (declared outputs did not change)`);
+        const writers = Object.entries(facts)
+          .filter(
+            ([k2, f2]) =>
+              k2 !== key &&
+              [...(f2.s.table ?? []).map((r) => r.event), "*"].some((ev) =>
+                has(f2.writesOn(ev).may, c),
+              ),
+          )
+          .map(([k2]) => k2);
+        add(
+          "warning",
+          "UNCHANGED OUTPUT",
+          `${name}/${key} ${c.replace(/^var:/, "")}`,
+          `a required output ${writers.join(", ") || "an earlier state"} may already have written on the way in: on its first visit it must change, or the engine fails (declared outputs did not change)`,
+        );
       }
     }
     // composites' required outputs, on the routes that leave them
@@ -369,12 +518,27 @@ export function dataflowOf(loaded, scopesByProcess, graphs) {
         if (ENGINE_FAILURES.has(e.ev) || SEND_BACKS.has(e.ev)) continue;
         const to = isEnd(e.to) ? [] : stackOf(e.to).split("/");
         for (let i = 1; i < stack.length - 1; i++) {
-          if (to[i] === stack[i] && to.slice(0, i).join("/") === stack.slice(0, i).join("/")) continue;
+          if (to[i] === stack[i] && to.slice(0, i).join("/") === stack.slice(0, i).join("/"))
+            continue;
           const comp = byKey[stack[i]];
-          const req = [...(comp?.outputs?.variables ?? []).filter((v) => v.required !== false).map((v) => varCell(v.name)), ...(comp?.outputs?.files ?? []).filter((x) => x.required !== false).map((x) => fileCell(x.path))];
+          const req = [
+            ...(comp?.outputs?.variables ?? [])
+              .filter((v) => v.required !== false)
+              .map((v) => varCell(v.name)),
+            ...(comp?.outputs?.files ?? [])
+              .filter((x) => x.required !== false)
+              .map((x) => fileCell(x.path)),
+          ];
           const f = facts[leafOf(k)];
           const defined = new Set([...must.get(k), ...(f ? f.writesOn(e.ev).must : [])]);
-          for (const c of req) if (!has(defined, c)) add("warning", "COMPOSITE OUTPUT", `${name}/${stack.slice(0, i + 1).join("/")} ${c.replace(/^var:/, "")}`, `left by ${leafOf(k)}:${e.ev} on a route that may not write this required output`);
+          for (const c of req)
+            if (!has(defined, c))
+              add(
+                "warning",
+                "COMPOSITE OUTPUT",
+                `${name}/${stack.slice(0, i + 1).join("/")} ${c.replace(/^var:/, "")}`,
+                `left by ${leafOf(k)}:${e.ev} on a route that may not write this required output`,
+              );
         }
       }
     }
@@ -391,7 +555,12 @@ export function dataflowOf(loaded, scopesByProcess, graphs) {
     const kinds = [...new Set(ws.map((w) => w.schema))];
     if (kinds.length < 2 || seenConf.has(cell)) continue;
     seenConf.add(cell);
-    add("warning", "SCHEMA CONFLICT", cell.replace(":", " "), `written with different schemas: ${ws.map((w) => `${w.key} ${w.schema}`).join("; ")}`);
+    add(
+      "warning",
+      "SCHEMA CONFLICT",
+      cell.replace(":", " "),
+      `written with different schemas: ${ws.map((w) => `${w.key} ${w.schema}`).join("; ")}`,
+    );
   }
   const dedup = new Map();
   for (const f of findings) dedup.set(`${f.kind}|${f.where}|${f.severity}|${f.reason}`, f);

@@ -41,7 +41,10 @@ type Row = {
   summary?: string;
   fail?: string;
 };
-type Tool = { name: string; run(input: Record<string, unknown>, o: { signal: AbortSignal }): Promise<unknown> };
+type Tool = {
+  name: string;
+  run(input: Record<string, unknown>, o: { signal: AbortSignal }): Promise<unknown>;
+};
 type Call = {
   prompt?: string;
   inputs: Record<string, unknown>;
@@ -49,7 +52,10 @@ type Call = {
   enteredReason?: string;
   source?: { visit?: number; instance?: string };
   tools: Tool[];
-  files: { read(p: string): AsyncIterable<Uint8Array>; write(p: string, c: Iterable<Uint8Array>): Promise<void> };
+  files: {
+    read(p: string): AsyncIterable<Uint8Array>;
+    write(p: string, c: Iterable<Uint8Array>): Promise<void>;
+  };
 };
 
 const hand = rows as unknown as Record<string, Row[]>;
@@ -57,7 +63,10 @@ const gen = (generated ?? {}) as unknown as Record<string, Row[]>;
 const given = ((generated as Record<string, unknown>)?.$given ?? {}) as Given;
 const table: Record<string, Row[]> = {};
 for (const state of new Set([...Object.keys(hand), ...Object.keys(gen)])) {
-  table[state] = [...(Array.isArray(gen[state]) ? gen[state] : []), ...(Array.isArray(hand[state]) ? hand[state] : [])];
+  table[state] = [
+    ...(Array.isArray(gen[state]) ? gen[state] : []),
+    ...(Array.isArray(hand[state]) ? hand[state] : []),
+  ];
 }
 
 async function readText(call: Call, path: string): Promise<string | undefined> {
@@ -79,16 +88,20 @@ function holds(matcher: Matcher, value: unknown): boolean {
   if (matcher && typeof matcher === "object" && !Array.isArray(matcher)) {
     const m = matcher as Record<string, unknown>;
     const keys = Object.keys(m);
-    if (keys.length === 1 && keys[0] === "absent") return (value === undefined || value === null || value === "") === Boolean(m.absent);
-    if (keys.length === 1 && keys[0] === "contains") return typeof value === "string" && value.includes(String(m.contains));
-    if (keys.length === 1 && keys[0] === "matches") return typeof value === "string" && new RegExp(String(m.matches)).test(value);
+    if (keys.length === 1 && keys[0] === "absent")
+      return (value === undefined || value === null || value === "") === Boolean(m.absent);
+    if (keys.length === 1 && keys[0] === "contains")
+      return typeof value === "string" && value.includes(String(m.contains));
+    if (keys.length === 1 && keys[0] === "matches")
+      return typeof value === "string" && new RegExp(String(m.matches)).test(value);
   }
   return JSON.stringify(matcher) === JSON.stringify(value);
 }
 
 function lookup(scope: Record<string, unknown>, path: string): unknown {
   let v: unknown = scope;
-  for (const part of path.split(".")) v = v && typeof v === "object" ? (v as Record<string, unknown>)[part] : undefined;
+  for (const part of path.split("."))
+    v = v && typeof v === "object" ? (v as Record<string, unknown>)[part] : undefined;
   return v;
 }
 
@@ -102,7 +115,8 @@ function fill(v: unknown, scope: Record<string, unknown>): unknown {
     });
   }
   if (Array.isArray(v)) return v.map((x) => fill(x, scope));
-  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, scope)]));
+  if (v && typeof v === "object")
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, scope)]));
   return v;
 }
 
@@ -117,7 +131,13 @@ export function brief(v: unknown): unknown {
 /** A value with its objects' keys in order, and nothing told apart that JSON does not. */
 function plain(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(plain);
-  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, plain(x)]));
+  if (v && typeof v === "object")
+    return Object.fromEntries(
+      Object.entries(v)
+        .filter(([, x]) => x !== undefined)
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .map(([k, x]) => [k, plain(x)]),
+    );
   return v;
 }
 
@@ -143,41 +163,85 @@ function ancestorInputs(prompt: string | undefined): Record<string, unknown> {
 }
 
 export function play(state: string) {
-  return async (call: Call, options: { signal: AbortSignal } = { signal: new AbortController().signal }) => {
+  return async (
+    call: Call,
+    options: { signal: AbortSignal } = { signal: new AbortController().signal },
+  ) => {
     const reason = call.previousReason ?? call.enteredReason ?? "";
     const visit = Number(call.source?.visit ?? 1);
     const inputs = { ...ancestorInputs(call.prompt), ...call.inputs };
-    const path = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.CHECK_PATH;
-    for (const [key, want] of Object.entries(given[path ?? ""]?.[`${call.source?.instance}/${state}#${visit}`] ?? {})) {
+    const path = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
+      ?.env?.CHECK_PATH;
+    for (const [key, want] of Object.entries(
+      given[path ?? ""]?.[`${call.source?.instance}/${state}#${visit}`] ?? {},
+    )) {
       // an empty file reads as a missing one
-      const got = brief(plain(key === "reason" ? reason : key.startsWith("file:") ? ((await readText(call, key.slice(5))) ?? "") : inputs[key]));
+      const got = brief(
+        plain(
+          key === "reason"
+            ? reason
+            : key.startsWith("file:")
+              ? ((await readText(call, key.slice(5))) ?? "")
+              : inputs[key],
+        ),
+      );
       if (JSON.stringify(got) !== JSON.stringify(want))
-        throw new Error(`${state} (visit ${visit}) was not given what the run made: ${key} is ${JSON.stringify(got)?.slice(0, 200) ?? "missing"}, not ${JSON.stringify(want).slice(0, 200)}`);
+        throw new Error(
+          `${state} (visit ${visit}) was not given what the run made: ${key} is ${JSON.stringify(got)?.slice(0, 200) ?? "missing"}, not ${JSON.stringify(want).slice(0, 200)}`,
+        );
     }
     let row: Row | undefined;
     for (const r of table[state] ?? []) {
       if (r.attempt !== undefined && r.attempt !== visit) continue;
       let ok = true;
       for (const [key, matcher] of Object.entries(r.when ?? {})) {
-        const value = key === "reason" ? reason : key === "instance" ? call.source?.instance : key === "path" ? (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.CHECK_PATH : key.startsWith("file:") ? await readText(call, key.slice(5)) : inputs[key];
-        if (!holds(matcher, value)) { ok = false; break; }
+        const value =
+          key === "reason"
+            ? reason
+            : key === "instance"
+              ? call.source?.instance
+              : key === "path"
+                ? (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
+                    ?.env?.CHECK_PATH
+                : key.startsWith("file:")
+                  ? await readText(call, key.slice(5))
+                  : inputs[key];
+        if (!holds(matcher, value)) {
+          ok = false;
+          break;
+        }
       }
-      if (ok) { row = r; break; }
+      if (ok) {
+        row = r;
+        break;
+      }
     }
     // check.sh ends the path at once on this line (NO ROW), naming the state and the inputs the rows did not match.
     if (!row) {
-      const shown = Object.entries(inputs).map(([k, v]) => `${k}=${JSON.stringify(v)?.slice(0, 40)}`).join(", ").slice(0, 240);
-      throw new Error(`standins.json has no row for ${state} (visit ${visit}, reason "${reason.slice(0, 80)}"; inputs ${shown || "none"})`);
+      const shown = Object.entries(inputs)
+        .map(([k, v]) => `${k}=${JSON.stringify(v)?.slice(0, 40)}`)
+        .join(", ")
+        .slice(0, 240);
+      throw new Error(
+        `standins.json has no row for ${state} (visit ${visit}, reason "${reason.slice(0, 80)}"; inputs ${shown || "none"})`,
+      );
     }
     const scope: Record<string, unknown> = { inputs, reason, visit, ask: [] };
     if (row.fail) throw new Error(String(fill(row.fail, scope)));
     const ask = call.tools.find((t) => t.name === "ask");
     for (const q of row.ask ?? []) {
       if (!ask) throw new Error(`${state} has no ask tool`);
-      (scope.ask as unknown[]).push(await ask.run(fill(q, scope) as Record<string, unknown>, options));
+      (scope.ask as unknown[]).push(
+        await ask.run(fill(q, scope) as Record<string, unknown>, options),
+      );
     }
     for (const [path, text] of Object.entries(row.files ?? {}))
-      await call.files.write(path.startsWith("/") ? path : `/${path}`, [new TextEncoder().encode(String(fill(text, scope)))]);
-    return { outputs: (fill(row.outputs ?? {}, scope) as Record<string, unknown>), summary: row.summary ?? `${state}: standins.json row played.` };
+      await call.files.write(path.startsWith("/") ? path : `/${path}`, [
+        new TextEncoder().encode(String(fill(text, scope))),
+      ]);
+    return {
+      outputs: fill(row.outputs ?? {}, scope) as Record<string, unknown>,
+      summary: row.summary ?? `${state}: standins.json row played.`,
+    };
   };
 }

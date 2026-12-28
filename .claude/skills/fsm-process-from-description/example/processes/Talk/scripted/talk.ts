@@ -3,7 +3,10 @@
 type Call = {
   prompt: string;
   inputs: Record<string, any>;
-  files: { read(p: string): AsyncIterable<Uint8Array>; write(p: string, c: Iterable<Uint8Array>): Promise<void> };
+  files: {
+    read(p: string): AsyncIterable<Uint8Array>;
+    write(p: string, c: Iterable<Uint8Array>): Promise<void>;
+  };
 };
 const enc = (s: string) => [new TextEncoder().encode(s)];
 
@@ -13,9 +16,14 @@ export async function Blurb(call: Call) {
   const reason = /## How the previous visit ended\n\n(.*)/.exec(call.prompt)?.[1];
   const abstract = String(p.abstract ?? "");
   // Keyed by the input, as the real agent reads it: a word about the listeners decides; "everyone" is the honest case the check refuses.
-  let level = /beginner|first steps/i.test(abstract) ? "beginner" : /advanced|deep/i.test(abstract) ? "advanced" : "all";
+  let level = /beginner|first steps/i.test(abstract)
+    ? "beginner"
+    : /advanced|deep/i.test(abstract)
+      ? "advanced"
+      : "all";
   if (/everyone/i.test(abstract)) level = "everyone";
-  else if (level === "all" && reason?.startsWith("Check:")) level = Number(p.minutes) > 30 ? "advanced" : "beginner"; // follows the reason
+  else if (level === "all" && reason?.startsWith("Check:"))
+    level = Number(p.minutes) > 30 ? "advanced" : "beginner"; // follows the reason
   // A repeated reason gets text that follows it again, never a counter line in the deliverable; a round that keeps
   // earlier changes would first read its previous output (call.files.read("/blurb.md")).
   const again = reason ? ` (revised: ${reason.slice(7, 60)})` : "";

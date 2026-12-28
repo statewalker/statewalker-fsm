@@ -22,7 +22,10 @@ const out = [];
 for (const f of fs.readdirSync(path.join(dir, "triggers"))) {
   const src = fs.readFileSync(path.join(dir, "triggers", f), "utf8");
   const local = path.join(tmp, f);
-  fs.writeFileSync(local, src.replace(/from\s+"@statewalker\/fsm\.process\/triggers"/, `from "${SRC}"`));
+  fs.writeFileSync(
+    local,
+    src.replace(/from\s+"@statewalker\/fsm\.process\/triggers"/, `from "${SRC}"`),
+  );
   const mod = await import(local);
   for (const [name, decl] of Object.entries(mod)) {
     const leaf = chart.states.find((s) => s.key === name);
@@ -35,24 +38,57 @@ for (const f of fs.readdirSync(path.join(dir, "triggers"))) {
       const fields = Object.entries(sch.properties ?? {});
       const valuesOf = ([k, p]) => {
         const req = (sch.required ?? []).includes(k);
-        let vs = p.enum ? [...p.enum] : p.type === "number" ? [0, 999, 1001] : p.type === "boolean" ? [true, false] : ["x", "  ", ""];
+        let vs = p.enum
+          ? [...p.enum]
+          : p.type === "number"
+            ? [0, 999, 1001]
+            : p.type === "boolean"
+              ? [true, false]
+              : ["x", "  ", ""];
         if (p.minLength) vs = vs.filter((v) => typeof v !== "string" || v.length >= p.minLength); // refused by the schema check
         return req ? vs : [...vs, undefined];
       };
-      const combos = fields.reduce((acc, fld) => acc.flatMap((a) => valuesOf(fld).map((v) => ({ ...a, ...(v === undefined ? {} : { [fld[0]]: v }) }))), [{}]);
-      cases.push({ values: {} , label: "none" });
-      for (const st of ["open", "declined", "expired"]) cases.push({ values: { [`form:${id}`]: { status: st } }, label: st });
-      for (const v of combos) cases.push({ values: { [`form:${id}`]: { status: "answered", answer: { value: v } } }, label: `answered ${JSON.stringify(v)}`, closed: true });
+      const combos = fields.reduce(
+        (acc, fld) =>
+          acc.flatMap((a) =>
+            valuesOf(fld).map((v) => ({ ...a, ...(v === undefined ? {} : { [fld[0]]: v }) })),
+          ),
+        [{}],
+      );
+      cases.push({ values: {}, label: "none" });
+      for (const st of ["open", "declined", "expired"])
+        cases.push({ values: { [`form:${id}`]: { status: st } }, label: st });
+      for (const v of combos)
+        cases.push({
+          values: { [`form:${id}`]: { status: "answered", answer: { value: v } } },
+          label: `answered ${JSON.stringify(v)}`,
+          closed: true,
+        });
     }
     const varWatch = watch.filter((w) => w.startsWith("var:"));
     if (varWatch.length && !formIds.length) {
-      const nums = Object.values(manifest.parameters?.properties ?? {}).map((p) => p.default).filter((x) => typeof x === "number");
+      const nums = Object.values(manifest.parameters?.properties ?? {})
+        .map((p) => p.default)
+        .filter((x) => typeof x === "number");
       const pts = [...new Set(nums.flatMap((n) => [n - 1, n, n + 1]))];
-      const grid = varWatch.reduce((acc, w) => acc.flatMap((a) => [...pts, undefined].map((v) => ({ ...a, ...(v === undefined ? {} : { [w]: v }) }))), [{}]);
-      for (const g of grid) cases.push({ values: g, label: JSON.stringify(g), closed: Object.keys(g).length === varWatch.length });
+      const grid = varWatch.reduce(
+        (acc, w) =>
+          acc.flatMap((a) =>
+            [...pts, undefined].map((v) => ({ ...a, ...(v === undefined ? {} : { [w]: v }) })),
+          ),
+        [{}],
+      );
+      for (const g of grid)
+        cases.push({
+          values: g,
+          label: JSON.stringify(g),
+          closed: Object.keys(g).length === varWatch.length,
+        });
     }
     const produced = {};
-    let nondet = 0, stall = 0, threw = 0;
+    let nondet = 0,
+      stall = 0,
+      threw = 0;
     const stallEx = [];
     for (const c of cases) {
       const input = { now: 0, state: { visit: 1 }, values: c.values, lists: {} };
@@ -73,7 +109,18 @@ for (const f of fs.readdirSync(path.join(dir, "triggers"))) {
       }
       if (ev !== "WAIT" && !events.includes(ev)) produced[`${ev} (NOT IN CHART)`] = 1;
     }
-    out.push({ trigger: `${proc}/${name}`, cases: cases.length, produced, missing: events.filter((e) => !produced[e]), stall, stallEx, nondet, threw, impureSource: IMPURE.test(src), clock: watch.includes("clock") });
+    out.push({
+      trigger: `${proc}/${name}`,
+      cases: cases.length,
+      produced,
+      missing: events.filter((e) => !produced[e]),
+      stall,
+      stallEx,
+      nondet,
+      threw,
+      impureSource: IMPURE.test(src),
+      clock: watch.includes("clock"),
+    });
   }
 }
 for (const o of out) console.log(JSON.stringify(o));

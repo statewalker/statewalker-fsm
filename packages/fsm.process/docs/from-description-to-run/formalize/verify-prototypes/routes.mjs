@@ -15,7 +15,9 @@ const ENGINE_FAILURES = new Set(["failed", "timedOut"]);
 const VISIT_CAP = Number(process.env.VISIT_CAP ?? 2); // loops with no bound: taken up to this many extra times
 
 const work = path.resolve(process.argv[2]);
-const jsonOut = process.argv.includes("--json") ? process.argv[process.argv.indexOf("--json") + 1] : undefined;
+const jsonOut = process.argv.includes("--json")
+  ? process.argv[process.argv.indexOf("--json") + 1]
+  : undefined;
 const t0 = performance.now();
 
 // ---- load
@@ -47,20 +49,27 @@ function Machine(chart) {
     return undefined;
   };
   const resolve = (parent, from, ev) => {
-    for (const [f, e] of [[from, ev], ["*", ev], [from, "*"], ["*", "*"]]) {
+    for (const [f, e] of [
+      [from, ev],
+      ["*", ev],
+      [from, "*"],
+      ["*", "*"],
+    ]) {
       const t = parent._trans.get(f)?.get(e);
       if (t !== undefined) return t;
     }
     return "";
   };
-  const explicit = (parent, from, ev) => parent._trans.get(from)?.has(ev) || parent._trans.get("*")?.has(ev);
+  const explicit = (parent, from, ev) =>
+    parent._trans.get(from)?.has(ev) || parent._trans.get("*")?.has(ev);
   // stack: array of nodes (root first)
   const descend = (stack, ev, entered) => {
     for (;;) {
       const top = stack.at(-1);
       if (!top.states?.length) return { stack };
       const t = resolve(top, "", ev);
-      if (t === "") return { stack, problem: `composite ${top.key} has no initial transition for ${ev}` };
+      if (t === "")
+        return { stack, problem: `composite ${top.key} has no initial transition for ${ev}` };
       const n = lookup(top, t);
       if (!n) return { stack, problem: `unknown state ${t}` };
       stack = [...stack, n];
@@ -77,7 +86,8 @@ function Machine(chart) {
     const implicit = [];
     for (let i = stack.length - 1; i >= 1; i--) {
       const parent = stack[i - 1];
-      if (!explicit(parent, stack[i].key, ev) && !explicit(parent, stack[i].key, "*")) implicit.push(`${parent.key}/${stack[i].key}:${ev}`);
+      if (!explicit(parent, stack[i].key, ev) && !explicit(parent, stack[i].key, "*"))
+        implicit.push(`${parent.key}/${stack[i].key}:${ev}`);
       const t = resolve(parent, stack[i].key, ev);
       if (t !== "") {
         const n = lookup(parent, t);
@@ -132,12 +142,22 @@ function step(m, cfg, ev) {
   const sendEv = reaskBound ? "reask" : loopEv;
   if (r) {
     if (ev === sendEv && cfg.counter >= r.max - 1) return undefined; // the max-th failing call fires onExhausted instead
-    if (ev === r.onExhausted && cfg.counter !== r.max - 1 && !(m.chart && leaf.table?.some((x) => x.event === ev))) return undefined;
+    if (
+      ev === r.onExhausted &&
+      cfg.counter !== r.max - 1 &&
+      !(m.chart && leaf.table?.some((x) => x.event === ev))
+    )
+      return undefined;
   }
   const d = m.dispatch(cfg.stack, ev);
   if (d.problem) return { problem: d.problem };
-  const counter = ev === sendEv && d.stack && keyOf(d.stack) === keyOf(cfg.stack) ? cfg.counter + 1 : 0;
-  return { cfg: d.end !== undefined ? { end: ev } : { stack: d.stack, counter }, entered: d.entered, implicit: d.implicit };
+  const counter =
+    ev === sendEv && d.stack && keyOf(d.stack) === keyOf(cfg.stack) ? cfg.counter + 1 : 0;
+  return {
+    cfg: d.end !== undefined ? { end: ev } : { stack: d.stack, counter },
+    entered: d.entered,
+    implicit: d.implicit,
+  };
 }
 const cfgKey = (c) => (c.end !== undefined ? `END:${c.end}` : `${keyOf(c.stack)}#${c.counter}`);
 
@@ -210,10 +230,11 @@ function routesFor(name) {
   };
   visitAll(m.chart, "");
   const entered = new Set();
-  for (const k of g.nodes.keys()) if (!isEnd(k)) {
-    const parts = k.split("#")[0].split("/");
-    for (let i = 1; i <= parts.length; i++) entered.add(parts.slice(0, i).join("/"));
-  }
+  for (const k of g.nodes.keys())
+    if (!isEnd(k)) {
+      const parts = k.split("#")[0].split("/");
+      for (let i = 1; i <= parts.length; i++) entered.add(parts.slice(0, i).join("/"));
+    }
   const unreachable = [...states].filter((s) => !entered.has(s));
   // dead ends: configs with no way to an end
   const deadEnds = [];
@@ -250,7 +271,12 @@ function routesFor(name) {
     for (;;) {
       const es = g.edges.get(at) ?? [];
       const ee = es.find((e) => e.ev === ex);
-      const send = es.find((e) => e.to.split("#")[0] === at.split("#")[0] && e.ev !== ex && Number(e.to.split("#")[1]) > Number(at.split("#")[1]));
+      const send = es.find(
+        (e) =>
+          e.to.split("#")[0] === at.split("#")[0] &&
+          e.ev !== ex &&
+          Number(e.to.split("#")[1]) > Number(at.split("#")[1]),
+      );
       if (ee && !send) {
         loop.push(ee);
         break;
@@ -269,10 +295,18 @@ function routesFor(name) {
     if (scc.length < 2) continue;
     const set = new Set(scc);
     const back = [];
-    for (const k of scc) for (const e of g.edges.get(k)) if (set.has(e.to) && e.to !== k && k.endsWith("#0") && e.to.endsWith("#0")) back.push([k, e]);
+    for (const k of scc)
+      for (const e of g.edges.get(k))
+        if (set.has(e.to) && e.to !== k && k.endsWith("#0") && e.to.endsWith("#0"))
+          back.push([k, e]);
     const done = new Set();
     for (const [k, e] of back) {
-      const ret = bfs(g, e.to, (x) => x === k, (x) => set.has(x.to));
+      const ret = bfs(
+        g,
+        e.to,
+        (x) => x === k,
+        (x) => set.has(x.to),
+      );
       if (!ret) continue;
       const cyc = [e, ...ret];
       const sig = [...new Set(cyc.map((x) => x.pair))].sort().join(" ");
@@ -282,7 +316,8 @@ function routesFor(name) {
       const pre = bfs(g, g.init, (x) => x === k); // the cycle starts and ends at the back edge's source
       const suf = bfs(g, k, isEnd);
       if (!pre || !suf) continue;
-      for (let n = 1; n <= VISIT_CAP; n++) add(`loop×${n}`, [...pre, ...Array(n).fill(cyc).flat(), ...suf]);
+      for (let n = 1; n <= VISIT_CAP; n++)
+        add(`loop×${n}`, [...pre, ...Array(n).fill(cyc).flat(), ...suf]);
     }
   }
   // spawned children: black boxes — the ends their rules name must be ends the child reaches
@@ -291,19 +326,35 @@ function routesFor(name) {
     if (s.spawn || s.spawns) {
       const child = s.spawn?.process ?? s.spawns?.[0];
       const named = new Set();
-      for (const r of s.table ?? []) for (const mm of r.when.matchAll(/\.end\s*[!=]=\s*"([^"]+)"/g)) named.add(mm[1]);
+      for (const r of s.table ?? [])
+        for (const mm of r.when.matchAll(/\.end\s*[!=]=\s*"([^"]+)"/g)) named.add(mm[1]);
       const cm = machines[child];
       if (!cm) spawnProblems.push(`${s.key}: spawns ${child}, not in the library`);
       else {
         const cg = explore(cm);
         const cends = new Set([...cg.nodes.keys()].filter(isEnd).map((k) => k.slice(4)));
-        for (const n of named) if (!cends.has(n)) spawnProblems.push(`${s.key}: tests child end ${n}, which ${child} never reaches (${[...cends].join(", ")})`);
+        for (const n of named)
+          if (!cends.has(n))
+            spawnProblems.push(
+              `${s.key}: tests child end ${n}, which ${child} never reaches (${[...cends].join(", ")})`,
+            );
       }
     }
     for (const c of s.states ?? []) walkSpawns(c);
   };
   walkSpawns(m.chart);
-  return { m, g, allPairs, reachedPairs, unreachable, deadEnds, ends, routes, cycles, spawnProblems };
+  return {
+    m,
+    g,
+    allPairs,
+    reachedPairs,
+    unreachable,
+    deadEnds,
+    ends,
+    routes,
+    cycles,
+    spawnProblems,
+  };
 }
 
 function tarjan(g) {
@@ -374,17 +425,20 @@ function replay(trace, procName) {
   const pairs = [];
   const mism = [];
   const steps = trace.steps ?? trace;
-  if (JSON.stringify(steps[0].entered) !== JSON.stringify(s.entered)) mism.push(`start: engine ${steps[0].entered} walker ${s.entered}`);
+  if (JSON.stringify(steps[0].entered) !== JSON.stringify(s.entered))
+    mism.push(`start: engine ${steps[0].entered} walker ${s.entered}`);
   let end;
   for (const st of steps.slice(1)) {
     if (!stack) {
       mism.push(`step after end: ${st.event}`);
       break;
     }
-    if (keyOf(stack) !== st.from.join("/")) mism.push(`at ${keyOf(stack)} engine was at ${st.from.join("/")}`);
+    if (keyOf(stack) !== st.from.join("/"))
+      mism.push(`at ${keyOf(stack)} engine was at ${st.from.join("/")}`);
     pairs.push(`${keyOf(stack)}:${st.event}`);
     const d = m.dispatch(stack, st.event);
-    if (JSON.stringify(d.entered) !== JSON.stringify(st.entered)) mism.push(`${st.event}: engine entered [${st.entered}] walker [${d.entered}]`);
+    if (JSON.stringify(d.entered) !== JSON.stringify(st.entered))
+      mism.push(`${st.event}: engine entered [${st.entered}] walker [${d.entered}]`);
     stack = d.stack;
     if (d.end !== undefined) end = d.end;
   }
@@ -414,9 +468,11 @@ function conformance(name, model) {
     seen.add(t);
     return [...moves.get(t)].filter((x) => !FAIL.has(x) && x !== t).flatMap((x) => close(x, seen));
   };
-  for (const [leaf, ts] of moves) moves.set(leaf, new Set([...ts].flatMap((t) => (FAIL.has(t) ? [t] : close(t)))));
+  for (const [leaf, ts] of moves)
+    moves.set(leaf, new Set([...ts].flatMap((t) => (FAIL.has(t) ? [t] : close(t)))));
   const endNames = new Set((model.ends ?? []).map((e) => e.name));
-  const missing = [], extra = [];
+  const missing = [],
+    extra = [];
   for (const s of model.states) {
     if (!moves.has(s.id)) continue; // a state of another process
     for (const n of s.next ?? []) {
@@ -427,9 +483,18 @@ function conformance(name, model) {
   for (const [leaf, ts] of moves) {
     const ms = model.states.find((s) => s.id === leaf);
     if (!ms) continue;
-    const allowed = new Set((ms.next ?? []).map((n) => (endNames.has(n.to) || !ids.has(n.to) ? `END:${n.to}` : n.to)));
+    const allowed = new Set(
+      (ms.next ?? []).map((n) => (endNames.has(n.to) || !ids.has(n.to) ? `END:${n.to}` : n.to)),
+    );
     for (const t of ts) {
-      if (t === "END:failed" || t === "END:timedOut" || t === "END:checkFailed" || t === "END:childFailed" || t === leaf) continue;
+      if (
+        t === "END:failed" ||
+        t === "END:timedOut" ||
+        t === "END:checkFailed" ||
+        t === "END:childFailed" ||
+        t === leaf
+      )
+        continue;
       if (!allowed.has(t)) extra.push(`${leaf} → ${t.replace("END:", "end ")}`);
     }
   }
@@ -439,7 +504,9 @@ function conformance(name, model) {
 // ---- report
 const report = { work, processes: {} };
 const tracesDir = path.join(work, "logs", "check");
-const traces = fs.existsSync(tracesDir) ? fs.readdirSync(tracesDir).filter((f) => f.endsWith(".trace.json")) : [];
+const traces = fs.existsSync(tracesDir)
+  ? fs.readdirSync(tracesDir).filter((f) => f.endsWith(".trace.json"))
+  : [];
 for (const name of Object.keys(machines)) {
   const r = routesFor(name);
   const proved = new Set();
@@ -449,7 +516,8 @@ for (const name of Object.keys(machines)) {
     const t = JSON.parse(fs.readFileSync(path.join(tracesDir, f), "utf8"));
     const lists = [];
     if (t.steps?.[0]?.entered?.[0] === name) lists.push(t.steps);
-    for (const inst of Object.values(t.instances ?? {})) if (inst[0]?.entered?.[0] === name) lists.push(inst);
+    for (const inst of Object.values(t.instances ?? {}))
+      if (inst[0]?.entered?.[0] === name) lists.push(inst);
     for (const steps of lists) {
       const rp = replay(steps, name);
       for (const p of rp.pairs) proved.add(p);
@@ -470,7 +538,10 @@ for (const name of Object.keys(machines)) {
     problems: [...r.g.problems, ...r.spawnProblems],
     cycles: r.cycles,
     routes: r.routes.length,
-    routesByKind: r.routes.reduce((a, x) => { for (const k of x.kind.split("+")) a[k] = (a[k] ?? 0) + 1; return a; }, {}),
+    routesByKind: r.routes.reduce((a, x) => {
+      for (const k of x.kind.split("+")) a[k] = (a[k] ?? 0) + 1;
+      return a;
+    }, {}),
     allRoutesBounded: countRoutes(name),
     walkerCoversPairs: walkerPairs.size,
     traces: replays.length,
@@ -483,13 +554,15 @@ for (const name of Object.keys(machines)) {
     routeList: r.routes,
   };
   const mf = path.join(work, "logs", "model", "states.json");
-  if (fs.existsSync(mf)) out.modelConformance = conformance(name, JSON.parse(fs.readFileSync(mf, "utf8")));
+  if (fs.existsSync(mf))
+    out.modelConformance = conformance(name, JSON.parse(fs.readFileSync(mf, "utf8")));
   report.processes[name] = out;
 }
 report.ms = Math.round(performance.now() - t0);
 for (const [n, o] of Object.entries(report.processes)) {
   console.log(`\n== ${n}`);
-  for (const [k, v] of Object.entries(o)) if (k !== "routeList" && v !== undefined) console.log(`  ${k}: ${JSON.stringify(v)}`);
+  for (const [k, v] of Object.entries(o))
+    if (k !== "routeList" && v !== undefined) console.log(`  ${k}: ${JSON.stringify(v)}`);
 }
 console.log(`\ntime: ${report.ms} ms (load + walk + replay)`);
 if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify(report, null, 1));
@@ -503,7 +576,10 @@ for (const [name, o] of Object.entries(report.processes)) {
     let ok = true;
     for (const p of r.route) {
       const at = p.slice(0, p.lastIndexOf(":"));
-      if (!stack || keyOf(stack) !== at) { ok = false; break; }
+      if (!stack || keyOf(stack) !== at) {
+        ok = false;
+        break;
+      }
       stack = m.dispatch(stack, p.slice(p.lastIndexOf(":") + 1)).stack;
     }
     if (!ok || stack) bad++;
@@ -517,12 +593,21 @@ for (const [name, o] of Object.entries(report.processes)) {
     const need = new Set(rs.flatMap((r) => [...r]));
     let n = 0;
     while (need.size) {
-      let best = null, bs = 0;
-      for (const r of rs) { const c = [...r].filter((p) => need.has(p)).length; if (c > bs) { bs = c; best = r; } }
+      let best = null,
+        bs = 0;
+      for (const r of rs) {
+        const c = [...r].filter((p) => need.has(p)).length;
+        if (c > bs) {
+          bs = c;
+          best = r;
+        }
+      }
       for (const p of best) need.delete(p);
       n++;
     }
     return n;
   };
-  console.log(`${name}: min covering routes ${cover((r) => !/^failure/.test(r.kind))} (+ failures: ${cover(() => true)})`);
+  console.log(
+    `${name}: min covering routes ${cover((r) => !/^failure/.test(r.kind))} (+ failures: ${cover(() => true)})`,
+  );
 }

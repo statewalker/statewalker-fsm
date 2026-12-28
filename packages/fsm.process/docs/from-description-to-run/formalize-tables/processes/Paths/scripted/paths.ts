@@ -4,7 +4,10 @@
 type Call = {
   prompt: string;
   inputs: Record<string, any>;
-  files: { read(p: string): AsyncIterable<Uint8Array>; write(p: string, c: Iterable<Uint8Array>): Promise<void> };
+  files: {
+    read(p: string): AsyncIterable<Uint8Array>;
+    write(p: string, c: Iterable<Uint8Array>): Promise<void>;
+  };
 };
 const dec = new TextDecoder();
 async function read(call: Call, p: string): Promise<string | undefined> {
@@ -16,7 +19,10 @@ async function read(call: Call, p: string): Promise<string | undefined> {
   }
   return any ? out : undefined;
 }
-const put = (call: Call, p: string, v: unknown) => call.files.write(p, [new TextEncoder().encode(typeof v === "string" ? v : `${JSON.stringify(v, null, 2)}\n`)]);
+const put = (call: Call, p: string, v: unknown) =>
+  call.files.write(p, [
+    new TextEncoder().encode(typeof v === "string" ? v : `${JSON.stringify(v, null, 2)}\n`),
+  ]);
 
 const FAULT = "The paths' stage finds the chart wrong once.";
 const PAST_WRITE_DEADLINE = "The paths' writer runs past its deadline.";
@@ -27,20 +33,42 @@ const NEVER_CASE = "The cases' writer never gives the head's case.";
 export async function Salvage(call: Call) {
   const r = await WriteCases({ ...call, prompt: "" }, true);
   const written = r.outputs.written;
-  return { outputs: { written, salvaged: `${written.length} kept files copied back` }, summary: "Salvaged." };
+  return {
+    outputs: { written, salvaged: `${written.length} kept files copied back` },
+    summary: "Salvaged.",
+  };
 }
 export async function WriteCases(call: Call, salvaging = false) {
   const source = (await read(call, "/source.md")) ?? "";
   const lines = source.split("\n");
-  if (!salvaging && lines.includes(PAST_WRITE_DEADLINE)) await new Promise((resolve) => setTimeout(resolve, 120000));
+  if (!salvaging && lines.includes(PAST_WRITE_DEADLINE))
+    await new Promise((resolve) => setTimeout(resolve, 120000));
   const brief = (await read(call, "/model/brief.md")) ?? "";
   const reasonNow = /## How the previous visit ended\n\n(.*)/.exec(call.prompt)?.[1] ?? "";
   const asked = [...brief.matchAll(/^- (?:ERROR|warn) RULE NO CASE (\w+)\/(\w+): (\w+):/gm)];
   const cases: Record<string, any[]> = {};
-  const skip = lines.includes(NEVER_CASE) || (lines.includes(MISSES_CASE) && !/has no case of/.test(reasonNow));
+  const skip =
+    lines.includes(NEVER_CASE) ||
+    (lines.includes(MISSES_CASE) && !/has no case of/.test(reasonNow));
   for (const [, , leaf, event] of asked.slice(skip ? 1 : 0))
-    (cases[leaf] ??= []).some((c) => c.expect === event) || cases[leaf].push({ name: `the inputs ${event} needs`, forms: { head: { status: "answered", value: { days: 3 } } }, vars: { balance: 10 }, expect: event });
+    (cases[leaf] ??= []).some((c) => c.expect === event) ||
+      cases[leaf].push({
+        name: `the inputs ${event} needs`,
+        forms: { head: { status: "answered", value: { days: 3 } } },
+        vars: { balance: 10 },
+        expect: event,
+      });
   await put(call, "/out/processes/cases.json", cases);
-  const chartFault = lines.includes(FAULT) && Number(call.inputs.round ?? 1) === 1 ? { rules: ["Review:done"], reason: "Leave's Review: the lead's form is never answered on this path.", fix: "Route Review:done to HeadApproval." } : undefined;
-  return { outputs: { written: ["out/processes/cases.json"], ...(chartFault ? { chartFault } : {}) }, summary: `${Object.keys(cases).length} leaves given cases.` };
+  const chartFault =
+    lines.includes(FAULT) && Number(call.inputs.round ?? 1) === 1
+      ? {
+          rules: ["Review:done"],
+          reason: "Leave's Review: the lead's form is never answered on this path.",
+          fix: "Route Review:done to HeadApproval.",
+        }
+      : undefined;
+  return {
+    outputs: { written: ["out/processes/cases.json"], ...(chartFault ? { chartFault } : {}) },
+    summary: `${Object.keys(cases).length} leaves given cases.`,
+  };
 }

@@ -11,12 +11,20 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 
 export async function loadEngine() {
-  const cli = resolve(process.env.FSM_CLI ?? join(here, "../../../../packages/fsm.process/scripts/cli.mjs"));
+  const cli = resolve(
+    process.env.FSM_CLI ?? join(here, "../../../../packages/fsm.process/scripts/cli.mjs"),
+  );
   const src = resolve(dirname(cli), "../src/definitions");
-  if (!existsSync(join(src, "event-tables.ts"))) throw new Error(`engine sources not found beside the CLI (${src}): set FSM_CLI to the package's scripts/cli.mjs`);
+  if (!existsSync(join(src, "event-tables.ts")))
+    throw new Error(
+      `engine sources not found beside the CLI (${src}): set FSM_CLI to the package's scripts/cli.mjs`,
+    );
   const cache = resolve(process.env.ENGINE_CACHE ?? join(dirname(cli), "../tmp/layers"));
   const out = join(cache, "engine.mjs");
-  const newest = Math.max(statSync(join(src, "event-tables.ts")).mtimeMs, statSync(join(src, "index.ts")).mtimeMs);
+  const newest = Math.max(
+    statSync(join(src, "event-tables.ts")).mtimeMs,
+    statSync(join(src, "index.ts")).mtimeMs,
+  );
   const entry = join(cache, "engine-entry.ts");
   // evaluateEntry: cases.mjs walks routes (smoke.mjs's walker) for the data each route leaves at a leaf
   const text = [
@@ -24,7 +32,12 @@ export async function loadEngine() {
     `export { evaluateTable, evaluateEntry, tableContext } from ${JSON.stringify(join(src, "event-tables.ts"))};`,
     "",
   ].join("\n");
-  if (!existsSync(out) || statSync(out).mtimeMs < newest || !existsSync(entry) || readFileSync(entry, "utf8") !== text) {
+  if (
+    !existsSync(out) ||
+    statSync(out).mtimeMs < newest ||
+    !existsSync(entry) ||
+    readFileSync(entry, "utf8") !== text
+  ) {
     mkdirSync(cache, { recursive: true });
     writeFileSync(entry, text);
     const { bundleCli } = await import(pathToFileURL(cli).href);

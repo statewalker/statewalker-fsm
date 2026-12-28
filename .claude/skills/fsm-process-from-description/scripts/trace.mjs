@@ -100,7 +100,8 @@ function record(home, out, fixtures) {
     }
   };
   walk(join(run, "instances", "root", "data"), "");
-  for (const id of Object.keys(trace.instances)) if (id !== "root") walk(join(run, "instances", id, "data"), `${id}/`);
+  for (const id of Object.keys(trace.instances))
+    if (id !== "root") walk(join(run, "instances", id, "data"), `${id}/`);
   walk(join(run, "shared"), "shared/");
   if (fixtures) walk(fixtures, "fixtures/"); // the run's copy of the fakes, after the run
   writeFileSync(out, JSON.stringify(trace, null, 1));
@@ -192,11 +193,13 @@ function mismatches(path, trace) {
       if (file.slice(1) in trace.files) out.push(`files ${file}: exists`);
     } else
       for (const part of Array.isArray(text) ? text : [text]) {
-        const body = `\n${trace.files[file] ?? ""}`;   // a heading on the first line matches "\n# Title" too
+        const body = `\n${trace.files[file] ?? ""}`; // a heading on the first line matches "\n# Title" too
         if (!(file in trace.files)) out.push(`files ${file}: missing`);
         else if (part.startsWith("!")) {
-          if (body.includes(part.slice(1))) out.push(`files ${file}: contains ${JSON.stringify(part.slice(1))}`);
-        } else if (!body.includes(part)) out.push(`files ${file}: does not contain ${JSON.stringify(part)}`);
+          if (body.includes(part.slice(1)))
+            out.push(`files ${file}: contains ${JSON.stringify(part.slice(1))}`);
+        } else if (!body.includes(part))
+          out.push(`files ${file}: does not contain ${JSON.stringify(part)}`);
       }
   }
   for (const [key, text] of Object.entries(path.forms ?? {})) {
@@ -209,7 +212,8 @@ function mismatches(path, trace) {
     for (const part of Array.isArray(text) ? text : [text]) {
       const shown = (f) => `${f.message}\n${JSON.stringify(f.default ?? {})}`;
       if (!pick.length) out.push(`forms ${key}: never opened`);
-      else if (part.startsWith("!")) {   // "!text": opened, and none of the picked openings shows it (a cleared note)
+      else if (part.startsWith("!")) {
+        // "!text": opened, and none of the picked openings shows it (a cleared note)
         if (pick.some((f) => shown(f).includes(part.slice(1))))
           out.push(`forms ${key}: shows ${JSON.stringify(part.slice(1))}`);
       } else if (!pick.some((f) => shown(f).includes(part)))
@@ -263,7 +267,8 @@ function waits(home) {
     if (!s) return false;
     if (s.status !== "running") return false;
     for (const v of Object.values(s.stateData ?? {}))
-      for (const r of Object.values(v ?? {})) if (r?.type === "request" && r?.request?.status === "open") return false;
+      for (const r of Object.values(v ?? {}))
+        if (r?.type === "request" && r?.request?.status === "open") return false;
     if (JSON.stringify(s.stateData ?? {}).includes('"status":"open"')) return false;
     // Timers on the active chain: a leaf timeout, an after window, an at time.
     const path = s.machine?.path ?? [];
@@ -272,7 +277,13 @@ function waits(home) {
       if (i > 0) node = (node.states ?? []).find((x) => x.key === path[i]);
       if (!node) break;
       const leaf = i === path.length - 1;
-      const at = Object.keys(node.at ?? {}).some((p) => p.split(".").reduce((v, k) => (v && typeof v === "object" ? v[k] : undefined), s.variables ?? {}) != null);
+      const at = Object.keys(node.at ?? {}).some(
+        (p) =>
+          p
+            .split(".")
+            .reduce((v, k) => (v && typeof v === "object" ? v[k] : undefined), s.variables ?? {}) !=
+          null,
+      );
       if ((leaf && node.timeout) || Object.keys(node.after ?? {}).length || at) return false;
     }
     const jobs = join(dir, id, "jobs");

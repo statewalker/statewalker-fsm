@@ -11,7 +11,9 @@ import path from "node:path";
 
 const D = await import("/home/user/statewalker-fsm/packages/fsm.process/src/definitions/index.ts");
 const { normalizeChart, compileTable, chartVariableSchemas } = D;
-const ET = await import("/home/user/statewalker-fsm/packages/fsm.process/src/definitions/event-tables.ts");
+const ET = await import(
+  "/home/user/statewalker-fsm/packages/fsm.process/src/definitions/event-tables.ts"
+);
 const { evaluateTable, tableContext } = ET;
 
 const work = path.resolve(process.argv[2]);
@@ -23,7 +25,14 @@ const handCases = casesFile ? JSON.parse(fs.readFileSync(casesFile, "utf8")) : {
 const CAP = Number(process.env.CASE_CAP ?? 3000);
 const t0 = performance.now();
 
-const IMPURE = [/\bnow\b/, /timestamp\(/, /duration\(/, /state\.enteredAt/, /random/i, /\bgetSeconds|getHours|getDate/];
+const IMPURE = [
+  /\bnow\b/,
+  /timestamp\(/,
+  /duration\(/,
+  /state\.enteredAt/,
+  /random/i,
+  /\bgetSeconds|getHours|getDate/,
+];
 const ENGINE = new Set(["failed", "timedOut"]);
 
 // ---- material: stand-in rows, trace files and vars, path params
@@ -38,7 +47,9 @@ for (const p of fs.readdirSync(path.join(work, "processes"))) {
   const rows = JSON.parse(fs.readFileSync(f, "utf8"));
   for (const [state, rs] of Object.entries(rows)) {
     standinOutputs[state] = rs;
-    for (const r of rs) for (const [fp, txt] of Object.entries(r.files ?? {})) (standinFiles[fp] ??= new Set()).add(txt);
+    for (const r of rs)
+      for (const [fp, txt] of Object.entries(r.files ?? {}))
+        (standinFiles[fp] ??= new Set()).add(txt);
   }
 }
 const tdir = path.join(work, "logs", "check");
@@ -46,7 +57,8 @@ if (fs.existsSync(tdir))
   for (const f of fs.readdirSync(tdir).filter((f) => f.endsWith(".trace.json"))) {
     const t = JSON.parse(fs.readFileSync(path.join(tdir, f), "utf8"));
     traceVars.push(t.vars ?? {});
-    for (const [fp, txt] of Object.entries(t.files ?? {})) if (!fp.includes("/") && txt.length < 20000) (traceFiles[fp] ??= new Set()).add(txt);
+    for (const [fp, txt] of Object.entries(t.files ?? {}))
+      if (!fp.includes("/") && txt.length < 20000) (traceFiles[fp] ??= new Set()).add(txt);
   }
 const pdir = path.join(work, "paths");
 if (fs.existsSync(pdir))
@@ -80,14 +92,22 @@ const uniq = (xs) => {
 };
 
 function slotsOf(leaf, rules, params, schemas) {
-  const text = rules.map((r) => [r.when, ...Object.values(r.set ?? {}), r.reason ?? ""].join(" \n ")).join(" \n ");
+  const text = rules
+    .map((r) => [r.when, ...Object.values(r.set ?? {}), r.reason ?? ""].join(" \n "))
+    .join(" \n ");
   const slots = new Map(); // id -> { kind, keys, values[] }
   const slot = (id, kind, keys) => {
     if (!slots.has(id)) slots.set(id, { id, kind, keys, values: [] });
     return slots.get(id);
   };
   // forms
-  for (const m of text.matchAll(/forms\.(\w+)\.status/g)) slot(`form:${m[1]}`, "formStatus", [m[1]]).values.push("none", "answered", "declined", "expired");
+  for (const m of text.matchAll(/forms\.(\w+)\.status/g))
+    slot(`form:${m[1]}`, "formStatus", [m[1]]).values.push(
+      "none",
+      "answered",
+      "declined",
+      "expired",
+    );
   for (const m of text.matchAll(/forms\.(\w+)\.value((?:\.\w+)+)/g)) {
     const keys = m[2].slice(1).split(".");
     const s = slot(`form:${m[1]}.${keys.join(".")}`, "formValue", [m[1], ...keys]);
@@ -102,44 +122,59 @@ function slotsOf(leaf, rules, params, schemas) {
   for (const m of text.matchAll(/\b(vars|outputs)\.(\w+(?:\.\w+)*)/g)) {
     const keys = m[2].split(".");
     const s = slot(`${m[1]}:${keys.join(".")}`, "var", keys);
-    if (m[1] === "outputs" && keys[0] === "event") s.values.push(...new Set(rules.map((r) => r.event)), "other");
+    if (m[1] === "outputs" && keys[0] === "event")
+      s.values.push(...new Set(rules.map((r) => r.event)), "other");
     s.values.push(ABSENT);
   }
   for (const m of text.matchAll(/\bparams\.(\w+)/g)) {
     const s = slot(`param:${m[1]}`, "param", [m[1]]);
     const v = params[m[1]];
     s.values.push(v === undefined ? ABSENT : v, ABSENT);
-    if (v && typeof v === "object" && !Array.isArray(v)) s.values.push(Object.fromEntries(Object.entries(v).slice(1)));
+    if (v && typeof v === "object" && !Array.isArray(v))
+      s.values.push(Object.fromEntries(Object.entries(v).slice(1)));
     if (typeof v === "number") s.values.push(v - 1, v + 1);
   }
   // parsed file fields and file presence
-  for (const m of text.matchAll(/parse\(files\["([^"]+)"\]\)((?:\.\w+)+)/g)) slot(`file:${m[1]}`, "file", [m[1]]);
+  for (const m of text.matchAll(/parse\(files\["([^"]+)"\]\)((?:\.\w+)+)/g))
+    slot(`file:${m[1]}`, "file", [m[1]]);
   for (const m of text.matchAll(/files\["([^"]+)"\]/g)) slot(`file:${m[1]}`, "file", [m[1]]);
   for (const m of text.matchAll(/"([^"]+)" in files/g)) slot(`file:${m[1]}`, "file", [m[1]]);
   if (/\bchildren\b/.test(text)) slot("children", "children", []);
   // literals compared with each slot
   const bind = (expr) => {
     let m;
-    if ((m = /^forms\.(\w+)\.value((?:\.\w+)+)$/.exec(expr))) return `form:${m[1]}.${m[2].slice(1)}`;
+    if ((m = /^forms\.(\w+)\.value((?:\.\w+)+)$/.exec(expr)))
+      return `form:${m[1]}.${m[2].slice(1)}`;
     if ((m = /^(vars|outputs)\.(\w+(?:\.\w+)*)$/.exec(expr))) return `${m[1]}:${m[2]}`;
     return undefined;
   };
   const ACC = String.raw`((?:forms|vars|outputs)\.\w+(?:\.\w+)*)`;
   for (const m of text.matchAll(new RegExp(`${ACC}\\s*(?:==|!=)\\s*${LIT}`, "g"))) {
     const id = bind(m[1]);
-    if (id && slots.has(id)) slots.get(id).values.push(litVal(m[2]), ...(typeof litVal(m[2]) === "string" ? [`${litVal(m[2])}~`] : []));
+    if (id && slots.has(id))
+      slots
+        .get(id)
+        .values.push(
+          litVal(m[2]),
+          ...(typeof litVal(m[2]) === "string" ? [`${litVal(m[2])}~`] : []),
+        );
   }
   for (const m of text.matchAll(new RegExp(`${ACC}\\s+in\\s+\\[([^\\]]*)\\]`, "g"))) {
     const id = bind(m[1]);
-    if (id && slots.has(id)) for (const l of m[2].matchAll(new RegExp(LIT, "g"))) slots.get(id).values.push(litVal(l[1]));
+    if (id && slots.has(id))
+      for (const l of m[2].matchAll(new RegExp(LIT, "g"))) slots.get(id).values.push(litVal(l[1]));
     if (id && slots.has(id)) slots.get(id).values.push("other");
   }
-  for (const m of text.matchAll(new RegExp(`${ACC}\\s*(<=|>=|<|>)\\s*(params\\.\\w+|-?\\d+)`, "g"))) {
+  for (const m of text.matchAll(
+    new RegExp(`${ACC}\\s*(<=|>=|<|>)\\s*(params\\.\\w+|-?\\d+)`, "g"),
+  )) {
     const id = bind(m[1]);
     const b = m[3].startsWith("params.") ? Number(params[m[3].slice(7)] ?? 0) : Number(m[3]);
     if (id && slots.has(id)) slots.get(id).values.push(b - 1, b, b + 1);
   }
-  for (const m of text.matchAll(new RegExp(`${ACC}\\s*(?:==|!=)\\s*(vars|params)\\.(\\w+(?:\\.\\w+)*)`, "g"))) {
+  for (const m of text.matchAll(
+    new RegExp(`${ACC}\\s*(?:==|!=)\\s*(vars|params)\\.(\\w+(?:\\.\\w+)*)`, "g"),
+  )) {
     // compared with another value: take that value too, so equality can hold
     const id = bind(m[1]);
     const other = m[2] === "params" ? m[3].split(".").reduce((o, k) => o?.[k], params) : undefined;
@@ -161,12 +196,18 @@ function slotsOf(leaf, rules, params, schemas) {
     const base = [...(standinFiles[s.keys[0]] ?? []), ...(traceFiles[s.keys[0]] ?? [])];
     const written = (leaf.write ?? []).some((w) => w.path === JSON.stringify(s.keys[0]));
     const vals = [...(written ? [] : [ABSENT]), "", ...base.slice(0, 6)];
-    const re = new RegExp(`parse\\(files\\["${s.keys[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"\\]\\)((?:\\.\\w+)+)\\s*(?:==|!=)\\s*${LIT}`, "g");
+    const re = new RegExp(
+      `parse\\(files\\["${s.keys[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"\\]\\)((?:\\.\\w+)+)\\s*(?:==|!=)\\s*${LIT}`,
+      "g",
+    );
     for (const m of text.matchAll(re)) {
       const keys = m[1].slice(1).split(".");
       for (const b of base.slice(0, 3)) {
         try {
-          for (const v of [litVal(m[2]), typeof litVal(m[2]) === "string" ? "other" : !litVal(m[2])]) {
+          for (const v of [
+            litVal(m[2]),
+            typeof litVal(m[2]) === "string" ? "other" : !litVal(m[2]),
+          ]) {
             const j = JSON.parse(b);
             setPath(j, keys, v);
             vals.push(JSON.stringify(j));
@@ -189,8 +230,12 @@ function slotsOf(leaf, rules, params, schemas) {
     if (s.kind !== "formValue") continue;
     const en = leaf.asks?.[s.keys[0]]?.schema?.properties?.[s.keys[1]]?.enum;
     if (!en) continue;
-    const re = new RegExp(`forms\\.${s.keys[0]}\\.value\\.${s.keys[1]}\\s*(?:==|!=)\\s*("(?:[^"\\\\]|\\\\.)*")`, "g");
-    for (const m of text.matchAll(re)) if (!en.includes(litVal(m[1]))) outside.push(`${s.id} == ${m[1]} (enum ${en.join("|")})`);
+    const re = new RegExp(
+      `forms\\.${s.keys[0]}\\.value\\.${s.keys[1]}\\s*(?:==|!=)\\s*("(?:[^"\\\\]|\\\\.)*")`,
+      "g",
+    );
+    for (const m of text.matchAll(re))
+      if (!en.includes(litVal(m[1]))) outside.push(`${s.id} == ${m[1]} (enum ${en.join("|")})`);
     s.values = s.values.filter((v) => v === ABSENT || en.includes(v));
   }
   slotsOf.outside = outside;
@@ -199,10 +244,19 @@ function slotsOf(leaf, rules, params, schemas) {
 
 function childrenCases(leaf, childEnds) {
   const ends = [...childEnds, ""];
-  const one = (status, end) => ({ key: "c", status, end, process: leaf.spawn?.process ?? "", parameters: {} });
+  const one = (status, end) => ({
+    key: "c",
+    status,
+    end,
+    process: leaf.spawn?.process ?? "",
+    parameters: {},
+  });
   const out = [[]];
-  for (const st of ["pending", "done", "failed"]) for (const e of st === "done" ? ends : st === "failed" ? ["", "failed"] : [""]) out.push([one(st, e)]);
-  for (const e1 of ends) for (const e2 of ends) out.push([one("done", e1), { ...one("done", e2), key: "c2" }]);
+  for (const st of ["pending", "done", "failed"])
+    for (const e of st === "done" ? ends : st === "failed" ? ["", "failed"] : [""])
+      out.push([one(st, e)]);
+  for (const e1 of ends)
+    for (const e2 of ends) out.push([one("done", e1), { ...one("done", e2), key: "c2" }]);
   out.push([one("done", ends[0]), { ...one("pending", ""), key: "c2" }]);
   return out;
 }
@@ -222,7 +276,8 @@ function* combos(slots, cap) {
   }
   // and the "diagonals": each slot through each value, the others at their first non-absent value
   for (let s = 0; s < slots.length; s++)
-    for (let v = 0; v < radix[s]; v++) yield radix.map((r, j) => (j === s ? v : Math.min(1, r - 1)));
+    for (let v = 0; v < radix[s]; v++)
+      yield radix.map((r, j) => (j === s ? v : Math.min(1, r - 1)));
 }
 
 function buildData(leaf, slots, pick, base) {
@@ -242,7 +297,8 @@ function buildData(leaf, slots, pick, base) {
       v = keys.reduce((o, k) => o?.[k], root === "params" ? base.params : data.vars);
       if (v === undefined) v = ABSENT;
     }
-    if (s.kind === "formStatus") data.forms[s.keys[0]] = { status: v, value: data.forms[s.keys[0]]?.value ?? {}, reason: "" };
+    if (s.kind === "formStatus")
+      data.forms[s.keys[0]] = { status: v, value: data.forms[s.keys[0]]?.value ?? {}, reason: "" };
     else if (s.kind === "formValue") {
       data.forms[s.keys[0]] ??= { status: "answered", value: {}, reason: "" };
       setPath(data.forms[s.keys[0]].value, s.keys.slice(1), v);
@@ -262,14 +318,18 @@ for (const p of fs.readdirSync(path.join(work, "processes"))) {
   const f = path.join(work, "processes", p, "process.fsm.json");
   if (!fs.existsSync(f)) continue;
   const { chart } = normalizeChart(JSON.parse(fs.readFileSync(f, "utf8")));
-  const manifest = JSON.parse(fs.readFileSync(path.join(work, "processes", p, "process.json"), "utf8"));
-  const prompts = fs.existsSync(path.join(work, "processes", p, "prompts")) ? fs.readdirSync(path.join(work, "processes", p, "prompts")).map((x) => x.replace(/\.md$/, "")) : [];
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(work, "processes", p, "process.json"), "utf8"),
+  );
+  const prompts = fs.existsSync(path.join(work, "processes", p, "prompts"))
+    ? fs.readdirSync(path.join(work, "processes", p, "prompts")).map((x) => x.replace(/\.md$/, ""))
+    : [];
   charts[chart.key] = { chart, manifest, prompts };
 }
 // child ends: every event that leaves a child's root to "" (its walk's ends, here read off the root's transitions)
 const endsOf = (chart) => (chart.transitions ?? []).filter((t) => t[2] === "").map((t) => t[1]);
 
-let totals = { leaves: 0, cases: 0, evaluations: 0 };
+const totals = { leaves: 0, cases: 0, evaluations: 0 };
 // Variables set on every route into a leaf (layer 1's routes + the rules' set and the agents' declared outputs): a
 // must-assigned fixpoint, so a case never leaves out a variable no reachable run can lack.
 const mustIn = {}; // "Proc/Leaf" -> Set
@@ -278,14 +338,19 @@ if (routesFile) {
   for (const [pname, o] of Object.entries(R.processes)) {
     const { chart, manifest } = charts[pname];
     const byKey = {};
-    const idx = (s) => { byKey[s.key] = s; (s.states ?? []).forEach(idx); };
+    const idx = (s) => {
+      byKey[s.key] = s;
+      (s.states ?? []).forEach(idx);
+    };
     idx(chart);
     const assigned = (leafKey, ev) => {
       const s = byKey[leafKey];
       const out = new Set();
-      for (const r of s?.table ?? []) if (r.event === ev) for (const k of Object.keys(r.set ?? {})) out.add(k);
+      for (const r of s?.table ?? [])
+        if (r.event === ev) for (const k of Object.keys(r.set ?? {})) out.add(k);
       for (const v of s?.outputs?.variables ?? []) out.add(v.name);
-      for (const f of s?.outputs?.files ?? []) if (f.required !== false && !(s.table ?? []).length === false) out.add(`file:${f.path}`); // written, and checked by the rule that fired
+      for (const f of s?.outputs?.files ?? [])
+        if (f.required !== false && !(s.table ?? []).length === false) out.add(`file:${f.path}`); // written, and checked by the rule that fired
       if (s?.spawn?.into) out.add(s.spawn.into);
       return out;
     };
@@ -293,7 +358,10 @@ if (routesFile) {
     const preds = {}; // leaf -> [[predLeaf, ev]]
     let first;
     for (const rt of o.routeList) {
-      const leaves = rt.route.map((p) => { const [a, ev] = [p.slice(0, p.lastIndexOf(":")), p.slice(p.lastIndexOf(":") + 1)]; return [a.split("/").at(-1), ev]; });
+      const leaves = rt.route.map((p) => {
+        const [a, ev] = [p.slice(0, p.lastIndexOf(":")), p.slice(p.lastIndexOf(":") + 1)];
+        return [a.split("/").at(-1), ev];
+      });
       first ??= leaves[0][0];
       for (let i = 1; i < leaves.length; i++) (preds[leaves[i][0]] ??= []).push(leaves[i - 1]);
     }
@@ -310,16 +378,29 @@ if (routesFile) {
           const out = new Set([...IN[p], ...assigned(p, ev)]);
           acc = acc === null ? out : new Set([...acc].filter((x) => out.has(x)));
         }
-        if (acc && (IN[l] === null || acc.size !== IN[l].size)) { IN[l] = acc; changed = true; }
+        if (acc && (IN[l] === null || acc.size !== IN[l].size)) {
+          IN[l] = acc;
+          changed = true;
+        }
       }
     }
     for (const [l, set] of Object.entries(IN)) if (set) mustIn[`${pname}/${l}`] = set;
   }
 }
 for (const [pname, { chart, manifest, prompts }] of Object.entries(charts)) {
-  const defaults = Object.fromEntries(Object.entries(manifest.parameters?.properties ?? {}).map(([k, v]) => [k, v.default]).filter(([, v]) => v !== undefined));
-  const rootName = pathParams.length ? JSON.parse(fs.readFileSync(path.join(pdir, fs.readdirSync(pdir)[0]), "utf8")).process : Object.keys(charts)[0];
-  const params = { ...defaults, ...(pname === rootName ? pathParams[0] ?? {} : {}), ...(handCases._params?.[pname] ?? {}) };
+  const defaults = Object.fromEntries(
+    Object.entries(manifest.parameters?.properties ?? {})
+      .map(([k, v]) => [k, v.default])
+      .filter(([, v]) => v !== undefined),
+  );
+  const rootName = pathParams.length
+    ? JSON.parse(fs.readFileSync(path.join(pdir, fs.readdirSync(pdir)[0]), "utf8")).process
+    : Object.keys(charts)[0];
+  const params = {
+    ...defaults,
+    ...(pname === rootName ? (pathParams[0] ?? {}) : {}),
+    ...(handCases._params?.[pname] ?? {}),
+  };
   const leaves = [];
   const walk = (s, parent) => {
     if (s.table) leaves.push({ s, parent });
@@ -328,32 +409,70 @@ for (const [pname, { chart, manifest, prompts }] of Object.entries(charts)) {
   walk(chart);
   for (const { s: leaf, parent } of leaves) {
     const agent = prompts.includes(leaf.key);
-    const { table, problems } = compileTable({ state: leaf, agent, parameters: manifest.parameters, variables: chartVariableSchemas(chart), constants: chart.constants });
-    const r = { process: pname, kind: agent ? "agent" : leaf.asks ? "form" : leaf.spawn ? "join" : "decision", rules: leaf.table.length, problems: problems.map((p) => `${p.where}: ${p.message}`) };
+    const { table, problems } = compileTable({
+      state: leaf,
+      agent,
+      parameters: manifest.parameters,
+      variables: chartVariableSchemas(chart),
+      constants: chart.constants,
+    });
+    const r = {
+      process: pname,
+      kind: agent ? "agent" : leaf.asks ? "form" : leaf.spawn ? "join" : "decision",
+      rules: leaf.table.length,
+      problems: problems.map((p) => `${p.where}: ${p.message}`),
+    };
     report.leaves[`${pname}/${leaf.key}`] = r;
     if (!table) continue;
     totals.leaves++;
-    const exprs = [...leaf.table.flatMap((x) => [x.when, ...Object.values(x.set ?? {}), x.reason ?? ""])];
+    const exprs = [
+      ...leaf.table.flatMap((x) => [x.when, ...Object.values(x.set ?? {}), x.reason ?? ""]),
+    ];
     r.impure = exprs.filter((e) => IMPURE.some((re) => re.test(e))).map((e) => e.slice(0, 80));
-    const outEvents = (parent?.transitions ?? []).filter((t) => t[0] === leaf.key && !ENGINE.has(t[1])).map((t) => t[1]);
+    const outEvents = (parent?.transitions ?? [])
+      .filter((t) => t[0] === leaf.key && !ENGINE.has(t[1]))
+      .map((t) => t[1]);
     const ruleEvents = [...new Set(leaf.table.map((x) => x.event))];
     const slots = slotsOf(leaf, leaf.table, params, table.schemas);
     const must = mustIn[`${pname}/${leaf.key}`];
-    if (must) for (const sl of slots) if (sl.kind === "file" && must.has(`file:${sl.keys[0]}`)) {
-      const kept = sl.values.filter((v) => v !== ABSENT && v !== "");
-      if (kept.length) sl.values = kept;
-    }
-    if (must) for (const sl of slots) if ((sl.kind === "var" && sl.id.startsWith("vars:") && must.has(sl.keys[0]) && sl.keys.length === 1) || (sl.kind === "param" && must.has(sl.keys[0]) && params[sl.keys[0]] !== undefined)) {
-        sl.values = sl.values.filter((v) => v !== ABSENT);
-        if (!sl.values.length) {
-          const sch = chartVariableSchemas(chart)[sl.keys[0]];
-          sl.values = [sch?.type === "boolean" ? false : sch?.type === "number" || sch?.type === "integer" ? 0 : sch?.type === "object" ? {} : sch?.type === "array" ? [] : ""];
+    if (must)
+      for (const sl of slots)
+        if (sl.kind === "file" && must.has(`file:${sl.keys[0]}`)) {
+          const kept = sl.values.filter((v) => v !== ABSENT && v !== "");
+          if (kept.length) sl.values = kept;
         }
-      }
+    if (must)
+      for (const sl of slots)
+        if (
+          (sl.kind === "var" &&
+            sl.id.startsWith("vars:") &&
+            must.has(sl.keys[0]) &&
+            sl.keys.length === 1) ||
+          (sl.kind === "param" && must.has(sl.keys[0]) && params[sl.keys[0]] !== undefined)
+        ) {
+          sl.values = sl.values.filter((v) => v !== ABSENT);
+          if (!sl.values.length) {
+            const sch = chartVariableSchemas(chart)[sl.keys[0]];
+            sl.values = [
+              sch?.type === "boolean"
+                ? false
+                : sch?.type === "number" || sch?.type === "integer"
+                  ? 0
+                  : sch?.type === "object"
+                    ? {}
+                    : sch?.type === "array"
+                      ? []
+                      : "",
+            ];
+          }
+        }
     const childEnds = leaf.spawn ? endsOf(charts[leaf.spawn.process]?.chart ?? {}) : [];
     for (const sl of slots) if (sl.kind === "children") sl.values = childrenCases(leaf, childEnds);
 
-    const bases = (traceVars.length ? traceVars.slice(0, 3) : [{}]).map((v) => ({ vars: v, params }));
+    const bases = (traceVars.length ? traceVars.slice(0, 3) : [{}]).map((v) => ({
+      vars: v,
+      params,
+    }));
     r.literalOutsideEnum = slotsOf.outside;
     r.slots = slots.map((x) => `${x.id}×${x.values.length}`);
     const produced = {};
@@ -361,7 +480,10 @@ for (const [pname, { chart, manifest, prompts }] of Object.entries(charts)) {
     const firstCount = new Array(leaf.table.length).fill(0);
     const overlaps = new Map();
     const setErr = new Map();
-    let gaps = 0, gapStall = 0, nondet = 0, gapDecline = 0;
+    let gaps = 0,
+      gapStall = 0,
+      nondet = 0,
+      gapDecline = 0;
     const gapExamples = [];
     let n = 0;
     const evalCase = (data, label) => {
@@ -401,33 +523,68 @@ for (const [pname, { chart, manifest, prompts }] of Object.entries(charts)) {
       }
       if (first < 0) {
         gaps++;
-        const settled = !Object.values(data.forms).some((f) => f.status === "none" || f.status === "open") && !(data.children ?? []).some((c) => c.status === "pending" || c.status === "running");
+        const settled =
+          !Object.values(data.forms).some((f) => f.status === "none" || f.status === "open") &&
+          !(data.children ?? []).some((c) => c.status === "pending" || c.status === "running");
         if (r.kind === "decision" || (r.kind === "join" && data.children.length && settled)) {
           gapStall++;
-          if (gapExamples.length < 2) gapExamples.push(label ?? JSON.stringify({ vars: data.vars, files: Object.keys(data.files), children: data.children.map((c) => `${c.status}:${c.end}`) }).slice(0, 300));
+          if (gapExamples.length < 2)
+            gapExamples.push(
+              label ??
+                JSON.stringify({
+                  vars: data.vars,
+                  files: Object.keys(data.files),
+                  children: data.children.map((c) => `${c.status}:${c.end}`),
+                }).slice(0, 300),
+            );
         }
-        if (r.kind === "form" && Object.values(data.forms).some((f) => f.status === "declined")) gapDecline++;
+        if (r.kind === "form" && Object.values(data.forms).some((f) => f.status === "declined"))
+          gapDecline++;
       }
       return ev;
     };
-    for (const base of bases) for (const pick of combos(slots, Math.ceil(CAP / bases.length))) evalCase(buildData(leaf, slots, pick, base));
+    for (const base of bases)
+      for (const pick of combos(slots, Math.ceil(CAP / bases.length)))
+        evalCase(buildData(leaf, slots, pick, base));
     // rule-directed: for each rule, every slot at the literal the rule compares it with (==, in), then each slot varied
     for (const rule of leaf.table) {
-      const want = slots.map((sl) => {
-        const acc = sl.kind === "formValue" ? `forms.${sl.keys[0]}.value.${sl.keys.slice(1).join(".")}` : sl.kind === "formStatus" ? `forms.${sl.keys[0]}.status` : sl.kind === "var" ? `${sl.id.split(":")[0]}.${sl.keys.join(".")}` : null;
-        if (!acc) return Math.min(1, sl.values.length - 1);
-        const esc = acc.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const m = new RegExp(`(?<![!\\w.])${esc}\\s*==\\s*${LIT}`).exec(rule.when) ?? new RegExp(`(?<![!\\w.])${esc}\\s+in\\s+\\[\\s*${LIT}`).exec(rule.when);
-        if (m) {
-          const i = sl.values.findIndex((v) => JSON.stringify(v) === JSON.stringify(litVal(m[1])));
-          if (i >= 0) return i;
-        }
-        if (sl.kind === "formStatus") return sl.values.indexOf("answered");
-        return sl.values.findIndex((v) => v !== ABSENT && v !== "" && v !== "other");
-      }).map((i) => Math.max(0, i));
+      const want = slots
+        .map((sl) => {
+          const acc =
+            sl.kind === "formValue"
+              ? `forms.${sl.keys[0]}.value.${sl.keys.slice(1).join(".")}`
+              : sl.kind === "formStatus"
+                ? `forms.${sl.keys[0]}.status`
+                : sl.kind === "var"
+                  ? `${sl.id.split(":")[0]}.${sl.keys.join(".")}`
+                  : null;
+          if (!acc) return Math.min(1, sl.values.length - 1);
+          const esc = acc.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const m =
+            new RegExp(`(?<![!\\w.])${esc}\\s*==\\s*${LIT}`).exec(rule.when) ??
+            new RegExp(`(?<![!\\w.])${esc}\\s+in\\s+\\[\\s*${LIT}`).exec(rule.when);
+          if (m) {
+            const i = sl.values.findIndex(
+              (v) => JSON.stringify(v) === JSON.stringify(litVal(m[1])),
+            );
+            if (i >= 0) return i;
+          }
+          if (sl.kind === "formStatus") return sl.values.indexOf("answered");
+          return sl.values.findIndex((v) => v !== ABSENT && v !== "" && v !== "other");
+        })
+        .map((i) => Math.max(0, i));
       for (const base of bases) {
         evalCase(buildData(leaf, slots, want, base));
-        for (let j = 0; j < slots.length; j++) for (let v = 0; v < slots[j].values.length; v++) evalCase(buildData(leaf, slots, want.map((w, k) => (k === j ? v : w)), base));
+        for (let j = 0; j < slots.length; j++)
+          for (let v = 0; v < slots[j].values.length; v++)
+            evalCase(
+              buildData(
+                leaf,
+                slots,
+                want.map((w, k) => (k === j ? v : w)),
+                base,
+              ),
+            );
       }
     }
     // stand-in rows as cases (agent states): their claimed event is what the row expects
@@ -437,23 +594,40 @@ for (const [pname, { chart, manifest, prompts }] of Object.entries(charts)) {
       if (typeof x === "string") {
         const whole = /^\{\{inputs\.([\w.]+)\}\}$/.exec(x);
         if (whole) return whole[1].split(".").reduce((o, k) => o?.[k], inputs);
-        return x.replace(/\{\{inputs\.([\w.]+)\}\}/g, (_, p) => String(p.split(".").reduce((o, k) => o?.[k], inputs) ?? ""));
+        return x.replace(/\{\{inputs\.([\w.]+)\}\}/g, (_, p) =>
+          String(p.split(".").reduce((o, k) => o?.[k], inputs) ?? ""),
+        );
       }
       if (Array.isArray(x)) return x.map((y) => expand(y, inputs));
-      if (x && typeof x === "object") return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, expand(v, inputs)]));
+      if (x && typeof x === "object")
+        return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, expand(v, inputs)]));
       return x;
     };
     for (const row0 of standinOutputs[leaf.key] ?? []) {
       for (const base of allBases) {
         const row = expand(row0, { ...params, ...base.vars });
-        const data = { vars: { ...clone(base.params), ...clone(base.vars), ...(row.outputs ?? {}) }, files: { ...(row.files ?? {}) }, forms: {}, children: [], shared: {}, state: { visit: row.attempt ?? 1, enteredAt: 0, key: leaf.key, reason: "" } };
+        const data = {
+          vars: { ...clone(base.params), ...clone(base.vars), ...(row.outputs ?? {}) },
+          files: { ...(row.files ?? {}) },
+          forms: {},
+          children: [],
+          shared: {},
+          state: { visit: row.attempt ?? 1, enteredAt: 0, key: leaf.key, reason: "" },
+        };
         sr.push(`${row.summary ?? row.outputs?.event ?? "row"} → ${evalCase(data)}`);
       }
     }
     // hand-written (or agent-written) cases
     const hc = [];
     for (const c of handCases[leaf.key] ?? []) {
-      const data = { vars: { ...params, ...(c.vars ?? {}) }, files: { ...(c.files ?? {}) }, forms: c.forms ?? {}, children: c.children ?? [], shared: c.shared ?? {}, state: { visit: c.visit ?? 1, enteredAt: 0, key: leaf.key, reason: "" } };
+      const data = {
+        vars: { ...params, ...(c.vars ?? {}) },
+        files: { ...(c.files ?? {}) },
+        forms: c.forms ?? {},
+        children: c.children ?? [],
+        shared: c.shared ?? {},
+        state: { visit: c.visit ?? 1, enteredAt: 0, key: leaf.key, reason: "" },
+      };
       for (const f of Object.values(data.forms)) f.reason ??= "";
       const got = evalCase(data, c.name);
       hc.push({ name: c.name, expect: c.expect, got, ok: got === c.expect });
@@ -463,9 +637,16 @@ for (const [pname, { chart, manifest, prompts }] of Object.entries(charts)) {
       cases: n,
       outEvents,
       produced,
-      missingEvents: [...new Set([...outEvents, ...ruleEvents])].filter((e) => !produced[e] && !["revise", "reask", "checkFailed"].includes(e) && e !== leaf.rounds?.onExhausted),
+      missingEvents: [...new Set([...outEvents, ...ruleEvents])].filter(
+        (e) =>
+          !produced[e] &&
+          !["revise", "reask", "checkFailed"].includes(e) &&
+          e !== leaf.rounds?.onExhausted,
+      ),
       neverHolds: leaf.table.map((x, i) => (holdsCount[i] ? null : x.event)).filter(Boolean),
-      shadowed: leaf.table.map((x, i) => (holdsCount[i] && !firstCount[i] ? x.event : null)).filter(Boolean),
+      shadowed: leaf.table
+        .map((x, i) => (holdsCount[i] && !firstCount[i] ? x.event : null))
+        .filter(Boolean),
       overlaps: Object.fromEntries(overlaps),
       gaps,
       setErrors: Object.fromEntries(setErr),
@@ -483,16 +664,26 @@ for (const [k, r] of Object.entries(report.leaves)) {
   const flags = [];
   if (r.problems?.length) flags.push(`PROBLEMS ${r.problems.join("; ")}`);
   if (r.impure?.length) flags.push(`IMPURE ${r.impure.join(" | ")}`);
-  if (r.literalOutsideEnum?.length) flags.push(`LITERAL OUTSIDE ENUM ${r.literalOutsideEnum.join("; ")}`);
+  if (r.literalOutsideEnum?.length)
+    flags.push(`LITERAL OUTSIDE ENUM ${r.literalOutsideEnum.join("; ")}`);
   if (r.missingEvents?.length) flags.push(`NO CASE FOR ${r.missingEvents.join(",")}`);
   if (r.neverHolds?.length) flags.push(`NEVER HOLDS ${r.neverHolds.join(",")}`);
   if (r.shadowed?.length) flags.push(`SHADOWED ${r.shadowed.join(",")}`);
   if (r.gapStall) flags.push(`STALL ${r.gapStall}/${r.cases} e.g. ${r.gapExamples[0]}`);
   if (r.gapDecline) flags.push(`DECLINE RE-ASKED ${r.gapDecline}`);
-  if (r.setErrors && Object.keys(r.setErrors).length) flags.push(`WHEN HOLDS BUT SET FAILS ${JSON.stringify(r.setErrors)}`);
+  if (r.setErrors && Object.keys(r.setErrors).length)
+    flags.push(`WHEN HOLDS BUT SET FAILS ${JSON.stringify(r.setErrors)}`);
   if (r.nondeterministic) flags.push(`NONDET ${r.nondeterministic}`);
-  if (r.handCases?.some((c) => !c.ok)) flags.push(`HAND CASES FAIL ${r.handCases.filter((c) => !c.ok).map((c) => `${c.name}: want ${c.expect} got ${c.got}`).join("; ")}`);
-  console.log(`${k} [${r.kind}] rules ${r.rules} cases ${r.cases ?? 0} → ${JSON.stringify(r.produced ?? {})} overlaps ${JSON.stringify(r.overlaps ?? {})}${flags.length ? `\n    ${flags.join("\n    ")}` : ""}`);
+  if (r.handCases?.some((c) => !c.ok))
+    flags.push(
+      `HAND CASES FAIL ${r.handCases
+        .filter((c) => !c.ok)
+        .map((c) => `${c.name}: want ${c.expect} got ${c.got}`)
+        .join("; ")}`,
+    );
+  console.log(
+    `${k} [${r.kind}] rules ${r.rules} cases ${r.cases ?? 0} → ${JSON.stringify(r.produced ?? {})} overlaps ${JSON.stringify(r.overlaps ?? {})}${flags.length ? `\n    ${flags.join("\n    ")}` : ""}`,
+  );
 }
 console.log(JSON.stringify(report.totals));
 if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify(report, null, 1));

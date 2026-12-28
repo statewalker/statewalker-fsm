@@ -476,7 +476,9 @@ describe("validating declared entries (E1, B2)", () => {
       errors(
         library({
           outputs: { files: [{ path: "doc.md" }] },
-          write: [{ path: '"doc.md"', content: 'join(["a"].map(i, shared["s/" + i + ".md"]), "")' }],
+          write: [
+            { path: '"doc.md"', content: 'join(["a"].map(i, shared["s/" + i + ".md"]), "")' },
+          ],
         }),
       ),
     ).toEqual([]);

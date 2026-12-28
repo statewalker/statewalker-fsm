@@ -19,9 +19,29 @@ const named = ["--routes", "--cases", "--paths-needed"].filter((f) => argv.inclu
 const want = (f) => !named.length || named.includes(f);
 const out = argv.includes("--out") ? resolve(argv[argv.indexOf("--out") + 1]) : undefined;
 if (out) mkdirSync(out, { recursive: true });
-const save = (name, data) => out && writeFileSync(join(out, name), `${JSON.stringify(data, null, 1)}\n`);
+const save = (name, data) =>
+  out && writeFileSync(join(out, name), `${JSON.stringify(data, null, 1)}\n`);
 // routes.json without every route (each process's covering routes, its loops and the pairs no trace takes)
-const compact = (r) => ({ findings: r.findings, traces: r.traces, processes: Object.fromEntries(Object.entries(r.processes).map(([n, o]) => [n, { pairs: o.pairs, reachablePairs: o.reachablePairs, ends: o.ends, routes: o.routes.length, cover: o.cover, coverWithFailures: o.coverWithFailures, cycles: o.cycles, traces: o.traces, unproved: o.unproved }])) });
+const compact = (r) => ({
+  findings: r.findings,
+  traces: r.traces,
+  processes: Object.fromEntries(
+    Object.entries(r.processes).map(([n, o]) => [
+      n,
+      {
+        pairs: o.pairs,
+        reachablePairs: o.reachablePairs,
+        ends: o.ends,
+        routes: o.routes.length,
+        cover: o.cover,
+        coverWithFailures: o.coverWithFailures,
+        cycles: o.cycles,
+        traces: o.traces,
+        unproved: o.unproved,
+      },
+    ]),
+  ),
+});
 let status = 0;
 let loaded;
 try {
@@ -37,17 +57,33 @@ if (argv.includes("--replay-only")) {
   const mism = routes.findings.filter((f) => f.kind === "REPLAY");
   for (const f of mism) console.log(findingLine(f));
   for (const [n, o] of Object.entries(routes.processes))
-    if (o.traces && o.unproved.length) console.log(`  unproved  ${n}: ${o.unproved.length} of ${o.reachablePairs} pair(s) no path's trace takes, each on a covering route: ${o.unproved.map((p) => p.slice(n.length + 1)).slice(0, 12).join(", ")}${o.unproved.length > 12 ? " …" : ""}`);
+    if (o.traces && o.unproved.length)
+      console.log(
+        `  unproved  ${n}: ${o.unproved.length} of ${o.reachablePairs} pair(s) no path's trace takes, each on a covering route: ${o.unproved
+          .map((p) => p.slice(n.length + 1))
+          .slice(0, 12)
+          .join(", ")}${o.unproved.length > 12 ? " …" : ""}`,
+      );
   save("routes.json", compact(routes));
   process.exit(mism.length ? 1 : 0);
 }
 if (want("--routes")) {
   for (const f of routes.findings) console.log(findingLine(f));
-  const facts = Object.entries(routes.processes).map(([n, o]) => `${n} ${o.reachablePairs} pairs, ${o.cover.length} covering routes`);
-  console.log(`routes: ${routes.findings.length ? `${routes.findings.length} finding(s)` : "ok"} (${facts.join("; ")}${routes.traces ? `; ${routes.traces} traces replayed` : ""}; ${Math.round(performance.now() - t)} ms)`);
+  const facts = Object.entries(routes.processes).map(
+    ([n, o]) => `${n} ${o.reachablePairs} pairs, ${o.cover.length} covering routes`,
+  );
+  console.log(
+    `routes: ${routes.findings.length ? `${routes.findings.length} finding(s)` : "ok"} (${facts.join("; ")}${routes.traces ? `; ${routes.traces} traces replayed` : ""}; ${Math.round(performance.now() - t)} ms)`,
+  );
   if (routes.traces)
     for (const [n, o] of Object.entries(routes.processes))
-      if (o.traces && o.unproved.length) console.log(`  unproved  ${n}: ${o.unproved.length} pair(s) no path's trace takes (on the covering routes): ${o.unproved.map((p) => p.slice(n.length + 1)).slice(0, 12).join(", ")}${o.unproved.length > 12 ? " …" : ""}`);
+      if (o.traces && o.unproved.length)
+        console.log(
+          `  unproved  ${n}: ${o.unproved.length} pair(s) no path's trace takes (on the covering routes): ${o.unproved
+            .map((p) => p.slice(n.length + 1))
+            .slice(0, 12)
+            .join(", ")}${o.unproved.length > 12 ? " …" : ""}`,
+        );
   save("routes.json", compact(routes));
   if (routes.findings.length) status = 1;
 }
@@ -58,17 +94,24 @@ if (want("--cases")) {
   const ranked = rankCaseFindings(work, loaded, routes, cases);
   const errors = ranked.findings.filter((f) => f.severity === "error");
   for (const f of errors) console.log(findingLine(f));
-  console.log(`cases: ${errors.length ? `${errors.length} finding(s)` : "ok"} (${cases.totals.leaves} table leaves, ${cases.totals.cases} cases, ${cases.totals.handCases} from cases.json${ranked.produced ? `; ${ranked.produced} events produced only with route data` : ""}; ${Math.round(performance.now() - t)} ms)`);
-  for (const f of ranked.findings.filter((f) => f.severity !== "error")) console.log(`  warning   ${f.kind} ${f.where}: ${f.reason}`);
+  console.log(
+    `cases: ${errors.length ? `${errors.length} finding(s)` : "ok"} (${cases.totals.leaves} table leaves, ${cases.totals.cases} cases, ${cases.totals.handCases} from cases.json${ranked.produced ? `; ${ranked.produced} events produced only with route data` : ""}; ${Math.round(performance.now() - t)} ms)`,
+  );
+  for (const f of ranked.findings.filter((f) => f.severity !== "error"))
+    console.log(`  warning   ${f.kind} ${f.where}: ${f.reason}`);
   for (const w of ranked.warnings) console.log(`  ${w.kind.padEnd(9)} ${w.where}: ${w.reason}`);
   save("cases.json", { ...cases, findings: ranked.findings, warnings: ranked.warnings });
   if (errors.length) status = 1;
 }
 if (want("--paths-needed")) {
   const pn = pathsNeeded(work, loaded, routes);
-  console.log(`  paths-needed: ${pn.crossings.length} crossings, ${pn.crossings.length - pn.needed.length} covered, ${pn.needed.length} no path checks; keep ${pn.keep.length} of ${pn.paths.length} paths: ${pn.keep.join(", ")}`);
+  console.log(
+    `  paths-needed: ${pn.crossings.length} crossings, ${pn.crossings.length - pn.needed.length} covered, ${pn.needed.length} no path checks; keep ${pn.keep.length} of ${pn.paths.length} paths: ${pn.keep.join(", ")}`,
+  );
   for (const c of pn.needed) console.log(`  ${crossingLine(c)}`);
-  console.log(`  branches: ${pn.branches.length} decision branches, ${pn.branches.length - pn.untakenBranches.length} taken by a path`);
+  console.log(
+    `  branches: ${pn.branches.length} decision branches, ${pn.branches.length - pn.untakenBranches.length} taken by a path`,
+  );
   for (const b of pn.untakenBranches) console.log(`  ${branchLine(b)}`);
   save("paths-needed.json", pn);
 }

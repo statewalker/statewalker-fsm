@@ -42,7 +42,11 @@ export async function loadLibrary(work, engine) {
       manifest: existsSync(mf) ? JSON.parse(readFileSync(mf, "utf8")) : {},
       // the states' prompts: a `_`-prefixed one (`_system.md`, the process's shared system prompt) is no state's, so it
       // gets no stand-in (v1.3, B2/s7: an `export const _system` broke the run copy)
-      prompts: existsSync(pd) ? readdirSync(pd).filter((x) => x.endsWith(".md") && !x.startsWith("_")).map((x) => x.slice(0, -3)) : [],
+      prompts: existsSync(pd)
+        ? readdirSync(pd)
+            .filter((x) => x.endsWith(".md") && !x.startsWith("_"))
+            .map((x) => x.slice(0, -3))
+        : [],
       standins: existsSync(sf) ? JSON.parse(readFileSync(sf, "utf8")) : {},
     };
   }
@@ -72,19 +76,31 @@ export function Machine(chart) {
     return undefined;
   };
   const resolveT = (parent, from, ev) => {
-    for (const [f, e] of [[from, ev], ["*", ev], [from, "*"], ["*", "*"]]) {
+    for (const [f, e] of [
+      [from, ev],
+      ["*", ev],
+      [from, "*"],
+      ["*", "*"],
+    ]) {
       const t = parent._trans.get(f)?.get(e);
       if (t !== undefined) return t;
     }
     return "";
   };
-  const routed = (parent, from, ev) => [[from, ev], ["*", ev], [from, "*"], ["*", "*"]].some(([f, e]) => parent._trans.get(f)?.has(e));
+  const routed = (parent, from, ev) =>
+    [
+      [from, ev],
+      ["*", ev],
+      [from, "*"],
+      ["*", "*"],
+    ].some(([f, e]) => parent._trans.get(f)?.has(e));
   const descend = (stack, ev, entered) => {
     for (;;) {
       const top = stack.at(-1);
       if (!top.states?.length) return { stack };
       const t = resolveT(top, "", ev);
-      if (t === "") return { stack, problem: `composite ${top.key} has no initial transition for ${ev}` };
+      if (t === "")
+        return { stack, problem: `composite ${top.key} has no initial transition for ${ev}` };
       const n = lookup(top, t);
       if (!n) return { stack, problem: `unknown state ${t}` };
       stack = [...stack, n];
@@ -121,7 +137,9 @@ export function Machine(chart) {
     for (const [e] of parent?._trans.get(leaf.key) ?? []) if (e !== "*") evs.add(e);
     for (const r of leaf.table ?? []) evs.add(r.event);
     // a code leaf's declared events (its trigger returns them), the engine's own aside
-    if (!leaf.table && leaf.events && !Array.isArray(leaf.events)) for (const e of Object.keys(leaf.events)) if (!ENGINE_FAILURES.has(e) && e !== "cancel") evs.add(e);
+    if (!leaf.table && leaf.events && !Array.isArray(leaf.events))
+      for (const e of Object.keys(leaf.events))
+        if (!ENGINE_FAILURES.has(e) && e !== "cancel") evs.add(e);
     if (leaf.rounds) {
       evs.add(leaf.rounds.event ?? "revise");
       evs.add(leaf.rounds.onExhausted);
@@ -138,12 +156,22 @@ function step(m, cfg, ev) {
   const sendEv = r ? (r.event ?? (leaf.asks && !leaf.agent ? "reask" : "revise")) : undefined;
   if (r) {
     if (ev === sendEv && cfg.counter >= r.max - 1) return undefined;
-    if (ev === r.onExhausted && cfg.counter !== r.max - 1 && !leaf.table?.some((x) => x.event === ev)) return undefined;
+    if (
+      ev === r.onExhausted &&
+      cfg.counter !== r.max - 1 &&
+      !leaf.table?.some((x) => x.event === ev)
+    )
+      return undefined;
   }
   const d = m.dispatch(cfg.stack, ev);
   if (d.problem) return { problem: d.problem };
-  const counter = ev === sendEv && d.stack && keyOf(d.stack) === keyOf(cfg.stack) ? cfg.counter + 1 : 0;
-  return { cfg: d.end !== undefined ? { end: ev } : { stack: d.stack, counter }, entered: d.entered, unrouted: d.unrouted };
+  const counter =
+    ev === sendEv && d.stack && keyOf(d.stack) === keyOf(cfg.stack) ? cfg.counter + 1 : 0;
+  return {
+    cfg: d.end !== undefined ? { end: ev } : { stack: d.stack, counter },
+    entered: d.entered,
+    unrouted: d.unrouted,
+  };
 }
 const cfgKey = (c) => (c.end !== undefined ? `END:${c.end}` : `${keyOf(c.stack)}#${c.counter}`);
 
@@ -297,7 +325,12 @@ function walkProcess(name, machines) {
     for (;;) {
       const es = g.edges.get(at) ?? [];
       const ee = es.find((e) => e.ev === ex);
-      const send = es.find((e) => e.to.split("#")[0] === at.split("#")[0] && e.ev !== ex && Number(e.to.split("#")[1]) > Number(at.split("#")[1]));
+      const send = es.find(
+        (e) =>
+          e.to.split("#")[0] === at.split("#")[0] &&
+          e.ev !== ex &&
+          Number(e.to.split("#")[1]) > Number(at.split("#")[1]),
+      );
       if (ee && !send) {
         loop.push(ee);
         break;
@@ -318,7 +351,12 @@ function walkProcess(name, machines) {
     for (const k of scc)
       for (const e of g.edges.get(k))
         if (set.has(e.to) && e.to !== k && k.endsWith("#0") && e.to.endsWith("#0")) {
-          const ret = bfs(g, e.to, (x) => x === k, (x) => set.has(x.to));
+          const ret = bfs(
+            g,
+            e.to,
+            (x) => x === k,
+            (x) => set.has(x.to),
+          );
           if (!ret) continue;
           const cyc = [e, ...ret];
           const sig = [...new Set(cyc.map((x) => x.pair))].sort().join(" ");
@@ -327,7 +365,9 @@ function walkProcess(name, machines) {
           cycles.push(cyc.map((x) => x.pair));
           const pre = bfs(g, g.init, (x) => x === k);
           const suf = toEnd(k);
-          if (pre && suf) for (let n = 1; n <= VISIT_CAP; n++) add(`loop×${n}`, [...pre, ...Array(n).fill(cyc).flat(), ...suf]);
+          if (pre && suf)
+            for (let n = 1; n <= VISIT_CAP; n++)
+              add(`loop×${n}`, [...pre, ...Array(n).fill(cyc).flat(), ...suf]);
         }
   }
   // a spawning state's rules test only ends its child reaches
@@ -335,19 +375,34 @@ function walkProcess(name, machines) {
   const walkSpawns = (s) => {
     for (const child of spawnedBy(s)) {
       const named = new Set();
-      for (const r of s.table ?? []) for (const mm of String(r.when).matchAll(/\.end\s*[!=]=\s*"([^"]+)"/g)) named.add(mm[1]);
+      for (const r of s.table ?? [])
+        for (const mm of String(r.when).matchAll(/\.end\s*[!=]=\s*"([^"]+)"/g)) named.add(mm[1]);
       if (!machines[child]) {
         childEnds.push(`${s.key} spawns ${child}, which is not in the library`);
         continue;
       }
       const cg = explore(machines[child]);
       const reach = new Set([...cg.nodes.keys()].filter(isEnd).map((k) => k.slice(4)));
-      for (const n of named) if (!reach.has(n)) childEnds.push(`${s.key} tests the child end ${n}, which ${child} never reaches (${[...reach].join(", ")})`);
+      for (const n of named)
+        if (!reach.has(n))
+          childEnds.push(
+            `${s.key} tests the child end ${n}, which ${child} never reaches (${[...reach].join(", ")})`,
+          );
     }
     for (const c of s.states ?? []) walkSpawns(c);
   };
   walkSpawns(m.chart);
-  return { g, pairs: new Set(leafPairs(m)), reached, unreachable, deadEnds, ends, routes, cycles, childEnds };
+  return {
+    g,
+    pairs: new Set(leafPairs(m)),
+    reached,
+    unreachable,
+    deadEnds,
+    ends,
+    routes,
+    cycles,
+    childEnds,
+  };
 }
 
 function cover(routeList) {
@@ -372,17 +427,20 @@ function replay(m, steps) {
   let stack = s.stack;
   const pairs = [];
   const mism = [];
-  if (JSON.stringify(steps[0]?.entered) !== JSON.stringify(s.entered)) mism.push(`start: the engine entered [${steps[0]?.entered}], the walker [${s.entered}]`);
+  if (JSON.stringify(steps[0]?.entered) !== JSON.stringify(s.entered))
+    mism.push(`start: the engine entered [${steps[0]?.entered}], the walker [${s.entered}]`);
   let end;
   for (const st of steps.slice(1)) {
     if (!stack) {
       mism.push(`a step after the end: ${st.event}`);
       break;
     }
-    if (keyOf(stack) !== st.from.join("/")) mism.push(`at ${keyOf(stack)} the engine was at ${st.from.join("/")}`);
+    if (keyOf(stack) !== st.from.join("/"))
+      mism.push(`at ${keyOf(stack)} the engine was at ${st.from.join("/")}`);
     pairs.push(`${keyOf(stack)}:${st.event}`);
     const d = m.dispatch(stack, st.event);
-    if (JSON.stringify(d.entered) !== JSON.stringify(st.entered)) mism.push(`${st.event}: the engine entered [${st.entered}], the walker [${d.entered}]`);
+    if (JSON.stringify(d.entered) !== JSON.stringify(st.entered))
+      mism.push(`${st.event}: the engine entered [${st.entered}], the walker [${d.entered}]`);
     stack = d.stack;
     if (d.end !== undefined) end = d.end;
   }
@@ -407,26 +465,44 @@ function conformance(name, machines, g, model) {
   const close = (t, seen = new Set()) => {
     if (isEnd(t) || ids.has(t) || seen.has(t) || !moves.has(t)) return [t];
     seen.add(t);
-    return [...moves.get(t)].filter((x) => !FAIL_ENDS.has(x) && x !== t).flatMap((x) => close(x, seen));
+    return [...moves.get(t)]
+      .filter((x) => !FAIL_ENDS.has(x) && x !== t)
+      .flatMap((x) => close(x, seen));
   };
-  for (const [leaf, ts] of moves) moves.set(leaf, new Set([...ts].flatMap((t) => (FAIL_ENDS.has(t) ? [t] : close(t)))));
+  for (const [leaf, ts] of moves)
+    moves.set(leaf, new Set([...ts].flatMap((t) => (FAIL_ENDS.has(t) ? [t] : close(t)))));
   const endNames = new Set((model.ends ?? []).map((e) => e.name));
   const target = (to) => (endNames.has(to) || !ids.has(to) ? `END:${to}` : to);
   const out = [];
   for (const s of model.states ?? []) {
     if (!moves.has(s.id)) continue;
-    for (const n of s.next ?? []) if (!moves.get(s.id).has(target(n.to))) out.push(`${name}/${s.id}: the model moves to ${n.to}${n.when ? ` (${n.when})` : ""}, the chart never does`);
+    for (const n of s.next ?? [])
+      if (!moves.get(s.id).has(target(n.to)))
+        out.push(
+          `${name}/${s.id}: the model moves to ${n.to}${n.when ? ` (${n.when})` : ""}, the chart never does`,
+        );
     const allowed = new Set((s.next ?? []).map((n) => target(n.to)));
-    for (const t of moves.get(s.id)) if (!FAIL_ENDS.has(t) && t !== s.id && !allowed.has(t)) out.push(`${name}/${s.id}: the chart moves to ${t.replace("END:", "the end ")}, the model never does`);
+    for (const t of moves.get(s.id))
+      if (!FAIL_ENDS.has(t) && t !== s.id && !allowed.has(t))
+        out.push(
+          `${name}/${s.id}: the chart moves to ${t.replace("END:", "the end ")}, the model never does`,
+        );
   }
   return out;
 }
 
 /** Layer 1 over a loaded library: findings (errors), per-process facts, and the routes. */
 export function routesOf(work, loaded, { replay: doReplay = true } = {}) {
-  const machines = Object.fromEntries(Object.entries(loaded.lib).map(([k, p]) => [k, Machine(p.chart)]));
+  const machines = Object.fromEntries(
+    Object.entries(loaded.lib).map(([k, p]) => [k, Machine(p.chart)]),
+  );
   const tracesDir = join(work, "logs", "check");
-  const traces = doReplay && existsSync(tracesDir) ? readdirSync(tracesDir).filter((f) => f.endsWith(".trace.json")).sort() : [];
+  const traces =
+    doReplay && existsSync(tracesDir)
+      ? readdirSync(tracesDir)
+          .filter((f) => f.endsWith(".trace.json"))
+          .sort()
+      : [];
   const traceData = traces.map((f) => {
     try {
       return [f, JSON.parse(readFileSync(join(tracesDir, f), "utf8"))];
@@ -436,30 +512,59 @@ export function routesOf(work, loaded, { replay: doReplay = true } = {}) {
   });
   const mf = join(work, "logs", "model", "states.json");
   const model = existsSync(mf) ? JSON.parse(readFileSync(mf, "utf8")) : undefined;
-  const findings = loaded.problems.map((p) => ({ kind: "CHART", where: p.split(":")[0], reason: p }));
+  const findings = loaded.problems.map((p) => ({
+    kind: "CHART",
+    where: p.split(":")[0],
+    reason: p,
+  }));
   const processes = {};
   for (const name of Object.keys(machines)) {
     const r = walkProcess(name, machines);
-    for (const s of r.unreachable) findings.push({ kind: "UNREACHABLE", where: s, reason: "no route from the start enters it" });
-    for (const k of r.deadEnds) findings.push({ kind: "DEAD END", where: k.split("#")[0], reason: `no way to an end from here${k.endsWith("#0") ? "" : ` (round ${k.split("#")[1]})`}` });
-    for (const u of r.g.unrouted) findings.push({ kind: "NO EXIT", where: pairParts(u)[0], reason: `${pairParts(u)[1]} has no transition at this level: it leaves the composite unrouted` });
-    for (const p of r.g.problems) findings.push({ kind: "CHART", where: `${name}/${pairParts(p.split(": ")[0])[0]}`, reason: p });
-    for (const c of r.childEnds) findings.push({ kind: "CHILD END", where: `${name}/${c.split(" ")[0]}`, reason: c });
+    for (const s of r.unreachable)
+      findings.push({ kind: "UNREACHABLE", where: s, reason: "no route from the start enters it" });
+    for (const k of r.deadEnds)
+      findings.push({
+        kind: "DEAD END",
+        where: k.split("#")[0],
+        reason: `no way to an end from here${k.endsWith("#0") ? "" : ` (round ${k.split("#")[1]})`}`,
+      });
+    for (const u of r.g.unrouted)
+      findings.push({
+        kind: "NO EXIT",
+        where: pairParts(u)[0],
+        reason: `${pairParts(u)[1]} has no transition at this level: it leaves the composite unrouted`,
+      });
+    for (const p of r.g.problems)
+      findings.push({
+        kind: "CHART",
+        where: `${name}/${pairParts(p.split(": ")[0])[0]}`,
+        reason: p,
+      });
+    for (const c of r.childEnds)
+      findings.push({ kind: "CHILD END", where: `${name}/${c.split(" ")[0]}`, reason: c });
     const proved = new Set();
     let replayed = 0;
     for (const [f, t] of traceData) {
       if (!t) continue;
       const lists = [];
       if (t.steps?.[0]?.entered?.[0] === name) lists.push(t.steps);
-      for (const inst of Object.values(t.instances ?? {})) if (inst?.[0]?.entered?.[0] === name) lists.push(inst);
+      for (const inst of Object.values(t.instances ?? {}))
+        if (inst?.[0]?.entered?.[0] === name) lists.push(inst);
       for (const steps of lists) {
         const rp = replay(machines[name], steps);
         replayed++;
         for (const p of rp.pairs) proved.add(p);
-        for (const mm of rp.mism.slice(0, 2)) findings.push({ kind: "REPLAY", where: name, reason: `trace ${f}: ${mm}` });
+        for (const mm of rp.mism.slice(0, 2))
+          findings.push({ kind: "REPLAY", where: name, reason: `trace ${f}: ${mm}` });
       }
     }
-    if (model) for (const c of conformance(name, machines, r.g, model)) findings.push({ kind: "MODEL", where: c.split(":")[0], reason: c.slice(c.indexOf(":") + 2) });
+    if (model)
+      for (const c of conformance(name, machines, r.g, model))
+        findings.push({
+          kind: "MODEL",
+          where: c.split(":")[0],
+          reason: c.slice(c.indexOf(":") + 2),
+        });
     const nonFailure = r.routes.filter((x) => !/^failure/.test(x.kind));
     processes[name] = {
       pairs: r.pairs.size,
@@ -477,7 +582,8 @@ export function routesOf(work, loaded, { replay: doReplay = true } = {}) {
   return { findings, processes, traces: traces.length };
 }
 
-export const findingLine = (f) => `${(f.layer ?? "").padEnd(5)} ${f.kind.padEnd(11)} ${f.where}: ${f.reason}`;
+export const findingLine = (f) =>
+  `${(f.layer ?? "").padEnd(5)} ${f.kind.padEnd(11)} ${f.where}: ${f.reason}`;
 
 async function main() {
   const argv = process.argv.slice(2);
@@ -488,11 +594,21 @@ async function main() {
   const r = routesOf(work, loaded, { replay: !argv.includes("--no-replay") });
   const ms = Math.round(performance.now() - t0);
   for (const f of r.findings) console.log(findingLine(f));
-  const facts = Object.entries(r.processes).map(([n, o]) => `${n} ${o.reachablePairs} pairs, ${o.routes.length} routes (${o.cover.length} cover every pair), ${o.traces} traces`);
-  console.log(`routes: ${r.findings.length ? `${r.findings.length} finding(s)` : "ok"} (${facts.join("; ")}; ${ms} ms)`);
+  const facts = Object.entries(r.processes).map(
+    ([n, o]) =>
+      `${n} ${o.reachablePairs} pairs, ${o.routes.length} routes (${o.cover.length} cover every pair), ${o.traces} traces`,
+  );
+  console.log(
+    `routes: ${r.findings.length ? `${r.findings.length} finding(s)` : "ok"} (${facts.join("; ")}; ${ms} ms)`,
+  );
   for (const [n, o] of Object.entries(r.processes)) {
-    if (o.traces && o.unproved.length) console.log(`  unproved  ${n}: ${o.unproved.length} pair(s) no trace takes, each on a covering route: ${o.unproved.map((p) => p.slice(n.length + 1)).join(", ")}`);
-    if (argv.includes("--list")) for (const rt of o.cover) console.log(`  route     ${n}: ${rt.map((p) => p.slice(n.length + 1)).join(" → ")}`);
+    if (o.traces && o.unproved.length)
+      console.log(
+        `  unproved  ${n}: ${o.unproved.length} pair(s) no trace takes, each on a covering route: ${o.unproved.map((p) => p.slice(n.length + 1)).join(", ")}`,
+      );
+    if (argv.includes("--list"))
+      for (const rt of o.cover)
+        console.log(`  route     ${n}: ${rt.map((p) => p.slice(n.length + 1)).join(" → ")}`);
   }
   if (jsonOut) writeFileSync(jsonOut, `${JSON.stringify({ work, ms, ...r }, null, 1)}\n`);
   process.exit(r.findings.length ? 1 : 0);

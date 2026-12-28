@@ -40,22 +40,44 @@ const SEND_BACKS = new Set(["revise", "reask", "checkFailed"]);
 /** An agent state's claims: the `event` values its rules accept, against its `event` enum and its transitions. */
 function agentClaims(loaded) {
   const findings = [];
-  const add = (severity, kind, where, reason) => findings.push({ layer: "RULE", severity, kind, where, reason });
+  const add = (severity, kind, where, reason) =>
+    findings.push({ layer: "RULE", severity, kind, where, reason });
   for (const [name, p] of Object.entries(loaded.lib)) {
     const walk = (s, parent, path) => {
       for (const c of s.states ?? []) walk(c, s, `${path}/${c.key}`);
       if (s.states?.length || !s.table || !p.prompts.includes(s.key)) return;
       const out = (s.outputs?.variables ?? []).find((v) => v.name === "event");
-      const needed = new Set((parent?.transitions ?? []).filter((t) => t[0] === s.key).map((t) => t[1]).filter((e) => e !== "*" && !ENGINE_FAILURES.has(e) && !SEND_BACKS.has(e) && e !== s.rounds?.onExhausted && !Object.values(s.after ?? {}).includes(e) && !Object.values(s.at ?? {}).includes(e)));
+      const needed = new Set(
+        (parent?.transitions ?? [])
+          .filter((t) => t[0] === s.key)
+          .map((t) => t[1])
+          .filter(
+            (e) =>
+              e !== "*" &&
+              !ENGINE_FAILURES.has(e) &&
+              !SEND_BACKS.has(e) &&
+              e !== s.rounds?.onExhausted &&
+              !Object.values(s.after ?? {}).includes(e) &&
+              !Object.values(s.at ?? {}).includes(e),
+          ),
+      );
       const claimsOf = (r) => {
         const w = String(r.when ?? "");
         const eq = [...w.matchAll(/outputs\.event\s*==\s*"([^"]+)"/g)].map((m) => m[1]);
-        const inl = [...w.matchAll(/outputs\.event\s+in\s+\[([^\]]*)\]/g)].flatMap((m) => [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]));
+        const inl = [...w.matchAll(/outputs\.event\s+in\s+\[([^\]]*)\]/g)].flatMap((m) =>
+          [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]),
+        );
         return [...eq, ...inl];
       };
       const reads = (s.table ?? []).some((r) => /outputs\.event\b/.test(String(r.when)));
       if (!out) {
-        if (reads) add("error", "AGENT EVENT", path, "its rules read outputs.event, and it declares no `event` output: its agent cannot claim any event");
+        if (reads)
+          add(
+            "error",
+            "AGENT EVENT",
+            path,
+            "its rules read outputs.event, and it declares no `event` output: its agent cannot claim any event",
+          );
         return;
       }
       const enumv = out.schema?.enum ?? [];
@@ -73,13 +95,33 @@ function agentClaims(loaded) {
           continue;
         }
         for (const c of cs) want.add(c);
-        if (!cs.some((c) => enumv.includes(c))) add("error", "AGENT EVENT", `${path}: ${ev}`, `its rule${rules.length > 1 ? "s" : ""} accept${rules.length > 1 ? "" : "s"} only event ${cs.map((c) => `"${c}"`).join(", ")}, which the agent's \`event\` enum (${enumv.join(", ")}) does not list: no output of the agent produces ${ev}`);
+        if (!cs.some((c) => enumv.includes(c)))
+          add(
+            "error",
+            "AGENT EVENT",
+            `${path}: ${ev}`,
+            `its rule${rules.length > 1 ? "s" : ""} accept${rules.length > 1 ? "" : "s"} only event ${cs.map((c) => `"${c}"`).join(", ")}, which the agent's \`event\` enum (${enumv.join(", ")}) does not list: no output of the agent produces ${ev}`,
+          );
       }
       if (reads) {
-        const extra = enumv.filter((v) => !want.has(v) && !(s.table ?? []).some((r) => r.event === v && !claimsOf(r).length));
-        if (extra.length) add("warning", "AGENT EVENT", path, `its \`event\` enum lists ${extra.map((v) => `"${v}"`).join(", ")}, which no rule its transitions need accepts as a claim: the agent may return it and be sent back (the enum is the table's events; claims: ${[...want].join(", ")})`);
+        const extra = enumv.filter(
+          (v) => !want.has(v) && !(s.table ?? []).some((r) => r.event === v && !claimsOf(r).length),
+        );
+        if (extra.length)
+          add(
+            "warning",
+            "AGENT EVENT",
+            path,
+            `its \`event\` enum lists ${extra.map((v) => `"${v}"`).join(", ")}, which no rule its transitions need accepts as a claim: the agent may return it and be sent back (the enum is the table's events; claims: ${[...want].join(", ")})`,
+          );
       }
-      if (raw && JSON.stringify([...raw].sort()) !== JSON.stringify([...enumv].sort())) add("warning", "AGENT EVENT", path, `the chart's own \`event\` enum (${raw.join(", ")}) is replaced by the table's events (${enumv.join(", ")})`);
+      if (raw && JSON.stringify([...raw].sort()) !== JSON.stringify([...enumv].sort()))
+        add(
+          "warning",
+          "AGENT EVENT",
+          path,
+          `the chart's own \`event\` enum (${raw.join(", ")}) is replaced by the table's events (${enumv.join(", ")})`,
+        );
     };
     walk(p.chart, undefined, name);
   }
@@ -87,14 +129,19 @@ function agentClaims(loaded) {
 }
 
 const lineOf = (f) => reachLine(f);
-const leafPair = (pair) => `${pair.slice(0, pair.lastIndexOf(":")).split("/").at(-1)}:${pair.slice(pair.lastIndexOf(":") + 1)}`;
+const leafPair = (pair) =>
+  `${pair.slice(0, pair.lastIndexOf(":")).split("/").at(-1)}:${pair.slice(pair.lastIndexOf(":") + 1)}`;
 
 /** The configuration graphs without the edges no input produces (`Leaf:event` in `dead`). */
 function pruned(graphs, dead) {
   const out = {};
   for (const [name, gr] of Object.entries(graphs)) {
     const edges = new Map();
-    for (const [k, es] of gr.g.edges) edges.set(k, es.filter((e) => !dead.has(leafPair(e.pair))));
+    for (const [k, es] of gr.g.edges)
+      edges.set(
+        k,
+        es.filter((e) => !dead.has(leafPair(e.pair))),
+      );
     out[name] = { ...gr, g: { ...gr.g, edges } };
   }
   return out;
@@ -106,7 +153,9 @@ function reachLost(w, graphs, dead) {
   for (const [name, gr] of Object.entries(graphs)) {
     const seen = new Set([gr.g.init]);
     const q = [gr.g.init];
-    while (q.length) for (const e of gr.g.edges.get(q.shift()) ?? []) if (!seen.has(e.to)) (seen.add(e.to), q.push(e.to));
+    while (q.length)
+      for (const e of gr.g.edges.get(q.shift()) ?? [])
+        if (!seen.has(e.to)) seen.add(e.to), q.push(e.to);
     const states = new Set();
     const ends = new Set();
     for (const k of seen) {
@@ -118,14 +167,32 @@ function reachLost(w, graphs, dead) {
     }
     const o = w.processes[name];
     const via = [...dead].join(", ");
-    for (const s of Object.keys(o?.states ?? {})) if (!states.has(s)) findings.push({ layer: "REACH", severity: "warning", kind: "UNREACHABLE", where: `${name}/${s.split("/").slice(1).join("/") || s}`, reason: `reached only through an event no input produces (${via})` });
+    for (const s of Object.keys(o?.states ?? {}))
+      if (!states.has(s))
+        findings.push({
+          layer: "REACH",
+          severity: "warning",
+          kind: "UNREACHABLE",
+          where: `${name}/${s.split("/").slice(1).join("/") || s}`,
+          reason: `reached only through an event no input produces (${via})`,
+        });
     for (const e of Object.keys(o?.ends ?? {}))
-      if (!ends.has(e) && !["failed", "timedOut", "childFailed", "checkFailed"].includes(e)) findings.push({ layer: "REACH", severity: "error", kind: "END UNREACHED", where: `${name} end ${e}`, reason: `reached only through an event no input produces (${via})` });
+      if (!ends.has(e) && !["failed", "timedOut", "childFailed", "checkFailed"].includes(e))
+        findings.push({
+          layer: "REACH",
+          severity: "error",
+          kind: "END UNREACHED",
+          where: `${name} end ${e}`,
+          reason: `reached only through an event no input produces (${via})`,
+        });
   }
   return findings;
 }
 
-export async function staticCheck(work, { witness = false, smokeRun = false, pathsRun = false } = {}) {
+export async function staticCheck(
+  work,
+  { witness = false, smokeRun = false, pathsRun = false } = {},
+) {
   const t0 = performance.now();
   const times = {};
   const engine = await loadStaticEngine();
@@ -136,7 +203,17 @@ export async function staticCheck(work, { witness = false, smokeRun = false, pat
   const files = await engine.readLibrary(resolve(work, "processes"));
   const v = engine.validateLibrary(files);
   // validate's warnings (strict: a D5) are warnings here too, as check.sh prints them: the paths still run
-  for (const i of v.issues) findings.push({ layer: "VALID", severity: i.severity === "error" ? "error" : "warning", kind: `${i.rule}${i.severity === "error" ? "" : " (strict)"}`, where: [i.process, ...(i.path ?? []).slice((i.path ?? [])[0] === i.process ? 1 : 0)].filter(Boolean).join("/") || "library", reason: i.message });
+  for (const i of v.issues)
+    findings.push({
+      layer: "VALID",
+      severity: i.severity === "error" ? "error" : "warning",
+      kind: `${i.rule}${i.severity === "error" ? "" : " (strict)"}`,
+      where:
+        [i.process, ...(i.path ?? []).slice((i.path ?? [])[0] === i.process ? 1 : 0)]
+          .filter(Boolean)
+          .join("/") || "library",
+      reason: i.message,
+    });
   times.validate = performance.now() - t;
   if (!v.valid) return { findings, times, counts: {}, witnessLines: [] };
   t = performance.now();
@@ -153,14 +230,25 @@ export async function staticCheck(work, { witness = false, smokeRun = false, pat
   const ranked = rankCaseFindings(work, loaded, routes, cases, { witnesses: w, walker });
   findings.push(...ranked.findings);
   const produced = ranked.produced;
-  for (const x of ranked.warnings) findings.push({ layer: "RULE", severity: "warning", kind: x.kind.toUpperCase(), where: x.where, reason: x.reason });
+  for (const x of ranked.warnings)
+    findings.push({
+      layer: "RULE",
+      severity: "warning",
+      kind: x.kind.toUpperCase(),
+      where: x.where,
+      reason: x.reason,
+    });
   const claims = agentClaims(loaded);
   findings.push(...claims);
   // reachability again over the events some input produces: a state or end reached only through an event layer 2
   // proved no input produces is unreachable in fact (layer 1 walks every event the chart routes)
   const dead = new Set();
   for (const f of findings)
-    if (f.layer === "RULE" && f.severity === "error" && (f.kind === "NO CASE" || f.kind === "AGENT EVENT")) {
+    if (
+      f.layer === "RULE" &&
+      f.severity === "error" &&
+      (f.kind === "NO CASE" || f.kind === "AGENT EVENT")
+    ) {
       const ev = /^(\S+?):/.exec(f.reason)?.[1] ?? /: (\S+)$/.exec(f.where)?.[1];
       const leaf = f.where.split(":")[0].split("/").at(-1);
       if (ev) dead.add(`${leaf}:${ev}`);
@@ -176,7 +264,11 @@ export async function staticCheck(work, { witness = false, smokeRun = false, pat
   const counts = {
     processes: Object.keys(loaded.lib).length,
     states: Object.values(w.processes).reduce((n, o) => n + o.all.length, 0),
-    reached: Object.values(w.processes).reduce((n, o) => n + Object.keys(o.states).length, 0) - findings.filter((f) => f.kind === "UNREACHABLE" && f.reason.startsWith("reached only through")).length,
+    reached:
+      Object.values(w.processes).reduce((n, o) => n + Object.keys(o.states).length, 0) -
+      findings.filter(
+        (f) => f.kind === "UNREACHABLE" && f.reason.startsWith("reached only through"),
+      ).length,
     ends: Object.values(w.processes).reduce((n, o) => n + Object.keys(o.ends).length, 0),
     tableLeaves: cases.totals.leaves,
     cases: cases.totals.cases,
@@ -186,34 +278,62 @@ export async function staticCheck(work, { witness = false, smokeRun = false, pat
   let smokeResult;
   // the paths are gated on validate's errors only: a strict warning (a D5) is reported, and the paths still run
   const validateErrors = v.issues.filter((i) => i.severity === "error").length;
-  if (smokeRun && validateErrors) smokeResult = { status: "NOT GENERATED", reason: "validate fails: check.sh would not run the path" };
+  if (smokeRun && validateErrors)
+    smokeResult = {
+      status: "NOT GENERATED",
+      reason: "validate fails: check.sh would not run the path",
+    };
   else if (smokeRun) {
     t = performance.now();
     smokeResult = smoke(work, loaded, engine, routes);
     times.smoke = performance.now() - t;
   }
   let pathsResult;
-  if (pathsRun && validateErrors) pathsResult = { reason: "validate fails: check.sh would not run the paths" };
+  if (pathsRun && validateErrors)
+    pathsResult = { reason: "validate fails: check.sh would not run the paths" };
   else if (pathsRun) {
     t = performance.now();
     pathsResult = generatePaths(work, loaded, engine, routes, w);
     times.paths = performance.now() - t;
   }
   times.total = performance.now() - t0;
-  return { findings, times, counts, witnessLines: witness ? witnessLines(w) : [], smoke: smokeResult, paths: pathsResult };
+  return {
+    findings,
+    times,
+    counts,
+    witnessLines: witness ? witnessLines(w) : [],
+    smoke: smokeResult,
+    paths: pathsResult,
+  };
 }
 
 async function main() {
   const argv = process.argv.slice(2);
   const work = resolve(argv[0] ?? ".");
-  const r = await staticCheck(work, { witness: argv.includes("--witness"), smokeRun: argv.includes("--smoke"), pathsRun: argv.includes("--paths") });
+  const r = await staticCheck(work, {
+    witness: argv.includes("--witness"),
+    smokeRun: argv.includes("--smoke"),
+    pathsRun: argv.includes("--paths"),
+  });
   const errors = r.findings.filter((f) => f.severity === "error");
   const warnings = r.findings.filter((f) => f.severity !== "error");
-  const by = (fs) => Object.entries(fs.reduce((o, f) => ((o[`${f.layer} ${f.kind}`] = (o[`${f.layer} ${f.kind}`] ?? 0) + 1), o), {})).map(([k, n]) => `${n} ${k}`).join(", ");
+  const by = (fs) =>
+    Object.entries(
+      fs.reduce(
+        (o, f) => ((o[`${f.layer} ${f.kind}`] = (o[`${f.layer} ${f.kind}`] ?? 0) + 1), o),
+        {},
+      ),
+    )
+      .map(([k, n]) => `${n} ${k}`)
+      .join(", ");
   const c = r.counts;
   const ms = (x) => `${Math.round(x ?? 0)} ms`;
-  console.log(`static: ${errors.length ? `${errors.length} error(s)` : "ok"}, ${warnings.length} warning(s)${c.processes ? ` (${c.processes} processes, ${c.reached}/${c.states} states reached, ${c.ends} ends witnessed; ${c.tableLeaves} table leaves, ${c.cases} cases${c.producedOnRoute ? ` (+${c.producedOnRoute} events produced only with route data)` : ""}; ${c.reads} reads checked)` : ""}`);
-  console.log(`  time: validate ${ms(r.times.validate)}, reach ${ms(r.times.reach)}, triggers ${ms(r.times.triggers)}, dataflow ${ms(r.times.dataflow)}${r.times.smoke !== undefined ? `, smoke ${ms(r.times.smoke)}` : ""}${r.times.paths !== undefined ? `, paths ${ms(r.times.paths)}` : ""}; total ${ms(r.times.total)} (engine load ${ms(r.times.load)})`);
+  console.log(
+    `static: ${errors.length ? `${errors.length} error(s)` : "ok"}, ${warnings.length} warning(s)${c.processes ? ` (${c.processes} processes, ${c.reached}/${c.states} states reached, ${c.ends} ends witnessed; ${c.tableLeaves} table leaves, ${c.cases} cases${c.producedOnRoute ? ` (+${c.producedOnRoute} events produced only with route data)` : ""}; ${c.reads} reads checked)` : ""}`,
+  );
+  console.log(
+    `  time: validate ${ms(r.times.validate)}, reach ${ms(r.times.reach)}, triggers ${ms(r.times.triggers)}, dataflow ${ms(r.times.dataflow)}${r.times.smoke !== undefined ? `, smoke ${ms(r.times.smoke)}` : ""}${r.times.paths !== undefined ? `, paths ${ms(r.times.paths)}` : ""}; total ${ms(r.times.total)} (engine load ${ms(r.times.load)})`,
+  );
   if (errors.length) console.log(`  errors: ${by(errors)}`);
   if (warnings.length) console.log(`  warnings: ${by(warnings)}`);
   for (const f of [...errors, ...warnings]) console.log(lineOf(f));
@@ -221,7 +341,10 @@ async function main() {
   if (r.smoke) {
     const s = r.smoke;
     if (s.status === "NOT GENERATED") console.log(`smoke: not generated (${s.reason})`);
-    else console.log(`smoke: ${s.status} ${s.root} → ${s.end} over ${s.path.route.length} steps, ${s.path.answers.length} answers, ${Object.values(s.rows).reduce((n, o) => n + Object.keys(o).length, 0)} agent states stood in (logs/check/smoke.path.json): ${s.line ?? ""}`);
+    else
+      console.log(
+        `smoke: ${s.status} ${s.root} → ${s.end} over ${s.path.route.length} steps, ${s.path.answers.length} answers, ${Object.values(s.rows).reduce((n, o) => n + Object.keys(o).length, 0)} agent states stood in (logs/check/smoke.path.json): ${s.line ?? ""}`,
+      );
   }
   if (r.paths) {
     const p = r.paths;
@@ -229,13 +352,22 @@ async function main() {
     else {
       const pass = p.made.filter((m) => m.status === "PASS").length;
       const cov = new Set(p.covered ?? p.made.flatMap((m) => m.file.route)); // a branch taken two ways (declined, answered) counts each
-      console.log(`paths: ${p.made.length} generated for ${p.root} (${pass} pass, ${p.made.length - pass} fail), ${p.notMade.length} not generated; ends ${p.ends.filter((e) => p.made.some((m) => m.end === e)).length}/${p.ends.length}, decision branches ${p.branches.filter((b) => cov.has(b)).length}/${p.branches.length}${p.standinFiles.length ? `; rows written to ${p.standinFiles.length} stand-in file(s)` : ""}`);
-      for (const m of p.made) console.log(`  ${(m.status ?? "WRITTEN").padEnd(4)} paths/${m.name}.json  ${m.what} (${m.end}, ${m.file.route.length} steps, ${m.answers.length} answers)${m.status === "FAIL" ? `: ${m.line}` : ""}`);
+      console.log(
+        `paths: ${p.made.length} generated for ${p.root} (${pass} pass, ${p.made.length - pass} fail), ${p.notMade.length} not generated; ends ${p.ends.filter((e) => p.made.some((m) => m.end === e)).length}/${p.ends.length}, decision branches ${p.branches.filter((b) => cov.has(b)).length}/${p.branches.length}${p.standinFiles.length ? `; rows written to ${p.standinFiles.length} stand-in file(s)` : ""}`,
+      );
+      for (const m of p.made)
+        console.log(
+          `  ${(m.status ?? "WRITTEN").padEnd(4)} paths/${m.name}.json  ${m.what} (${m.end}, ${m.file.route.length} steps, ${m.answers.length} answers)${m.status === "FAIL" ? `: ${m.line}` : ""}`,
+        );
       for (const n of p.notMade) console.log(`  not generated ${n.what} (${n.reason})`);
     }
   }
   const jsonAt = argv.indexOf("--json");
-  if (jsonAt >= 0) writeFileSync(argv[jsonAt + 1], `${JSON.stringify({ ...r, witnessLines: undefined }, null, 1)}\n`);
+  if (jsonAt >= 0)
+    writeFileSync(
+      argv[jsonAt + 1],
+      `${JSON.stringify({ ...r, witnessLines: undefined }, null, 1)}\n`,
+    );
   process.exit(errors.length ? 1 : 0); // a smoke FAIL is reported, not an exit: the generated inputs may be what is wrong
 }
 await main();

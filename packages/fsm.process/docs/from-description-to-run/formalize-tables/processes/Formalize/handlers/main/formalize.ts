@@ -1,15 +1,45 @@
 // Formalize's handlers. Handlers run on every visit and after a reload: set values, never increment; write only through ctx.
 // (v1.1, static verification: no stand-in player is copied any more; lib/player.json is gone.)
-import { contextOf, excerpt, mergeLibrary, modelSlice, phasesNamed, phasesOf, seededDeclines, stageSeams } from "../../lib/merge.ts";
-import { answersCheck, inventoryCheck, libraryCheck, mergeCheck, omissionsBrief, pathsResult, planCheck, readAnswers, reportCheck, reviewCheck, verifyCheck } from "../../lib/stage-checks.ts";
+import {
+  contextOf,
+  excerpt,
+  mergeLibrary,
+  modelSlice,
+  phasesNamed,
+  phasesOf,
+  seededDeclines,
+  stageSeams,
+} from "../../lib/merge.ts";
+import {
+  answersCheck,
+  inventoryCheck,
+  libraryCheck,
+  mergeCheck,
+  omissionsBrief,
+  pathsResult,
+  planCheck,
+  readAnswers,
+  reportCheck,
+  reviewCheck,
+  verifyCheck,
+} from "../../lib/stage-checks.ts";
+
 type Shared = { content: string; version: string };
 type Ctx = {
   variables: Record<string, any>;
   visit: number;
   previousReason?: string;
   enteredReason?: string;
-  files: { read(p: string): Promise<string | undefined>; write(p: string, c: string): Promise<void>; exists(p: string): Promise<boolean>; remove(p: string): Promise<boolean> };
-  shared: { read(p: string): Promise<Shared | undefined>; write(p: string, c: string, o?: { version?: string }): Promise<string> };
+  files: {
+    read(p: string): Promise<string | undefined>;
+    write(p: string, c: string): Promise<void>;
+    exists(p: string): Promise<boolean>;
+    remove(p: string): Promise<boolean>;
+  };
+  shared: {
+    read(p: string): Promise<Shared | undefined>;
+    write(p: string, c: string, o?: { version?: string }): Promise<string>;
+  };
   form(id: string, o?: { message?: string; default?: Record<string, unknown> }): unknown;
   spawn(key: string, r: { process: string; parameters?: Record<string, unknown> }): unknown;
 };
@@ -24,7 +54,10 @@ const parse = (t: string | undefined): any => {
 };
 const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 const pretty = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
-const norm = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();
+const norm = (v: unknown) =>
+  String(v ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
 const ANALYSES = [
   ["cast", "Cast"],
   ["data", "Data"],
@@ -36,7 +69,10 @@ export async function NumberLines(ctx: Ctx) {
   const lines = ((await ctx.files.read("source.md")) ?? "").split("\n");
   if (lines[lines.length - 1] === "") lines.pop();
   const width = String(lines.length).length;
-  await ctx.files.write("source.lines.md", `${lines.map((l, i) => `${String(i + 1).padStart(width)}| ${l}`).join("\n")}\n`);
+  await ctx.files.write(
+    "source.lines.md",
+    `${lines.map((l, i) => `${String(i + 1).padStart(width)}| ${l}`).join("\n")}\n`,
+  );
 }
 
 // --- What a child is given beyond its inputs. The engine shows each child's agent calls where it comes from (the
@@ -49,19 +85,40 @@ type Previous = { result: unknown; reason: string };
 // gap (gap:<type>:<item>) by the item it names (a state, a role, a parameter, variable or file, a system, an inventory
 // item by its kind), else by its type. An answer naming none of them touches all four.
 const GAP_KINDS: Record<string, string> = {
-  "no-role": "states", "idle-role": "cast", "one-way": "states", "no-condition": "states", unbounded: "states",
-  "unreached-end": "states", "dead-end": "states", unproduced: "data", "unowned-write": "outside", "no-decline": "states", "decline-after-approval": "states", conflict: "states",
+  "no-role": "states",
+  "idle-role": "cast",
+  "one-way": "states",
+  "no-condition": "states",
+  unbounded: "states",
+  "unreached-end": "states",
+  "dead-end": "states",
+  unproduced: "data",
+  "unowned-write": "outside",
+  "no-decline": "states",
+  "decline-after-approval": "states",
+  conflict: "states",
   departure: "states",
 };
 const ITEM_KINDS: Record<string, string> = { actor: "cast", system: "outside", artifact: "data" };
 async function kindOfItem(ctx: Ctx, item: string): Promise<string | undefined> {
-  const shared = async (kind: string) => parse((await ctx.shared.read(`model/${kind}.json`))?.content) ?? {};
+  const shared = async (kind: string) =>
+    parse((await ctx.shared.read(`model/${kind}.json`))?.content) ?? {};
   const states = await shared("states");
-  if (list(states.states).some((s) => String(s?.id) === item) || list(states.ends).some((e) => String(e?.name) === item)) return "states";
+  if (
+    list(states.states).some((s) => String(s?.id) === item) ||
+    list(states.ends).some((e) => String(e?.name) === item)
+  )
+    return "states";
   if (list((await shared("cast")).roles).some((r) => String(r?.name) === item)) return "cast";
   const data = await shared("data");
-  if ([...list(data.parameters), ...list(data.variables), ...list(data.files)].some((x) => String(x?.name ?? x?.path) === item)) return "data";
-  if (list((await shared("outside")).systems).some((x) => String(x?.name) === item)) return "outside";
+  if (
+    [...list(data.parameters), ...list(data.variables), ...list(data.files)].some(
+      (x) => String(x?.name ?? x?.path) === item,
+    )
+  )
+    return "data";
+  if (list((await shared("outside")).systems).some((x) => String(x?.name) === item))
+    return "outside";
   const inv = parse(await ctx.files.read("model/inventory.json")) ?? {};
   const it = list(inv.items).find((i) => String(i?.id) === item);
   return it ? (ITEM_KINDS[it.kind] ?? "states") : undefined;
@@ -72,7 +129,10 @@ async function kindsTouched(ctx: Ctx, ids: string[]): Promise<Set<string>> {
     const [prefix, type, ...rest] = id.split(":");
     if (ANALYSES.some(([k]) => k === prefix)) kinds.add(prefix);
     else if (prefix === "gap") {
-      const kind = (await kindOfItem(ctx, rest.join(":"))) ?? (await kindOfItem(ctx, rest[0] ?? "")) ?? GAP_KINDS[type ?? ""];
+      const kind =
+        (await kindOfItem(ctx, rest.join(":"))) ??
+        (await kindOfItem(ctx, rest[0] ?? "")) ??
+        GAP_KINDS[type ?? ""];
       if (kind) kinds.add(kind);
       else return new Set(ANALYSES.map(([k]) => k));
     } else return new Set(ANALYSES.map(([k]) => k));
@@ -95,23 +155,47 @@ export async function Analyse(ctx: Ctx) {
   // Gaps sent States back (a role a step names, no state has it): only States runs again, given that reason.
   const redo = String(ctx.variables.statesRedo ?? "");
   const rounds = Number(ctx.variables.rounds ?? 0);
-  const fresh = rounds ? list(parse(answersText)).filter((a) => a?.round === rounds).map((a) => String(a?.id)) : [];
-  const reason = redo || (fresh.length ? `The owner answered ${fresh.join(", ")} since round ${rounds}.` : `Round ${ctx.visit} runs again with no new answer.`);
-  const rerun = redo ? new Set(["states"]) : ctx.visit > 1 && fresh.length ? await kindsTouched(ctx, fresh) : new Set(ANALYSES.map(([k]) => k as string));
+  const fresh = rounds
+    ? list(parse(answersText))
+        .filter((a) => a?.round === rounds)
+        .map((a) => String(a?.id))
+    : [];
+  const reason =
+    redo ||
+    (fresh.length
+      ? `The owner answered ${fresh.join(", ")} since round ${rounds}.`
+      : `Round ${ctx.visit} runs again with no new answer.`);
+  const rerun = redo
+    ? new Set(["states"])
+    : ctx.visit > 1 && fresh.length
+      ? await kindsTouched(ctx, fresh)
+      : new Set(ANALYSES.map(([k]) => k as string));
   const keys: string[] = [];
   for (const [kind, process] of ANALYSES) {
     if (!rerun.has(kind)) continue;
     const last = ctx.visit > 1 ? (await ctx.shared.read(`model/${kind}.json`))?.content : undefined;
     const previous = last !== undefined ? { result: parse(last) ?? last, reason } : undefined;
     keys.push(`${kind}-r${ctx.visit}`);
-    ctx.spawn(keys[keys.length - 1], { process, parameters: { ...parameters, ...(previous ? { previous } : {}) } });
+    ctx.spawn(keys[keys.length - 1], {
+      process,
+      parameters: { ...parameters, ...(previous ? { previous } : {}) },
+    });
   }
   ctx.variables.pending = keys;
 }
 
 // --- Gaps: merge, then detect what is missing. Every gap is a question with a stable id, so an answer drops it.
 
-type Q = { id: string; about: string; question: string; source?: string; options?: string[]; default?: string; recommended?: string; merged?: string[] };
+type Q = {
+  id: string;
+  about: string;
+  question: string;
+  source?: string;
+  options?: string[];
+  default?: string;
+  recommended?: string;
+  merged?: string[];
+};
 
 // The formalizer's own choice for a gap nobody answers (an expert's omission, a declined form).
 const RECOMMENDED: Record<string, string> = {
@@ -119,25 +203,38 @@ const RECOMMENDED: Record<string, string> = {
   "idle-role": "keep the role and add the step the source names for it",
   "one-way": "otherwise the work ends at the source's non-success end",
   "no-condition": "the value and threshold the source's sentence names",
-  unbounded: "at most three rounds, then the work ends as failed its check (a loop no person can leave)",
+  unbounded:
+    "at most three rounds, then the work ends as failed its check (a loop no person can leave)",
   "unreached-end": "the last state before it in the source's order leads there",
   "dead-end": "the state leads to the source's non-success end",
   unproduced: "a start parameter",
   "unowned-write": "the step whose sentence names the change takes it",
   "no-decline": "a decline ends the work at the source's non-success end",
-  "decline-after-approval": "keep the source's nearest end, the one the decline names (as States does for states:decline-after)",
+  "decline-after-approval":
+    "keep the source's nearest end, the one the decline names (as States does for states:decline-after)",
   conflict: "the more specific rule wins",
   departure: "keep the library's reading, recorded as a departure in RESULT.md",
 };
 
 // A loop needs no bound when a person can leave it (a person's state in it with a way out of it) or an answer says
 // it has no limit: the same rule as States' check.
-const NO_LIMIT = /\b(no (round )?limit|unlimited|no bound|unbounded|as often as|as many times as|any number of)\b/i;
+const NO_LIMIT =
+  /\b(no (round )?limit|unlimited|no bound|unbounded|as often as|as many times as|any number of)\b/i;
 function needsBound(loop: any, states: any[], answers: any[]): boolean {
   const inLoop = [String(loop?.from), String(loop?.back)];
-  if (states.some((s) => inLoop.includes(String(s?.id)) && s?.kind === "person" && list(s?.next).some((n) => !inLoop.includes(String(n?.to))))) return false;
+  if (
+    states.some(
+      (s) =>
+        inLoop.includes(String(s?.id)) &&
+        s?.kind === "person" &&
+        list(s?.next).some((n) => !inLoop.includes(String(n?.to))),
+    )
+  )
+    return false;
   const item = String(loop?.item ?? "");
-  const named = (id: string) => id === String(loop?.noLimit ?? "") || (item !== "" && new RegExp(`(^|[^A-Za-z0-9])${item}([^A-Za-z0-9]|$)`).test(id));
+  const named = (id: string) =>
+    id === String(loop?.noLimit ?? "") ||
+    (item !== "" && new RegExp(`(^|[^A-Za-z0-9])${item}([^A-Za-z0-9]|$)`).test(id));
   return !answers.some((a) => named(String(a?.id ?? "")) && NO_LIMIT.test(String(a?.answer ?? "")));
 }
 
@@ -145,81 +242,161 @@ function needsBound(loop: any, states: any[], answers: any[]): boolean {
 // from): States left it out, so it goes back to States rather than to the owner. One reason per role.
 function omittedRoles(m: { cast: any; states: any; inventory?: any }): string[] {
   const states = list(m.states?.states);
-  const roleParts = (r: unknown) => String(r ?? "").split(/\s*\/\s*/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+  const roleParts = (r: unknown) =>
+    String(r ?? "")
+      .split(/\s*\/\s*/)
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
   const stateRoles = new Set(states.flatMap((s) => roleParts(s.role)));
-  const acts = list(m.inventory?.items).filter((i) => ["step", "decision", "wait"].includes(i?.kind));
+  const acts = list(m.inventory?.items).filter((i) =>
+    ["step", "decision", "wait"].includes(i?.kind),
+  );
   const reasons: string[] = [];
   for (const r of list(m.cast?.roles)) {
     if (r?.outOfRun || r?.starts) continue;
     const parts = roleParts(r?.name);
     if (parts.some((p) => stateRoles.has(p))) continue;
     const from = list(r?.from).map(String);
-    const words = (t: unknown) => parts.some((p) => new RegExp(`\\b${p.replace(/[^a-z0-9 ]/g, ".")}\\b`, "i").test(String(t ?? "")));
-    const item = acts.find((i) => from.includes(String(i?.id)) || words(i?.text) || words(i?.quote));
-    if (item) reasons.push(`role ${r.name} is named by item ${item.id} ("${item.quote ?? item.text}") but no state has it`);
+    const words = (t: unknown) =>
+      parts.some((p) =>
+        new RegExp(`\\b${p.replace(/[^a-z0-9 ]/g, ".")}\\b`, "i").test(String(t ?? "")),
+      );
+    const item = acts.find(
+      (i) => from.includes(String(i?.id)) || words(i?.text) || words(i?.quote),
+    );
+    if (item)
+      reasons.push(
+        `role ${r.name} is named by item ${item.id} ("${item.quote ?? item.text}") but no state has it`,
+      );
   }
   return reasons;
 }
 
-function detectGaps(m: { cast: any; data: any; outside: any; states: any; inventory?: any; answers?: any }): Q[] {
+function detectGaps(m: {
+  cast: any;
+  data: any;
+  outside: any;
+  states: any;
+  inventory?: any;
+  answers?: any;
+}): Q[] {
   const qs: Q[] = [];
   const states = list(m.states?.states);
   const ends = list(m.states?.ends).map((e) => String(e?.name));
   const roles = list(m.cast?.roles);
-  const roleParts = (r: unknown) => String(r ?? "").split(/\s*\/\s*/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+  const roleParts = (r: unknown) =>
+    String(r ?? "")
+      .split(/\s*\/\s*/)
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
   const stateRoles = new Set(states.flatMap((s) => roleParts(s.role)));
   const ids = new Set(states.map((s) => String(s.id)));
   for (const s of states) {
-    if (["person", "agent", "wait", "rest", "perItem", "parallel"].includes(s.kind) && !roleParts(s.role).length)
-      qs.push({ id: `gap:no-role:${s.id}`, about: s.id, question: `Who does "${s.description ?? s.id}"?` });
+    if (
+      ["person", "agent", "wait", "rest", "perItem", "parallel"].includes(s.kind) &&
+      !roleParts(s.role).length
+    )
+      qs.push({
+        id: `gap:no-role:${s.id}`,
+        about: s.id,
+        question: `Who does "${s.description ?? s.id}"?`,
+      });
   }
   const omitted = omittedRoles(m).join("\n");
   for (const r of roles) {
     if (r?.outOfRun || r?.starts) continue;
     if (omitted.includes(`role ${r?.name} is named`)) continue; // States' omission: sent back, not asked
     if (!roleParts(r?.name).some((p) => stateRoles.has(p)))
-      qs.push({ id: `gap:idle-role:${r?.name}`, about: String(r?.name), question: `What does ${r?.name} do in the run? No state names this role.` });
+      qs.push({
+        id: `gap:idle-role:${r?.name}`,
+        about: String(r?.name),
+        question: `What does ${r?.name} do in the run? No state names this role.`,
+      });
   }
   for (const s of states.filter((s) => s.kind === "decision")) {
-    if (list(s.next).length < 2) qs.push({ id: `gap:one-way:${s.id}`, about: s.id, question: `What happens otherwise at "${s.description ?? s.id}"? It has fewer than two ways out.` });
-    if (!String(s.reads ?? "").trim()) qs.push({ id: `gap:no-condition:${s.id}`, about: s.id, question: `What does "${s.description ?? s.id}" decide on: which value, which threshold?` });
+    if (list(s.next).length < 2)
+      qs.push({
+        id: `gap:one-way:${s.id}`,
+        about: s.id,
+        question: `What happens otherwise at "${s.description ?? s.id}"? It has fewer than two ways out.`,
+      });
+    if (!String(s.reads ?? "").trim())
+      qs.push({
+        id: `gap:no-condition:${s.id}`,
+        about: s.id,
+        question: `What does "${s.description ?? s.id}" decide on: which value, which threshold?`,
+      });
   }
   for (const l of list(m.states?.loops)) {
     const bound = Number(l?.bound);
-    if (needsBound(l, states, list(m.answers)) && !(l?.bound !== null && Number.isInteger(bound) && bound > 0))
-      qs.push({ id: `gap:unbounded:${l?.item ?? l?.from}`, about: String(l?.item ?? l?.from), question: `How many times may the work go back from ${l?.from} to ${l?.back}?` });
+    if (
+      needsBound(l, states, list(m.answers)) &&
+      !(l?.bound !== null && Number.isInteger(bound) && bound > 0)
+    )
+      qs.push({
+        id: `gap:unbounded:${l?.item ?? l?.from}`,
+        about: String(l?.item ?? l?.from),
+        question: `How many times may the work go back from ${l?.from} to ${l?.back}?`,
+      });
   }
   for (const e of ends) {
     if (!states.some((s) => list(s.next).some((n) => String(n?.to) === e)))
-      qs.push({ id: `gap:unreached-end:${e}`, about: e, question: `Which step ends the work as "${e}"? No state leads there.` });
+      qs.push({
+        id: `gap:unreached-end:${e}`,
+        about: e,
+        question: `Which step ends the work as "${e}"? No state leads there.`,
+      });
   }
   // a state with no way to an end
   const reach = new Set<string>(ends);
   for (let changed = true; changed; ) {
     changed = false;
-    for (const s of states) if (!reach.has(String(s.id)) && list(s.next).some((n) => reach.has(String(n?.to)))) { reach.add(String(s.id)); changed = true; }
+    for (const s of states)
+      if (!reach.has(String(s.id)) && list(s.next).some((n) => reach.has(String(n?.to)))) {
+        reach.add(String(s.id));
+        changed = true;
+      }
   }
-  for (const s of states) if (!reach.has(String(s.id))) qs.push({ id: `gap:dead-end:${s.id}`, about: s.id, question: `How does the work end after "${s.description ?? s.id}"? No way leads from it to an end.` });
+  for (const s of states)
+    if (!reach.has(String(s.id)))
+      qs.push({
+        id: `gap:dead-end:${s.id}`,
+        about: s.id,
+        question: `How does the work end after "${s.description ?? s.id}"? No way leads from it to an end.`,
+      });
   const params = new Set(list(m.data?.parameters).map((p) => String(p?.name)));
   for (const x of [...list(m.data?.variables), ...list(m.data?.files)]) {
     const name = String(x?.name ?? x?.path ?? "");
     if (list(x?.usedBy).length && !list(x?.producedBy).length && !params.has(name))
-      qs.push({ id: `gap:unproduced:${name}`, about: name, question: `Where does ${name} come from? A step uses it and none produces it.` });
+      qs.push({
+        id: `gap:unproduced:${name}`,
+        about: name,
+        question: `Where does ${name} come from? A step uses it and none produces it.`,
+      });
   }
   for (const sys of list(m.outside?.systems))
     for (const a of list(sys?.actions)) {
       if (!a?.writes) continue;
       const step = String(a?.step ?? "");
       if (!states.some((s) => String(s.id) === step || list(s.from).map(String).includes(step)))
-        qs.push({ id: `gap:unowned-write:${sys?.name}:${a?.name}`, about: String(sys?.name), question: `Which step does "${a?.name}" in ${sys?.name}? No state takes it.` });
+        qs.push({
+          id: `gap:unowned-write:${sys?.name}:${a?.name}`,
+          about: String(sys?.name),
+          question: `Which step does "${a?.name}" in ${sys?.name}? No state takes it.`,
+        });
     }
   for (const s of states.filter((s) => s.kind === "person"))
     if (!list(s.next).some((n) => /declin/i.test(String(n?.when ?? ""))))
-      qs.push({ id: `gap:no-decline:${s.id}`, about: s.id, question: `What happens when the ${s.role ?? "person"} declines "${s.description ?? s.id}"?` });
+      qs.push({
+        id: `gap:no-decline:${s.id}`,
+        about: s.id,
+        question: `What happens when the ${s.role ?? "person"} declines "${s.description ?? s.id}"?`,
+      });
   // A decline whose end contradicts the route so far (fz3/s1 finding 3, fz4/s1 finding 6): the last person's step
   // before a success end (an order placed after every approval) declined into the end an earlier person's refusal
   // leads to ("rejected"). Ask which end it is, rather than choose silently.
-  const nextOf = (id: string) => list(states.find((x) => String(x.id) === id)?.next).map((n) => String(n?.to));
+  const nextOf = (id: string) =>
+    list(states.find((x) => String(x.id) === id)?.next).map((n) => String(n?.to));
   const reaches = (from: string, to: string) => {
     const seen = new Set<string>();
     const todo = [from];
@@ -236,15 +413,26 @@ function detectGaps(m: { cast: any; data: any; outside: any; states: any; invent
     const decline = list(s.next).find((n) => /declin/i.test(String(n?.when ?? "")));
     const end = String(decline?.to ?? "");
     if (!ends.includes(end)) continue;
-    const others = list(s.next).filter((n) => n !== decline).map((n) => String(n?.to));
+    const others = list(s.next)
+      .filter((n) => n !== decline)
+      .map((n) => String(n?.to));
     if (!others.length || !others.every((t) => ends.includes(t) && t !== end)) continue;
     const before = states.filter(
-      (p) => p !== s && p.kind === "person" && list(p.next).some((n) => String(n?.to) === end) && list(p.next).some((n) => String(n?.to) !== end && reaches(String(n?.to), String(s.id))),
+      (p) =>
+        p !== s &&
+        p.kind === "person" &&
+        list(p.next).some((n) => String(n?.to) === end) &&
+        list(p.next).some((n) => String(n?.to) !== end && reaches(String(n?.to), String(s.id))),
     );
     // A refusal (a way to the end that is not the decline) names the end better than a decline does.
-    const earlier = before.find((p) => list(p.next).some((n) => String(n?.to) === end && !/declin/i.test(String(n?.when ?? "")))) ?? before[0];
+    const earlier =
+      before.find((p) =>
+        list(p.next).some((n) => String(n?.to) === end && !/declin/i.test(String(n?.when ?? ""))),
+      ) ?? before[0];
     // v1 final (fz8/s1): States asked it already (states:decline-after:<State>, ListStates.md), asked or answered: one question.
-    const asked = [...list(m.states?.questions), ...list((m as any).answers)].some((q) => String(q?.id) === `states:decline-after:${s.id}`);
+    const asked = [...list(m.states?.questions), ...list((m as any).answers)].some(
+      (q) => String(q?.id) === `states:decline-after:${s.id}`,
+    );
     if (earlier && !asked)
       qs.push({
         id: `gap:decline-after-approval:${s.id}`,
@@ -254,7 +442,11 @@ function detectGaps(m: { cast: any; data: any; outside: any; states: any; invent
       });
   }
   for (const c of list(m.states?.conflicts))
-    qs.push({ id: `gap:conflict:${list(c?.items).join("+")}`, about: list(c?.items).join(", "), question: `Which rule wins: ${c?.note ?? list(c?.items).join(" or ")}?` });
+    qs.push({
+      id: `gap:conflict:${list(c?.items).join("+")}`,
+      about: list(c?.items).join(", "),
+      question: `Which rule wins: ${c?.note ?? list(c?.items).join(" or ")}?`,
+    });
   for (const q of qs) q.recommended ??= RECOMMENDED[q.id.split(":")[1] ?? ""];
   return qs.filter((q) => !ids.has(q.id)); // never a state's own id
 }
@@ -272,17 +464,22 @@ function detectGaps(m: { cast: any; data: any; outside: any; states: any; invent
 // stage's question, nor another into it (fz2/s3: an override's brief merged into who writes it).
 const CONFLICT = /^gap:conflict:/;
 const STOP = new Set(
-  "what which who whom whose when where why how does did done the and for with that this these those has have had are was were from into onto than then there their them they its not nor but any all each every some one two may can could should would will shall happens happen otherwise else step steps state states work run source say says said only also both other".split(" "),
+  "what which who whom whose when where why how does did done the and for with that this these those has have had are was were from into onto than then there their them they its not nor but any all each every some one two may can could should would will shall happens happen otherwise else step steps state states work run source say says said only also both other".split(
+    " ",
+  ),
 );
 const stem = (w: string) => w.replace(/(ing|ed|es|s)$/, (m) => (w.length - m.length >= 3 ? "" : m));
 function subjectOf(q: Q, m: Record<string, any>, main: Set<string> = new Set()) {
   const named = [...list(m.states?.states), ...list(m.cast?.roles), ...list(m.outside?.systems)];
   const about = String(q.about ?? "");
-  const tokens = named.some((x) => String(x?.id ?? x?.name) === about) ? [about] : about.split(/[\s,+]+/).filter(Boolean);
+  const tokens = named.some((x) => String(x?.id ?? x?.name) === about)
+    ? [about]
+    : about.split(/[\s,+]+/).filter(Boolean);
   const items = new Set<string>();
   for (const t of tokens) {
     items.add(t);
-    for (const x of named) if (String(x?.id ?? x?.name) === t) for (const f of list(x?.from)) items.add(String(f));
+    for (const x of named)
+      if (String(x?.id ?? x?.name) === t) for (const f of list(x?.from)) items.add(String(f));
   }
   const text = String(q.question ?? "").toLowerCase();
   const spaced = ` ${text.replace(/[^a-z0-9]+/g, " ")} `;
@@ -292,25 +489,52 @@ function subjectOf(q: Q, m: Record<string, any>, main: Set<string> = new Set()) 
       .map((r) => r.trim().toLowerCase())
       .filter((r) => r && spaced.includes(` ${r} `) && !main.has(r)),
   );
-  const mainWords = new Set([...main].flatMap((r) => r.split(/[^a-z0-9]+/)).filter(Boolean).map(stem));
-  const words = new Set((text.match(/[a-z]+/g) ?? []).filter((w) => w.length >= 3 && !STOP.has(w)).map(stem).filter((w) => !mainWords.has(w)));
+  const mainWords = new Set(
+    [...main]
+      .flatMap((r) => r.split(/[^a-z0-9]+/))
+      .filter(Boolean)
+      .map(stem),
+  );
+  const words = new Set(
+    (text.match(/[a-z]+/g) ?? [])
+      .filter((w) => w.length >= 3 && !STOP.has(w))
+      .map(stem)
+      .filter((w) => !mainWords.has(w)),
+  );
   return { items, roles, words };
 }
 const shares = (a: Set<string>, b: Set<string>) => [...a].filter((x) => b.has(x)).length;
 // The main actor: the role that starts the run, and any role named in more than half of at least three questions.
 function mainActors(qs: Q[], m: Record<string, any>): Set<string> {
-  const names = (r: any) => String(r?.name ?? "").split(/\s*\/\s*/).map((x) => x.trim().toLowerCase()).filter(Boolean);
-  const main = new Set<string>(list(m.cast?.roles).filter((r) => r?.starts === true).flatMap(names));
+  const names = (r: any) =>
+    String(r?.name ?? "")
+      .split(/\s*\/\s*/)
+      .map((x) => x.trim().toLowerCase())
+      .filter(Boolean);
+  const main = new Set<string>(
+    list(m.cast?.roles)
+      .filter((r) => r?.starts === true)
+      .flatMap(names),
+  );
   if (qs.length >= 3)
     for (const n of list(m.cast?.roles).flatMap(names)) {
-      const named = qs.filter((q) => ` ${String(q.question ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ")} `.includes(` ${n} `)).length;
+      const named = qs.filter((q) =>
+        ` ${String(q.question ?? "")
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, " ")} `.includes(` ${n} `),
+      ).length;
       if (named * 2 > qs.length) main.add(n);
     }
   return main;
 }
-const optionKey = (o: unknown) => String(o ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const optionKey = (o: unknown) =>
+  String(o ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
 const optionsAgree = (a: Q, b: Q) => {
-  const x = list(a.options).map(optionKey).sort(), y = list(b.options).map(optionKey).sort();
+  const x = list(a.options).map(optionKey).sort(),
+    y = list(b.options).map(optionKey).sort();
   return !x.length || !y.length || (x.length === y.length && x.every((o, i) => o === y[i]));
 };
 // An answer names an option when the option's words appear in it (an "assume: <option>" too).
@@ -319,10 +543,15 @@ const namesOption = (answer: unknown, options: unknown[]) => {
   return options.map(optionKey).some((o) => o && a.includes(` ${o} `));
 };
 function dedupe(qs: (Q & { stage: string })[], m: Record<string, any>) {
-  const kept: (Q & { stage: string; merged?: string[]; mergedOptions?: Record<string, string[]> })[] = [];
+  const kept: (Q & {
+    stage: string;
+    merged?: string[];
+    mergedOptions?: Record<string, string[]>;
+  })[] = [];
   const main = mainActors(qs, m);
   const subjects = new Map<string, ReturnType<typeof subjectOf>>();
-  const sub = (q: Q) => subjects.get(q.id) ?? (subjects.set(q.id, subjectOf(q, m, main)), subjects.get(q.id)!);
+  const sub = (q: Q) =>
+    subjects.get(q.id) ?? (subjects.set(q.id, subjectOf(q, m, main)), subjects.get(q.id)!);
   for (const q of qs) {
     if (kept.some((k) => k.id === q.id || list(k.merged).includes(q.id))) continue;
     const a = sub(q);
@@ -331,19 +560,23 @@ function dedupe(qs: (Q & { stage: string })[], m: Record<string, any>) {
       if (CONFLICT.test(k.id) || CONFLICT.test(q.id)) return false;
       if (!optionsAgree(k, q)) return false;
       const b = sub(k);
-      return shares(a.items, b.items) > 0 && (shares(a.roles, b.roles) > 0 || shares(a.words, b.words) >= 2);
+      return (
+        shares(a.items, b.items) > 0 &&
+        (shares(a.roles, b.roles) > 0 || shares(a.words, b.words) >= 2)
+      );
     });
     if (same) {
       same.merged = [...list(same.merged), q.id];
-      if (list(q.options).length) same.mergedOptions = { ...(same.mergedOptions ?? {}), [q.id]: list(q.options).map(String) };
-    }
-    else kept.push({ ...q });
+      if (list(q.options).length)
+        same.mergedOptions = { ...(same.mergedOptions ?? {}), [q.id]: list(q.options).map(String) };
+    } else kept.push({ ...q });
   }
   return kept;
 }
 
 export async function Gaps(ctx: Ctx) {
-  const shared = async (kind: string) => parse((await ctx.shared.read(`model/${kind}.json`))?.content) ?? {};
+  const shared = async (kind: string) =>
+    parse((await ctx.shared.read(`model/${kind}.json`))?.content) ?? {};
   const inventory = parse(await ctx.files.read("model/inventory.json")) ?? {};
   const answers = list(parse(await ctx.files.read("model/answers.json")));
   const model: Record<string, any> = { inventory };
@@ -357,7 +590,15 @@ export async function Gaps(ctx: Ctx) {
   for (const [kind] of ANALYSES)
     for (const q of list(model[kind]?.questions))
       if (q?.id && q?.question)
-        asked.push({ ...q, id: String(q.id), about: String(q.about ?? kind), ...(q.default !== undefined && q.recommended === undefined ? { recommended: String(q.default) } : {}), stage: kind });
+        asked.push({
+          ...q,
+          id: String(q.id),
+          about: String(q.about ?? kind),
+          ...(q.default !== undefined && q.recommended === undefined
+            ? { recommended: String(q.default) }
+            : {}),
+          stage: kind,
+        });
   // v1 final (tables only): a departure the library records (what the source says that the tables cannot express) and
   // that changes the source's routes is the owner's question, asked once Validate found it (Model entered at Gaps).
   const departures = list(parse(await ctx.files.read("out/logs/residue.json"))?.states)
@@ -370,11 +611,19 @@ export async function Gaps(ctx: Ctx) {
       recommended: RECOMMENDED.departure,
       stage: "gaps",
     }));
-  const all = [...asked, ...detectGaps(model as any).map((q) => ({ ...q, stage: "gaps" })), ...departures];
+  const all = [
+    ...asked,
+    ...detectGaps(model as any).map((q) => ({ ...q, stage: "gaps" })),
+    ...departures,
+  ];
   // Only unanswered questions are merged: a merged id an answer did not close (it named none of its options) is
   // asked on its own, or merged with another open one, next round.
   const open: Q[] = [];
-  for (const { stage: _stage, ...q } of dedupe(all.filter((q) => !answered.has(q.id)), model)) open.push(q);
+  for (const { stage: _stage, ...q } of dedupe(
+    all.filter((q) => !answered.has(q.id)),
+    model,
+  ))
+    open.push(q);
   model.questions = open;
   await ctx.files.write("model/model.json", pretty(model));
   await ctx.files.write("model/questions.json", pretty({ questions: open }));
@@ -392,7 +641,11 @@ export async function OwnerForm(ctx: Ctx) {
   // The source's words for what a question is about: an item, a state's items, a role's or a system's items.
   const quoteOf = (about: string): string => {
     const ids = [about];
-    for (const x of [...list(model.states?.states), ...list(model.cast?.roles), ...list(model.outside?.systems)])
+    for (const x of [
+      ...list(model.states?.states),
+      ...list(model.cast?.roles),
+      ...list(model.outside?.systems),
+    ])
       if (String(x?.id ?? x?.name) === about) ids.push(...list(x?.from).map(String));
     const quotes = items.filter((it) => ids.includes(String(it?.id))).map((it) => `"${it.quote}"`);
     return quotes.join(" … ") || "(the source says nothing of it)";
@@ -409,7 +662,8 @@ export async function OwnerForm(ctx: Ctx) {
     ].join("\n"),
   );
   const intro = ctx.variables.note ? `${ctx.variables.note}\n\n` : "";
-  const shape = '{ "answers": "[{\\"id\\": \\"<id>\\", \\"answer\\": \\"<answer>\\", \\"kind\\": \\"fact\\"}]" }';
+  const shape =
+    '{ "answers": "[{\\"id\\": \\"<id>\\", \\"answer\\": \\"<answer>\\", \\"kind\\": \\"fact\\"}]" }';
   ctx.form("answers", {
     message: [
       `${intro}${qs.length} open question(s) about the process being formalized.`,
@@ -431,19 +685,51 @@ const recommendedOf = (q: any) => {
 export async function Record(ctx: Ctx) {
   const person = ctx.variables.answerer === "person";
   const open = list(parse(await ctx.files.read("model/questions.json"))?.questions);
-  const kindOf = (a: any) => (a?.kind === "fact" || a?.kind === "assume" ? a.kind : /^assume\b/i.test(String(a?.answer ?? "")) ? "assume" : "fact");
+  const kindOf = (a: any) =>
+    a?.kind === "fact" || a?.kind === "assume"
+      ? a.kind
+      : /^assume\b/i.test(String(a?.answer ?? ""))
+        ? "assume"
+        : "fact";
   let added: any[];
   if (person) {
     const given = ctx.variables.ownerDeclined ? [] : list(ctx.variables.formAnswers);
     added = open.map((q) => {
       const a = given.find((g) => String(g?.id) === String(q.id));
-      if (a) return { id: String(q.id), question: String(q.question ?? ""), answer: String(a.answer), kind: kindOf(a), ...recommendedOf(q), round: ctx.visit, by: "expert" };
-      const choice = q.recommended ?? list(q.options)[0] ?? "the formalizer's own reading of the source";
-      return { id: String(q.id), question: String(q.question ?? ""), answer: `assume: ${choice}`, kind: "assume", reason: ctx.variables.ownerDeclined ? "the expert declined the form" : "the expert gave no answer", round: ctx.visit, by: "expert" };
+      if (a)
+        return {
+          id: String(q.id),
+          question: String(q.question ?? ""),
+          answer: String(a.answer),
+          kind: kindOf(a),
+          ...recommendedOf(q),
+          round: ctx.visit,
+          by: "expert",
+        };
+      const choice =
+        q.recommended ?? list(q.options)[0] ?? "the formalizer's own reading of the source";
+      return {
+        id: String(q.id),
+        question: String(q.question ?? ""),
+        answer: `assume: ${choice}`,
+        kind: "assume",
+        reason: ctx.variables.ownerDeclined
+          ? "the expert declined the form"
+          : "the expert gave no answer",
+        round: ctx.visit,
+        by: "expert",
+      };
     });
   } else {
     added = list(parse(await ctx.files.read("model/round-answers.json"))?.answers).map((a) => ({
-      id: String(a.id), question: String(open.find((q) => String(q.id) === String(a.id))?.question ?? ""), answer: String(a.answer), kind: kindOf(a), ...recommendedOf(open.find((q) => String(q.id) === String(a.id))), ...(a.reason ? { reason: String(a.reason) } : {}), round: ctx.visit, by: "owner agent",
+      id: String(a.id),
+      question: String(open.find((q) => String(q.id) === String(a.id))?.question ?? ""),
+      answer: String(a.answer),
+      kind: kindOf(a),
+      ...recommendedOf(open.find((q) => String(q.id) === String(a.id))),
+      ...(a.reason ? { reason: String(a.reason) } : {}),
+      round: ctx.visit,
+      by: "owner agent",
     }));
   }
   // A merged question's answer is also the answer of each question merged into it, when that question has no
@@ -457,7 +743,9 @@ export async function Record(ctx: Ctx) {
       added.push({ ...a, id: String(id), mergedWith: a.id });
     }
   }
-  const old = list(parse(await ctx.files.read("model/answers.json"))).filter((a) => a?.round !== ctx.visit); // a reload re-runs the visit
+  const old = list(parse(await ctx.files.read("model/answers.json"))).filter(
+    (a) => a?.round !== ctx.visit,
+  ); // a reload re-runs the visit
   const all = [...old, ...added];
   await ctx.files.write("model/answers.json", pretty(all));
   ctx.variables.rounds = ctx.visit;
@@ -480,7 +768,10 @@ function computedIndexes(expr: string): string[] {
     let i = (m.index ?? 0) + m[0].length;
     const from = i;
     for (; i < expr.length && depth; i++) {
-      if (expr[i] === '"') { for (i++; i < expr.length && expr[i] !== '"'; i++) if (expr[i] === "\\") i++; continue; }
+      if (expr[i] === '"') {
+        for (i++; i < expr.length && expr[i] !== '"'; i++) if (expr[i] === "\\") i++;
+        continue;
+      }
       if (expr[i] === "[") depth++;
       if (expr[i] === "]") depth--;
     }
@@ -491,8 +782,14 @@ function computedIndexes(expr: string): string[] {
   return out;
 }
 function computedReadsOf(rule: any): string[] {
-  const exprs = [["when", rule?.when], ["reason", rule?.reason], ...Object.entries(rule?.set ?? {}).map(([k, v]) => [`set.${k}`, v])];
-  return exprs.flatMap(([where, e]) => (typeof e === "string" ? computedIndexes(e).map((c) => `${where}: ${c}`) : []));
+  const exprs = [
+    ["when", rule?.when],
+    ["reason", rule?.reason],
+    ...Object.entries(rule?.set ?? {}).map(([k, v]) => [`set.${k}`, v]),
+  ];
+  return exprs.flatMap(([where, e]) =>
+    typeof e === "string" ? computedIndexes(e).map((c) => `${where}: ${c}`) : [],
+  );
 }
 
 // The leaves of a chart that can precede each leaf: the transitions of every composite, a composite target entered at
@@ -503,15 +800,21 @@ function leavesBefore(chart: any): Map<string, Set<string>> {
   const entries = (st: any): string[] => {
     const kids = list(st?.states);
     if (!kids.length) return [String(st?.key)];
-    const first = list(st?.transitions).filter((t: any) => t?.[0] === "").map((t: any) => kids.find((k: any) => k?.key === t?.[2])).filter(Boolean);
+    const first = list(st?.transitions)
+      .filter((t: any) => t?.[0] === "")
+      .map((t: any) => kids.find((k: any) => k?.key === t?.[2]))
+      .filter(Boolean);
     return (first.length ? first : kids.slice(0, 1)).flatMap(entries);
   };
-  const leavesOf = (st: any): string[] => (list(st?.states).length ? list(st.states).flatMap(leavesOf) : [String(st?.key)]);
+  const leavesOf = (st: any): string[] =>
+    list(st?.states).length ? list(st.states).flatMap(leavesOf) : [String(st?.key)];
   const walk = (st: any, after: string[]) => {
     const kids = list(st?.states);
     for (const k of kids) {
       const outs = list(st?.transitions).filter((t: any) => t?.[0] === k?.key);
-      const targets = outs.flatMap((t: any) => (t?.[2] === "" ? after : entries(kids.find((x: any) => x?.key === t?.[2]) ?? {})));
+      const targets = outs.flatMap((t: any) =>
+        t?.[2] === "" ? after : entries(kids.find((x: any) => x?.key === t?.[2]) ?? {}),
+      );
       for (const from of leavesOf(k)) for (const to of targets) add(from, to);
       if (list(k?.states).length) walk(k, targets);
     }
@@ -521,8 +824,14 @@ function leavesBefore(chart: any): Map<string, Set<string>> {
   for (const from of next.keys()) {
     const seen = new Set<string>();
     const todo = [...(next.get(from) ?? [])];
-    while (todo.length) { const x = todo.pop()!; if (seen.has(x)) continue; seen.add(x); todo.push(...(next.get(x) ?? [])); }
-    for (const x of seen) if (x !== from) (before.get(x) ?? before.set(x, new Set()).get(x)!).add(from);
+    while (todo.length) {
+      const x = todo.pop()!;
+      if (seen.has(x)) continue;
+      seen.add(x);
+      todo.push(...(next.get(x) ?? []));
+    }
+    for (const x of seen)
+      if (x !== from) (before.get(x) ?? before.set(x, new Set()).get(x)!).add(from);
   }
   return before;
 }
@@ -533,7 +842,8 @@ function leavesBefore(chart: any): Map<string, Set<string>> {
 function promptReads(text: string): string[] {
   const out = new Set<string>();
   for (const sentence of text.split(/(?<=[.!?:])\s+|\n\s*\n/))
-    if (/`read_data`/.test(sentence)) for (const m of sentence.matchAll(/`([A-Za-z_][A-Za-z0-9_]*)`/g)) out.add(m[1]);
+    if (/`read_data`/.test(sentence))
+      for (const m of sentence.matchAll(/`([A-Za-z_][A-Za-z0-9_]*)`/g)) out.add(m[1]);
   for (const m of text.matchAll(/\bvars\.([A-Za-z_][A-Za-z0-9_]*)/g)) out.add(m[1]);
   for (const tool of ["read_data", "Read", "Write", "Bash", "Skill", "Edit"]) out.delete(tool);
   return [...out];
@@ -551,10 +861,16 @@ export async function Slice(ctx: Ctx) {
   const lines = (await ctx.files.read("source.lines.md")) ?? "";
   const phases = phasesOf(plan);
   const ids = phases.map((p) => p.id);
-  const redo = list(ctx.variables.detailRedo).map(String).filter((id) => ids.includes(id));
+  const redo = list(ctx.variables.detailRedo)
+    .map(String)
+    .filter((id) => ids.includes(id));
   const reasons: Record<string, string> = ctx.variables.detailReasons ?? {};
   const later = norm(ctx.enteredReason ?? ctx.previousReason);
-  const named = redo.length ? redo : later ? phasesNamed(later, ctx.variables.stateToPhase ?? {}).filter((id) => ids.includes(id)) : [];
+  const named = redo.length
+    ? redo
+    : later
+      ? phasesNamed(later, ctx.variables.stateToPhase ?? {}).filter((id) => ids.includes(id))
+      : [];
   const fresh = !(await ctx.shared.read(`phases/${ids[0]}.json`));
   const chosen = new Set(fresh || !named.length ? ids : named);
   const items: any[] = [];
@@ -570,11 +886,18 @@ export async function Slice(ctx: Ctx) {
     if (seeds.length) files["events.seed.json"] = pretty({ events: seeds });
     const last = parse((await ctx.shared.read(`phases/${p.id}.json`))?.content);
     // Under previous/: the child writes its fragment afresh (a first visit must change each required output).
-    if (chosen.has(p.id) && last?.files) for (const [path, text] of Object.entries(last.files)) files[`previous/${path}`] = String(text);
+    if (chosen.has(p.id) && last?.files)
+      for (const [path, text] of Object.entries(last.files))
+        files[`previous/${path}`] = String(text);
     // v1.1 (v1/s2: rounds 3 and 4 of Detail got the first send-back's residue reason, not the Paths or Verify
     // diagnosis): a phase's own reason only from this round's send-back (detailRedo), else the later stage's.
     const own = redo.length ? reasons[p.id] : undefined;
-    items.push({ id: p.id, redo: chosen.has(p.id), reason: chosen.has(p.id) ? String(own ?? later ?? "") : "", files });
+    items.push({
+      id: p.id,
+      redo: chosen.has(p.id),
+      reason: chosen.has(p.id) ? String(own ?? later ?? "") : "",
+      files,
+    });
   }
   ctx.variables.phaseItems = items;
   ctx.variables.detailRedo = [];
@@ -588,7 +911,8 @@ export async function Merge(ctx: Ctx) {
   const plan = parse(await ctx.files.read("model/plan.json"));
   const model = parse(await ctx.files.read("model/model.json"));
   const fragments: Record<string, any> = {};
-  for (const p of phasesOf(plan)) fragments[p.id] = parse((await ctx.shared.read(`phases/${p.id}.json`))?.content);
+  for (const p of phasesOf(plan))
+    fragments[p.id] = parse((await ctx.shared.read(`phases/${p.id}.json`))?.content);
   const before = list(ctx.variables.processes).map(String);
   const merged = mergeLibrary(plan, fragments, model);
   for (const s of stageSeams(plan, fragments)) merged.seams.push(s);
@@ -596,16 +920,36 @@ export async function Merge(ctx: Ctx) {
   await removeStale(ctx, before, merged.processes);
   ctx.variables.processes = merged.processes;
   // The items' files were the children's; keep the list lean for the rest of the run (and every agent shown it).
-  ctx.variables.phaseItems = list(ctx.variables.phaseItems).map(({ files: _files, ...rest }: any) => rest);
+  ctx.variables.phaseItems = list(ctx.variables.phaseItems).map(
+    ({ files: _files, ...rest }: any) => rest,
+  );
   ctx.variables.stateToPhase = merged.stateToPhase;
   // v1.1: the advisory checks each phase contests (its fragment's contested.json), for Validate's triage.
-  const contested = Object.entries(fragments).flatMap(([id, f]) => list(parse(f?.files?.["contested.json"])?.contested).map((c: any) => ({ phase: id, check: norm(c?.check), reason: norm(c?.reason) })));
-  if (contested.length || (await ctx.files.read("out/logs/contested.json")) !== undefined) await ctx.files.write("out/logs/contested.json", pretty({ contested }));
-  await ctx.files.write("out/logs/merge.json", pretty({ seams: merged.seams, stateToPhase: merged.stateToPhase, notes: merged.notes, declaredCells: merged.declaredCells ?? [], phases: phasesOf(plan).map((p) => ({ id: p.id, round: fragments[p.id]?.round ?? null })) }));
+  const contested = Object.entries(fragments).flatMap(([id, f]) =>
+    list(parse(f?.files?.["contested.json"])?.contested).map((c: any) => ({
+      phase: id,
+      check: norm(c?.check),
+      reason: norm(c?.reason),
+    })),
+  );
+  if (contested.length || (await ctx.files.read("out/logs/contested.json")) !== undefined)
+    await ctx.files.write("out/logs/contested.json", pretty({ contested }));
+  await ctx.files.write(
+    "out/logs/merge.json",
+    pretty({
+      seams: merged.seams,
+      stateToPhase: merged.stateToPhase,
+      notes: merged.notes,
+      declaredCells: merged.declaredCells ?? [],
+      phases: phasesOf(plan).map((p) => ({ id: p.id, round: fragments[p.id]?.round ?? null })),
+    }),
+  );
   await chartTexts(ctx);
   // v1.1 (static verification): the library's digest, which Verify compares two send-backs by.
   ctx.variables.libraryDigest = await libraryDigest(ctx, []);
-  ctx.variables.mergeCheck = mergeCheck(await view(ctx, ["out/logs/merge.json", "model/plan.json"]));
+  ctx.variables.mergeCheck = mergeCheck(
+    await view(ctx, ["out/logs/merge.json", "model/plan.json"]),
+  );
 }
 
 // The texts and tables of the charts for the chart's check (ChartTexts' trigger cannot read a file at a computed path):
@@ -618,31 +962,64 @@ async function chartTexts(ctx: Ctx) {
   const outcomes: { proc: string; state: string; text: string }[] = [];
   const parameters: { proc: string; name: string; default: unknown }[] = [];
   const leaves: any[] = [];
-  const composites: { proc: string; state: string; top: boolean; description: boolean; outcome: boolean; outputs?: boolean; children?: number; exits?: string[]; uncontracted?: string[] }[] = [];
+  const composites: {
+    proc: string;
+    state: string;
+    top: boolean;
+    description: boolean;
+    outcome: boolean;
+    outputs?: boolean;
+    children?: number;
+    exits?: string[];
+    uncontracted?: string[];
+  }[] = [];
   // fz7 (tiers): every state whose agent block pins a vendor's model (agent.model); the lint refuses them all.
   const models: { proc: string; state: string; model: string }[] = [];
   const unreadable: string[] = [];
   // fz8 (fz6/s5: a child's agents saw descriptions, not the subject): what each spawn gives its child, and per process
   // its parameters (required ones) and its root's declared inputs.
   const spawned: { proc: string; state: string; process: string; given: string[] }[] = [];
-  const procs: { proc: string; params: string[]; required: string[]; rootInputs: string[]; exports: boolean }[] = [];
+  const procs: {
+    proc: string;
+    params: string[];
+    required: string[];
+    rootInputs: string[];
+    exports: boolean;
+  }[] = [];
   // For the set-unread lint: every rule's set target, and per process what reads variables (each piece an
   // expression or text, a set's own value marked with its target so a counter's self-read does not count).
   const sets: { proc: string; state: string; event: string; target: string }[] = [];
   const reads: { proc: string; text: string; of?: string }[] = [];
   for (const proc of list(ctx.variables.processes).map(String)) {
     const chart = parse(await ctx.files.read(`out/processes/${proc}/process.fsm.json`));
-    if (!chart) { unreadable.push(`out/processes/${proc}/process.fsm.json`); continue; }
+    if (!chart) {
+      unreadable.push(`out/processes/${proc}/process.fsm.json`);
+      continue;
+    }
     const found: any[] = [];
     const read = (t: unknown, of?: string) => {
-      if (t !== undefined && t !== null && String(t).trim()) reads.push({ proc, text: typeof t === "string" ? t : JSON.stringify(t), ...(of ? { of } : {}) });
+      if (t !== undefined && t !== null && String(t).trim())
+        reads.push({
+          proc,
+          text: typeof t === "string" ? t : JSON.stringify(t),
+          ...(of ? { of } : {}),
+        });
     };
-    const walk = (st: any, top: boolean, inherited: string[] = [], above: { tier?: string; effort?: string } = {}) => {
+    const walk = (
+      st: any,
+      top: boolean,
+      inherited: string[] = [],
+      above: { tier?: string; effort?: string } = {},
+    ) => {
       states.push({ proc, state: String(st?.key) });
-      const declared = [...inherited, ...list(st?.inputs?.variables).map((v: any) => String(v?.name))];
+      const declared = [
+        ...inherited,
+        ...list(st?.inputs?.variables).map((v: any) => String(v?.name)),
+      ];
       // fz7 (tiers): the tier and effort that apply, the nearest agent block setting each winning (the engine's rule).
       const own = st?.agent && typeof st.agent === "object" ? st.agent : {};
-      if (own.model !== undefined) models.push({ proc, state: String(st?.key), model: String(own.model) });
+      if (own.model !== undefined)
+        models.push({ proc, state: String(st?.key), model: String(own.model) });
       const applies = {
         ...above,
         ...(own.tier !== undefined ? { tier: String(own.tier) } : {}),
@@ -650,10 +1027,26 @@ async function chartTexts(ctx: Ctx) {
       };
       // fz6 (hierarchy): a composite (the root too) says what its states do together and what they leave true.
       if (top || list(st?.states).length)
-        composites.push({ proc, state: String(st?.key), top, description: !!norm(st?.description), outcome: !!norm(st?.outcome), outputs: list(st?.outputs?.variables).length + list(st?.outputs?.files).length > 0, children: list(st?.states).length });
-      if (st?.spawn) spawned.push({ proc, state: String(st?.key), process: String(st.spawn.process ?? ""), given: Object.keys(st.spawn.parameters ?? {}) });
-      for (const v of [...list(st?.inputs?.variables), ...list(st?.outputs?.variables)]) known.add(String(v?.name));
-      for (const r of Array.isArray(st?.events) ? st.events : []) for (const t of Object.keys(r?.set ?? {})) known.add(t);
+        composites.push({
+          proc,
+          state: String(st?.key),
+          top,
+          description: !!norm(st?.description),
+          outcome: !!norm(st?.outcome),
+          outputs: list(st?.outputs?.variables).length + list(st?.outputs?.files).length > 0,
+          children: list(st?.states).length,
+        });
+      if (st?.spawn)
+        spawned.push({
+          proc,
+          state: String(st?.key),
+          process: String(st.spawn.process ?? ""),
+          given: Object.keys(st.spawn.parameters ?? {}),
+        });
+      for (const v of [...list(st?.inputs?.variables), ...list(st?.outputs?.variables)])
+        known.add(String(v?.name));
+      for (const r of Array.isArray(st?.events) ? st.events : [])
+        for (const t of Object.keys(r?.set ?? {})) known.add(t);
       if (st?.spawn?.into) known.add(String(st.spawn.into));
       if (st?.outcome) outcomes.push({ proc, state: String(st.key), text: String(st.outcome) });
       read(st?.outcome);
@@ -661,7 +1054,8 @@ async function chartTexts(ctx: Ctx) {
       // fz8 (small fixes, fz7/s1): a variable the root or a composite declares in its outputs is read by whoever
       // uses that region's result (the run's caller, a later phase), so a set of it is no unread set. A leaf's own
       // outputs say only what it writes, and do not count.
-      if (top || list(st?.states).length) for (const v of list(st?.outputs?.variables)) read(`vars.${v?.name}`);
+      if (top || list(st?.states).length)
+        for (const v of list(st?.outputs?.variables)) read(`vars.${v?.name}`);
       for (const r of Array.isArray(st?.events) ? st.events : []) {
         read(r?.when);
         read(r?.reason);
@@ -676,7 +1070,14 @@ async function chartTexts(ctx: Ctx) {
         for (const e of Object.values(ask?.defaults ?? {})) read(e);
       }
       for (const w of list(st?.write)) for (const k of ["path", "content", "when"]) read(w?.[k]);
-      if (st?.spawn) for (const e of [st.spawn.forEach, st.spawn.key, st.spawn.skipIf, ...Object.values(st.spawn.parameters ?? {})]) read(e);
+      if (st?.spawn)
+        for (const e of [
+          st.spawn.forEach,
+          st.spawn.key,
+          st.spawn.skipIf,
+          ...Object.values(st.spawn.parameters ?? {}),
+        ])
+          read(e);
       // An events table is a list of rules (the event's text: its first rule's description); else a map { event: text }.
       if (Array.isArray(st?.events)) {
         const seen = new Set<string>();
@@ -684,12 +1085,19 @@ async function chartTexts(ctx: Ctx) {
           const event = String(r?.event ?? "");
           if (!event || seen.has(event)) continue;
           seen.add(event);
-          const text = st.events.find((x: any) => x?.event === event && x?.description)?.description;
+          const text = st.events.find(
+            (x: any) => x?.event === event && x?.description,
+          )?.description;
           events.push({ proc, state: String(st.key), event, text: String(text ?? "") });
         }
       } else
         for (const [event, v] of Object.entries(st?.events ?? {}))
-          events.push({ proc, state: String(st.key), event, text: typeof v === "string" ? v : String((v as any)?.description ?? "") });
+          events.push({
+            proc,
+            state: String(st.key),
+            event,
+            text: typeof v === "string" ? v : String((v as any)?.description ?? ""),
+          });
       const children = list(st?.states);
       if (!top && !children.length)
         found.push({
@@ -706,8 +1114,15 @@ async function chartTexts(ctx: Ctx) {
             : null,
           agent: !!st?.agent,
           ...(st?.agent ? { tier: applies.tier ?? null, effort: applies.effort ?? null } : {}),
-          outputs: list(st?.outputs?.variables).map((v: any) => ({ name: String(v?.name), schema: v?.schema !== undefined, required: v?.required !== false })),
-          fileOutputs: list(st?.outputs?.files).map((f: any) => ({ path: String(f?.path), required: f?.required !== false })),
+          outputs: list(st?.outputs?.variables).map((v: any) => ({
+            name: String(v?.name),
+            schema: v?.schema !== undefined,
+            required: v?.required !== false,
+          })),
+          fileOutputs: list(st?.outputs?.files).map((f: any) => ({
+            path: String(f?.path),
+            required: f?.required !== false,
+          })),
           rounds: st?.rounds ?? null,
           spawns: list(st?.spawns).map(String),
           spawn: !!st?.spawn,
@@ -730,7 +1145,13 @@ async function chartTexts(ctx: Ctx) {
     const manifest = parse(await ctx.files.read(`out/processes/${proc}/process.json`));
     for (const name of Object.keys(manifest?.parameters?.properties ?? {})) known.add(name);
     walk(chart, true);
-    procs.push({ proc, params: Object.keys(manifest?.parameters?.properties ?? {}), required: list(manifest?.parameters?.required).map(String), rootInputs: list(chart?.inputs?.variables).map((v: any) => String(v?.name)), exports: list(manifest?.exports?.shared).length > 0 });
+    procs.push({
+      proc,
+      params: Object.keys(manifest?.parameters?.properties ?? {}),
+      required: list(manifest?.parameters?.required).map(String),
+      rootInputs: list(chart?.inputs?.variables).map((v: any) => String(v?.name)),
+      exports: list(manifest?.exports?.shared).length > 0,
+    });
     // v1.1 (v1/s2: PageBackup required event, which PageOnCall before it had set): the leaves that can come before
     // each leaf on some route (its incoming routes), for the required-output lint.
     const before = leavesBefore(chart);
@@ -739,16 +1160,37 @@ async function chartTexts(ctx: Ctx) {
       if (leaf.agent) {
         const text = await ctx.files.read(`out/processes/${proc}/prompts/${leaf.state}.md`);
         leaf.prompt = text !== undefined;
-        leaf.reads = text === undefined ? [] : promptReads(text).filter((n) => known.has(n) && !leaf.ownOutputs.includes(n));
+        leaf.reads =
+          text === undefined
+            ? []
+            : promptReads(text).filter((n) => known.has(n) && !leaf.ownOutputs.includes(n));
       }
       leaves.push(leaf);
     }
     for (const [name, schema] of Object.entries(manifest?.parameters?.properties ?? {}))
-      if ((schema as any)?.default !== undefined) parameters.push({ proc, name, default: (schema as any).default });
+      if ((schema as any)?.default !== undefined)
+        parameters.push({ proc, name, default: (schema as any).default });
   }
   const residueText = await ctx.files.read("out/logs/residue.json");
   const residue = residueText === undefined ? null : (parse(residueText) ?? { unreadable: true });
-  await ctx.files.write("out/logs/chart-texts.json", pretty({ states, events, outcomes, parameters, leaves, composites, models, sets, reads, spawned, procs, residue, unreadable }));
+  await ctx.files.write(
+    "out/logs/chart-texts.json",
+    pretty({
+      states,
+      events,
+      outcomes,
+      parameters,
+      leaves,
+      composites,
+      models,
+      sets,
+      reads,
+      spawned,
+      procs,
+      residue,
+      unreadable,
+    }),
+  );
 }
 
 // The files a build child works from, as a map: the source, the model, the charts (and their prompts), the residue,
@@ -761,7 +1203,13 @@ async function buildFiles(ctx: Ctx) {
     const t = await ctx.files.read(p);
     if (t !== undefined) files[p] = t;
   };
-  for (const p of ["source.md", "model/model.json", "out/logs/check/static.txt", "out/processes/cases.json"]) await add(p);
+  for (const p of [
+    "source.md",
+    "model/model.json",
+    "out/logs/check/static.txt",
+    "out/processes/cases.json",
+  ])
+    await add(p);
   for (const n of list(ctx.variables.processes)) {
     await add(`out/processes/${n}/process.fsm.json`);
     await add(`out/processes/${n}/process.json`);
@@ -779,9 +1227,15 @@ export async function Build(ctx: Ctx) {
     // keepDir, a host folder the writer mirrors its file into as it works, so a timeout keeps it (Salvage copies it
     // back); writeDeadline, the caller's deadline for the writer (the path paths-timeout).
     parameters: {
-      files: await buildFiles(ctx), reason, fsmCli: ctx.variables.fsmCli, skillDir: ctx.variables.skillDir, round: ctx.visit,
+      files: await buildFiles(ctx),
+      reason,
+      fsmCli: ctx.variables.fsmCli,
+      skillDir: ctx.variables.skillDir,
+      round: ctx.visit,
       keepDir: `${String(ctx.variables.target ?? ".").replace(/\/+$/, "")}/.formalize/${key}`,
-      ...(typeof ctx.variables.pathsDeadline === "number" ? { writeDeadline: ctx.variables.pathsDeadline } : {}),
+      ...(typeof ctx.variables.pathsDeadline === "number"
+        ? { writeDeadline: ctx.variables.pathsDeadline }
+        : {}),
     },
   });
   ctx.variables.buildPending = [key];
@@ -789,15 +1243,27 @@ export async function Build(ctx: Ctx) {
 
 async function removeStale(ctx: Ctx, before: string[], now: string[]) {
   const kept = new Set(now);
-  for (const p of before) if (!kept.has(p) && /^out\/(?!logs\/)/.test(p) && !p.includes("..")) await ctx.files.remove(p);
+  for (const p of before)
+    if (!kept.has(p) && /^out\/(?!logs\/)/.test(p) && !p.includes("..")) await ctx.files.remove(p);
 }
 // What Verify compares two send-backs by: the library and its hand cases as out/ holds them (charts, manifests,
 // prompts, cases.json). The same send-back over the same library twice means the stage sent back changed nothing:
 // Verify ends the run unverified rather than spend another round on it.
 async function libraryDigest(ctx: Ctx, files: string[]): Promise<string> {
-  const names = [...new Set([...files, "out/processes/cases.json", ...list(ctx.variables.processes).flatMap((n) => [`out/processes/${n}/process.fsm.json`, `out/processes/${n}/process.json`])])].sort();
+  const names = [
+    ...new Set([
+      ...files,
+      "out/processes/cases.json",
+      ...list(ctx.variables.processes).flatMap((n) => [
+        `out/processes/${n}/process.fsm.json`,
+        `out/processes/${n}/process.json`,
+      ]),
+    ]),
+  ].sort();
   let h = 0x811c9dc5;
-  for (const p of names) for (const c of `${p}\n${(await ctx.files.read(p)) ?? ""}\n`) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
+  for (const p of names)
+    for (const c of `${p}\n${(await ctx.files.read(p)) ?? ""}\n`)
+      h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
   return h.toString(16).padStart(8, "0");
 }
 // The hand cases into out/ (the writer publishes out/processes/cases.json alone).
@@ -809,7 +1275,9 @@ export async function Assemble(ctx: Ctx) {
     await ctx.files.write(p, String(t));
     written.push(p);
   }
-  ctx.variables.pathFiles = [...new Set([...list(ctx.variables.pathFiles).map(String), ...written])];
+  ctx.variables.pathFiles = [
+    ...new Set([...list(ctx.variables.pathFiles).map(String), ...written]),
+  ];
   ctx.variables.libraryDigest = await libraryDigest(ctx, written);
 }
 
@@ -834,15 +1302,38 @@ export async function CheckTimedOut(ctx: Ctx) {
 // false, and the run goes on to Measure and Report, which export the work so far unverified. (Intake, Inventory and
 // Model end the run as before: no library exists yet to export.)
 async function stageFailed(ctx: Ctx, stage: string) {
-  const reason = norm(ctx.enteredReason ?? ctx.previousReason ?? "") || "no reason given (a timeout or an engine failure)";
+  const reason =
+    norm(ctx.enteredReason ?? ctx.previousReason ?? "") ||
+    "no reason given (a timeout or an engine failure)";
   const line = `STAGE FAILED (${stage}: ${reason.slice(0, 600)})`;
   const summary = (await ctx.files.read("out/logs/check/summary.txt")) ?? "";
   await ctx.files.write("out/logs/check/summary.txt", `${line}\n${summary}`);
   // The files Report reads that a stage failing before them never wrote, written empty (no library, no coverage).
-  const empty: Record<string, unknown> = { "model/events.json": { events: [] }, "out/logs/chart-texts.json": { events: [], leaves: [], parameters: [] }, "out/logs/residue.json": { states: [] } };
-  if (stage === "Measure") Object.assign(empty, { "out/logs/coverage.json": { static: null, line: "", smoke: "", paths: "", errors: 0, warnings: 0, events: 0, agentStates: [] }, "out/logs/size.json": { processes: {}, tableLeaves: 0, rules: 0 } });
-  for (const [p, v] of Object.entries(empty)) if ((await ctx.files.read(p)) === undefined) await ctx.files.write(p, pretty(v));
-  ctx.variables.stageFailures = [...list(ctx.variables.stageFailures), { stage, reason: reason.slice(0, 600) }];
+  const empty: Record<string, unknown> = {
+    "model/events.json": { events: [] },
+    "out/logs/chart-texts.json": { events: [], leaves: [], parameters: [] },
+    "out/logs/residue.json": { states: [] },
+  };
+  if (stage === "Measure")
+    Object.assign(empty, {
+      "out/logs/coverage.json": {
+        static: null,
+        line: "",
+        smoke: "",
+        paths: "",
+        errors: 0,
+        warnings: 0,
+        events: 0,
+        agentStates: [],
+      },
+      "out/logs/size.json": { processes: {}, tableLeaves: 0, rules: 0 },
+    });
+  for (const [p, v] of Object.entries(empty))
+    if ((await ctx.files.read(p)) === undefined) await ctx.files.write(p, pretty(v));
+  ctx.variables.stageFailures = [
+    ...list(ctx.variables.stageFailures),
+    { stage, reason: reason.slice(0, 600) },
+  ];
   ctx.variables.verified = false;
 }
 export const DrawFailed = (ctx: Ctx) => stageFailed(ctx, "Draw");
@@ -855,19 +1346,39 @@ export async function Measure(ctx: Ctx) {
   const agents: string[] = [];
   for (const n of list(ctx.variables.processes).map(String)) {
     // v1 final (tables only): no code lines to count; a leaf without a table is counted (the validator refuses it).
-    const s = { tableLeaves: 0, untabledLeaves: 0, rules: 0, interpolations: 0, spawns: 0, writes: 0, byTier: {} as Record<string, number>, byEffort: {} as Record<string, number> };
+    const s = {
+      tableLeaves: 0,
+      untabledLeaves: 0,
+      rules: 0,
+      interpolations: 0,
+      spawns: 0,
+      writes: 0,
+      byTier: {} as Record<string, number>,
+      byEffort: {} as Record<string, number>,
+    };
     const chart = parse(await ctx.files.read(`out/processes/${n}/process.fsm.json`));
     // fz7 (tiers): the agent states by the tier and the effort that apply (nearest agent block; "none" when unset).
     const walk = (st: any, top: boolean, above: { tier?: string; effort?: string } = {}) => {
       const children = list(st?.states);
       const own = st?.agent && typeof st.agent === "object" ? st.agent : {};
-      const applies = { ...above, ...(own.tier !== undefined ? { tier: String(own.tier) } : {}), ...(own.effort !== undefined ? { effort: String(own.effort) } : {}) };
+      const applies = {
+        ...above,
+        ...(own.tier !== undefined ? { tier: String(own.tier) } : {}),
+        ...(own.effort !== undefined ? { effort: String(own.effort) } : {}),
+      };
       if (!top && !children.length) {
-        if (Array.isArray(st?.events)) { s.tableLeaves++; s.rules += st.events.length; } else s.untabledLeaves++;
+        if (Array.isArray(st?.events)) {
+          s.tableLeaves++;
+          s.rules += st.events.length;
+        } else s.untabledLeaves++;
         // ${} in an ask's message and its fields' descriptions ($${ is a literal); a spawn; each write entry.
         for (const ask of Object.values(st?.asks ?? {}) as any[]) {
-          const texts = [ask?.message, ...Object.values(ask?.schema?.properties ?? {}).map((f: any) => f?.description)];
-          for (const t of texts) s.interpolations += (String(t ?? "").match(/(?<!\$)\$\{/g) ?? []).length;
+          const texts = [
+            ask?.message,
+            ...Object.values(ask?.schema?.properties ?? {}).map((f: any) => f?.description),
+          ];
+          for (const t of texts)
+            s.interpolations += (String(t ?? "").match(/(?<!\$)\$\{/g) ?? []).length;
         }
         if (st?.spawn) s.spawns++;
         s.writes += list(st?.write).length;
@@ -877,7 +1388,9 @@ export async function Measure(ctx: Ctx) {
           s.byTier[tier] = (s.byTier[tier] ?? 0) + 1;
           s.byEffort[applies.effort ?? "none"] = (s.byEffort[applies.effort ?? "none"] ?? 0) + 1;
         }
-        const evs = Array.isArray(st?.events) ? st.events.map((r: any) => r?.event) : Object.keys(st?.events ?? {});
+        const evs = Array.isArray(st?.events)
+          ? st.events.map((r: any) => r?.event)
+          : Object.keys(st?.events ?? {});
         for (const e of evs) declared.add(`${n}/${st.key}:${e}`);
       }
       children.forEach((c) => walk(c, false, applies));
@@ -888,7 +1401,14 @@ export async function Measure(ctx: Ctx) {
   const sum = (k: string) => Object.values(size).reduce((n: number, s: any) => n + s[k], 0);
   await ctx.files.write(
     "out/logs/size.json",
-    pretty({ processes: size, tableLeaves: sum("tableLeaves"), rules: sum("rules"), interpolations: sum("interpolations"), spawns: sum("spawns"), writes: sum("writes") }),
+    pretty({
+      processes: size,
+      tableLeaves: sum("tableLeaves"),
+      rules: sum("rules"),
+      interpolations: sum("interpolations"),
+      spawns: sum("spawns"),
+      writes: sum("writes"),
+    }),
   );
   // v1.1 (static verification): what the static check proved (its counts and findings, static.json) and the smoke
   // path's line; no path trace any more.
@@ -898,7 +1418,14 @@ export async function Measure(ctx: Ctx) {
   await ctx.files.write(
     "out/logs/coverage.json",
     pretty({
-      static: line ? { reached: /(\d+\/\d+) states reached/.exec(line)?.[1] ?? "", ends: count(/(\d+) ends witnessed/), cases: count(/(\d+) cases/), reads: count(/(\d+) reads checked/) } : null,
+      static: line
+        ? {
+            reached: /(\d+\/\d+) states reached/.exec(line)?.[1] ?? "",
+            ends: count(/(\d+) ends witnessed/),
+            cases: count(/(\d+) cases/),
+            reads: count(/(\d+) reads checked/),
+          }
+        : null,
       line,
       smoke: /^smoke: .*$/m.exec(summary)?.[0] ?? "",
       // v1.2: check.sh --static --paths' line (the generated paths, one per reachable end, branch and person loop).
@@ -922,27 +1449,46 @@ async function view(ctx: Ctx, files: string[], shared: string[] = []) {
   return { get: (k: string) => (k.startsWith("var:") ? ctx.variables[k.slice(4)] : got.get(k)) };
 }
 export async function CheckInventory(ctx: Ctx) {
-  ctx.variables.inventoryCheck = inventoryCheck(await view(ctx, ["source.md", "model/inventory.json"]));
+  ctx.variables.inventoryCheck = inventoryCheck(
+    await view(ctx, ["source.md", "model/inventory.json"]),
+  );
 }
 export async function CheckAnswers(ctx: Ctx) {
-  ctx.variables.answersCheck = answersCheck(await view(ctx, ["model/questions.json", "model/round-answers.json"]));
+  ctx.variables.answersCheck = answersCheck(
+    await view(ctx, ["model/questions.json", "model/round-answers.json"]),
+  );
 }
 // The owner's form answer (OwnerForm's table keeps it as formRaw), read against the open questions.
 export async function ReadAnswers(ctx: Ctx) {
-  ctx.variables.formRead = readAnswers(String(ctx.variables.formRaw ?? ""), await ctx.files.read("model/questions.json"));
+  ctx.variables.formRead = readAnswers(
+    String(ctx.variables.formRaw ?? ""),
+    await ctx.files.read("model/questions.json"),
+  );
 }
 export async function CheckPlan(ctx: Ctx) {
   ctx.variables.planCheck = planCheck(await view(ctx, ["model/plan.json", "model/model.json"]));
 }
 // The merged library's check; the advisory problems it records go to advisories at once (every event keeps them).
-const LIBRARY_FILES = ["out/logs/validate.txt", "out/logs/layers.txt", "out/logs/residue.json", "out/logs/chart-texts.json", "out/logs/contested.json", "model/model.json", "model/events.json", "model/plan.json", "model/answers.json"];
+const LIBRARY_FILES = [
+  "out/logs/validate.txt",
+  "out/logs/layers.txt",
+  "out/logs/residue.json",
+  "out/logs/chart-texts.json",
+  "out/logs/contested.json",
+  "model/model.json",
+  "model/events.json",
+  "model/plan.json",
+  "model/answers.json",
+];
 export async function CheckLibrary(ctx: Ctx) {
   const { advisories, ...facts } = libraryCheck(await view(ctx, LIBRARY_FILES));
   if (advisories) ctx.variables.advisories = advisories;
   ctx.variables.libraryCheck = facts;
 }
 export async function CheckReview(ctx: Ctx) {
-  ctx.variables.reviewCheck = reviewCheck(await view(ctx, ["model/gap-review.json", "model/plan.json"]));
+  ctx.variables.reviewCheck = reviewCheck(
+    await view(ctx, ["model/gap-review.json", "model/plan.json"]),
+  );
 }
 export async function ReadPaths(ctx: Ctx) {
   ctx.variables.pathsResult = pathsResult(await view(ctx, [], ["build/paths.json"]));
@@ -953,7 +1499,14 @@ export async function Verify(ctx: Ctx) {
   if (advisories) ctx.variables.advisories = advisories;
   ctx.variables.verifyCheck = facts;
 }
-const REPORT_FILES = ["out/MAPPING.md", "out/RESULT.md", "out/logs/mapping.txt", "out/logs/check/summary.txt", "model/model.json", "model/answers.json"];
+const REPORT_FILES = [
+  "out/MAPPING.md",
+  "out/RESULT.md",
+  "out/logs/mapping.txt",
+  "out/logs/check/summary.txt",
+  "model/model.json",
+  "model/answers.json",
+];
 export async function CheckReport(ctx: Ctx) {
   ctx.variables.reportCheck = reportCheck(await view(ctx, REPORT_FILES));
 }

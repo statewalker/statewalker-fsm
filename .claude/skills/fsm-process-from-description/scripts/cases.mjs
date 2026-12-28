@@ -29,10 +29,17 @@ import { libraryParams, Walker } from "./smoke.mjs";
 import { processGraph, witnessesOf } from "./witness.mjs";
 
 const CAP = Number(process.env.CASE_CAP ?? 3000);
-const IMPURE = [/(?<![.\w])now\b/, /timestamp\(/, /state\.enteredAt/, /random/i, /\bget(Seconds|Hours|Date|FullYear)\b/];
+const IMPURE = [
+  /(?<![.\w])now\b/,
+  /timestamp\(/,
+  /state\.enteredAt/,
+  /random/i,
+  /\bget(Seconds|Hours|Date|FullYear)\b/,
+];
 // v1.1 (fz8/s3: "apply-now" read as the clock): string literals are dropped before the IMPURE test, so a name only
 // counts where the expression reads it.
-const withoutLiterals = (e) => String(e ?? "").replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""');
+const withoutLiterals = (e) =>
+  String(e ?? "").replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""');
 const ENGINE = new Set(["failed", "timedOut", "childFailed"]); // events the engine sends itself (a failed child: childFailed)
 const ABSENT = Symbol("absent");
 const LIT = String.raw`("(?:[^"\\]|\\.)*"|true|false|-?\d+(?:\.\d+)?)`;
@@ -64,23 +71,35 @@ function material(work, lib) {
   const traceVars = [];
   const traceFiles = {};
   for (const p of Object.values(lib))
-    for (const rs of Object.values(p.standins ?? {})) for (const r of Array.isArray(rs) ? rs : []) for (const [fp, t] of Object.entries(r.files ?? {})) (standinFiles[fp] ??= new Set()).add(String(t));
+    for (const rs of Object.values(p.standins ?? {}))
+      for (const r of Array.isArray(rs) ? rs : [])
+        for (const [fp, t] of Object.entries(r.files ?? {}))
+          (standinFiles[fp] ??= new Set()).add(String(t));
   const tdir = join(work, "logs", "check");
   if (existsSync(tdir))
-    for (const f of readdirSync(tdir).filter((f) => f.endsWith(".trace.json")).sort()) {
+    for (const f of readdirSync(tdir)
+      .filter((f) => f.endsWith(".trace.json"))
+      .sort()) {
       try {
         const t = JSON.parse(readFileSync(join(tdir, f), "utf8"));
         traceVars.push(t.vars ?? {});
-        for (const [fp, txt] of Object.entries(t.files ?? {})) if (!fp.includes("/") && String(txt).length < 20000) (traceFiles[fp] ??= new Set()).add(String(txt));
+        for (const [fp, txt] of Object.entries(t.files ?? {}))
+          if (!fp.includes("/") && String(txt).length < 20000)
+            (traceFiles[fp] ??= new Set()).add(String(txt));
       } catch {}
     }
   const pathParams = {};
   const pdir = join(work, "paths");
   if (existsSync(pdir))
-    for (const f of readdirSync(pdir).filter((f) => f.endsWith(".json") && !f.endsWith(".params.json")).sort()) {
+    for (const f of readdirSync(pdir)
+      .filter((f) => f.endsWith(".json") && !f.endsWith(".params.json"))
+      .sort()) {
       try {
         const p = JSON.parse(readFileSync(join(pdir, f), "utf8"));
-        if (p.process && p.params && !(p.process in pathParams)) pathParams[p.process] = JSON.parse(JSON.stringify(p.params).replaceAll("$FIXTURES", "/fixtures"));
+        if (p.process && p.params && !(p.process in pathParams))
+          pathParams[p.process] = JSON.parse(
+            JSON.stringify(p.params).replaceAll("$FIXTURES", "/fixtures"),
+          );
       } catch {}
     }
   return { standinFiles, traceVars, traceFiles, pathParams };
@@ -93,7 +112,11 @@ function accepts(prop, v) {
     if (typeof v !== "string") return false;
     if (prop.minLength !== undefined && v.length < prop.minLength) return false;
     if (prop.maxLength !== undefined && v.length > prop.maxLength) return false;
-    if (prop.pattern !== undefined) { try { if (!new RegExp(prop.pattern, "u").test(v)) return false; } catch {} }
+    if (prop.pattern !== undefined) {
+      try {
+        if (!new RegExp(prop.pattern, "u").test(v)) return false;
+      } catch {}
+    }
     return true;
   }
   if (t === "number" || t === "integer") {
@@ -112,47 +135,87 @@ function accepts(prop, v) {
 export function schemaSamples(sc, depth = 0) {
   if (!sc || typeof sc !== "object" || depth > 3) return [];
   if (sc.enum) return [...sc.enum];
-  const t = Array.isArray(sc.type) ? sc.type.find((x) => x !== "null") : sc.type ?? (sc.properties ? "object" : sc.items ? "array" : undefined);
+  const t = Array.isArray(sc.type)
+    ? sc.type.find((x) => x !== "null")
+    : (sc.type ?? (sc.properties ? "object" : sc.items ? "array" : undefined));
   if (t === "boolean") return [true, false];
-  if (t === "number" || t === "integer") return uniqJson([sc.minimum ?? 0, (sc.minimum ?? 0) + 1, 1]);
+  if (t === "number" || t === "integer")
+    return uniqJson([sc.minimum ?? 0, (sc.minimum ?? 0) + 1, 1]);
   if (t === "string") return sc.minLength > 0 ? ["x"] : ["", "x"];
   if (t === "object") {
     const props = Object.entries(sc.properties ?? {});
     const req = new Set(sc.required ?? []);
-    const first = (p) => schemaSamples(p, depth + 1).find((v) => v !== "") ?? schemaSamples(p, depth + 1)[0];
-    const min = Object.fromEntries(props.filter(([k]) => req.has(k)).map(([k, p]) => [k, first(p)]).filter(([, v]) => v !== undefined));
-    const all = Object.fromEntries(props.map(([k, p]) => [k, first(p)]).filter(([, v]) => v !== undefined));
+    const first = (p) =>
+      schemaSamples(p, depth + 1).find((v) => v !== "") ?? schemaSamples(p, depth + 1)[0];
+    const min = Object.fromEntries(
+      props
+        .filter(([k]) => req.has(k))
+        .map(([k, p]) => [k, first(p)])
+        .filter(([, v]) => v !== undefined),
+    );
+    const all = Object.fromEntries(
+      props.map(([k, p]) => [k, first(p)]).filter(([, v]) => v !== undefined),
+    );
     const out = [min, all];
     // one object per other value of a field (each enum value, the other boolean), the rest as in `all`
-    for (const [k, p] of props) for (const v of schemaSamples(p, depth + 1).slice(1, 4)) out.push({ ...all, [k]: v });
+    for (const [k, p] of props)
+      for (const v of schemaSamples(p, depth + 1).slice(1, 4)) out.push({ ...all, [k]: v });
     return uniqJson(out).slice(0, 8);
   }
   if (t === "array") {
     const items = schemaSamples(sc.items ?? {}, depth + 1);
-    return uniqJson([[], ...(items.length ? [[items[0]], [items.at(-1)], items.slice(0, 2)] : [])]).slice(0, 5);
+    return uniqJson([
+      [],
+      ...(items.length ? [[items[0]], [items.at(-1)], items.slice(0, 2)] : []),
+    ]).slice(0, 5);
   }
   return [];
 }
 const uniqJson = (xs) => [...new Map(xs.map((x) => [JSON.stringify(x), x])).values()];
 // The answer schema the engine gives an approval and a choice (definitions/requests.ts): no other answer reaches a rule.
 function builtInSchema(ask) {
-  const of = (name, values) => ({ type: "object", properties: { [name]: { type: "string", enum: values } }, required: [name] });
-  if (ask.kind === "approval") return { ...of("decision", ["approve", "reject"]), properties: { ...of("decision", ["approve", "reject"]).properties, comment: { type: "string" } } };
-  if (ask.kind === "choice" && Array.isArray(ask.options)) return of("choice", ask.options.map((o) => (typeof o === "string" ? o : o.value)).concat(ask.other ? ["other"] : []));
+  const of = (name, values) => ({
+    type: "object",
+    properties: { [name]: { type: "string", enum: values } },
+    required: [name],
+  });
+  if (ask.kind === "approval")
+    return {
+      ...of("decision", ["approve", "reject"]),
+      properties: {
+        ...of("decision", ["approve", "reject"]).properties,
+        comment: { type: "string" },
+      },
+    };
+  if (ask.kind === "choice" && Array.isArray(ask.options))
+    return of(
+      "choice",
+      ask.options
+        .map((o) => (typeof o === "string" ? o : o.value))
+        .concat(ask.other ? ["other"] : []),
+    );
   return undefined;
 }
 // Whether a value has the schema's type (a slot keeps only values its producer's schema can give).
 function fits(sc, v) {
   if (!sc || typeof sc !== "object" || v === undefined) return true;
   if (sc.enum) return sc.enum.some((e) => JSON.stringify(e) === JSON.stringify(v));
-  const t = Array.isArray(sc.type) ? sc.type.find((x) => x !== "null") : sc.type ?? (sc.properties ? "object" : sc.items ? "array" : undefined);
+  const t = Array.isArray(sc.type)
+    ? sc.type.find((x) => x !== "null")
+    : (sc.type ?? (sc.properties ? "object" : sc.items ? "array" : undefined));
   if (v === null) return Array.isArray(sc.type) && sc.type.includes("null");
   if (t === "boolean") return typeof v === "boolean";
   if (t === "number") return typeof v === "number";
   if (t === "integer") return Number.isInteger(v);
   if (t === "string") return typeof v === "string";
   if (t === "array") return Array.isArray(v) && v.every((x) => fits(sc.items, x));
-  if (t === "object") return typeof v === "object" && !Array.isArray(v) && (sc.required ?? []).every((k) => k in v) && Object.entries(v).every(([k, x]) => fits(sc.properties?.[k], x));
+  if (t === "object")
+    return (
+      typeof v === "object" &&
+      !Array.isArray(v) &&
+      (sc.required ?? []).every((k) => k in v) &&
+      Object.entries(v).every(([k, x]) => fits(sc.properties?.[k], x))
+    );
   return true;
 }
 // The schema at `keys` below a variable's schema (an object's property, a list's items for a number key).
@@ -166,14 +229,22 @@ function schemaAt(sc, keys) {
 
 function slotsOf(leaf, params, mat, paramSchemas = {}, varSchemas = {}) {
   const rules = leaf.table;
-  const text = rules.map((r) => [r.when, ...Object.values(r.set ?? {}), r.reason ?? ""].join(" \n ")).join(" \n ");
+  const text = rules
+    .map((r) => [r.when, ...Object.values(r.set ?? {}), r.reason ?? ""].join(" \n "))
+    .join(" \n ");
   const slots = new Map();
   const slot = (id, kind, keys) => {
     if (!slots.has(id)) slots.set(id, { id, kind, keys, values: [] });
     return slots.get(id);
   };
   const expires = /"expired"/.test(text);
-  for (const m of text.matchAll(/forms\.(\w+)\.status/g)) slot(`form:${m[1]}`, "formStatus", [m[1]]).values.push("none", "answered", "declined", ...(expires ? ["expired"] : []));
+  for (const m of text.matchAll(/forms\.(\w+)\.status/g))
+    slot(`form:${m[1]}`, "formStatus", [m[1]]).values.push(
+      "none",
+      "answered",
+      "declined",
+      ...(expires ? ["expired"] : []),
+    );
   for (const m of text.matchAll(/forms\.(\w+)\.value((?:\.\w+)+)(\s*\()?/g)) {
     const keys = m[2].slice(1).split(".");
     if (m[3]) keys.pop(); // a method call on the field
@@ -191,10 +262,14 @@ function slotsOf(leaf, params, mat, paramSchemas = {}, varSchemas = {}) {
     if (m[3]) keys.pop();
     if (!keys.length) continue;
     const s = slot(`${m[1]}:${keys.join(".")}`, "var", keys);
-    if (m[1] === "outputs" && keys[0] === "event") s.values.push(...new Set(rules.map((r) => r.event)), "other");
+    if (m[1] === "outputs" && keys[0] === "event")
+      s.values.push(...new Set(rules.map((r) => r.event)), "other");
     s.values.push(ABSENT);
     // the producer's schema: the leaf's own output for outputs.x, else the chart's declaration of the variable
-    const own = m[1] === "outputs" ? (leaf.outputs?.variables ?? []).find((v) => v.name === keys[0])?.schema : undefined;
+    const own =
+      m[1] === "outputs"
+        ? (leaf.outputs?.variables ?? []).find((v) => v.name === keys[0])?.schema
+        : undefined;
     s.schema ??= schemaAt(own ?? varSchemas[keys[0]], keys.slice(1));
     if (!(m[1] === "outputs" && keys[0] === "event")) s.values.push(...schemaSamples(s.schema));
   }
@@ -202,17 +277,26 @@ function slotsOf(leaf, params, mat, paramSchemas = {}, varSchemas = {}) {
     const s = slot(`param:${m[1]}`, "param", [m[1]]);
     const v = params[m[1]];
     s.values.push(v === undefined ? ABSENT : v, ABSENT);
-    if (v && typeof v === "object" && !Array.isArray(v)) s.values.push(Object.fromEntries(Object.entries(v).slice(1)));
+    if (v && typeof v === "object" && !Array.isArray(v))
+      s.values.push(Object.fromEntries(Object.entries(v).slice(1)));
     if (typeof v === "number") s.values.push(v - 1, v + 1);
     // a start parameter is free: any value its schema allows, the default being one sample of them
     const sch = paramSchemas[m[1]] ?? {};
     const e = m[1].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const lits = [...text.matchAll(new RegExp(`params\\.${e}\\s*(?:==|!=)\\s*${LIT}`, "g"))].map((x) => litVal(x[1]));
+    const lits = [...text.matchAll(new RegExp(`params\\.${e}\\s*(?:==|!=)\\s*${LIT}`, "g"))].map(
+      (x) => litVal(x[1]),
+    );
     if (sch.enum) s.values.push(...sch.enum);
-    else if (sch.type === "string" || (!sch.type && typeof v === "string")) s.values.push(...lits.filter((x) => typeof x === "string"), "x", "");
+    else if (sch.type === "string" || (!sch.type && typeof v === "string"))
+      s.values.push(...lits.filter((x) => typeof x === "string"), "x", "");
     else if (sch.type === "boolean" || typeof v === "boolean") s.values.push(true, false);
-    else if (sch.type === "number" || sch.type === "integer") s.values.push(...lits.filter((x) => typeof x === "number"), sch.minimum ?? 0, 1);
-    s.values = [...new Map(s.values.map((x) => [x === ABSENT ? "\u0000absent" : JSON.stringify(x), x])).values()];
+    else if (sch.type === "number" || sch.type === "integer")
+      s.values.push(...lits.filter((x) => typeof x === "number"), sch.minimum ?? 0, 1);
+    s.values = [
+      ...new Map(
+        s.values.map((x) => [x === ABSENT ? "\u0000absent" : JSON.stringify(x), x]),
+      ).values(),
+    ];
   }
   for (const m of text.matchAll(/files\["([^"]+)"\]/g)) slot(`file:${m[1]}`, "file", [m[1]]);
   for (const m of text.matchAll(/"([^"]+)" in files/g)) slot(`file:${m[1]}`, "file", [m[1]]);
@@ -234,22 +318,37 @@ function slotsOf(leaf, params, mat, paramSchemas = {}, varSchemas = {}) {
     for (const l of m[2].matchAll(new RegExp(LIT, "g"))) s.values.push(litVal(l[1]));
     s.values.push("other");
   }
-  for (const m of text.matchAll(new RegExp(`${ACC}\\s*(<=|>=|<|>)\\s*(params\\.\\w+|-?\\d+)`, "g"))) {
+  for (const m of text.matchAll(
+    new RegExp(`${ACC}\\s*(<=|>=|<|>)\\s*(params\\.\\w+|-?\\d+)`, "g"),
+  )) {
     const b = m[3].startsWith("params.") ? Number(params[m[3].slice(7)] ?? 0) : Number(m[3]);
     at(m[1])?.values.push(b - 1, b, b + 1);
   }
-  for (const m of text.matchAll(new RegExp(`${ACC}\\s*(?:==|!=)\\s*(vars|params)\\.(\\w+(?:\\.\\w+)*)`, "g"))) {
+  for (const m of text.matchAll(
+    new RegExp(`${ACC}\\s*(?:==|!=)\\s*(vars|params)\\.(\\w+(?:\\.\\w+)*)`, "g"),
+  )) {
     const s = at(m[1]);
     if (!s) continue;
     const other = m[2] === "params" ? m[3].split(".").reduce((o, k) => o?.[k], params) : undefined;
     if (other !== undefined) s.values.push(other);
     s.values.push({ $ref: `${m[2]}.${m[3]}` });
   }
-  for (const m of text.matchAll(/int\((vars|outputs)\.(\w+(?:\.\w+)*)\)/g)) slots.get(`${m[1]}:${m[2]}`)?.values.push(0, 1, 2, 3);
-  for (const m of text.matchAll(new RegExp(`${ACC}\\s*==\\s*(true|false)`, "g"))) at(m[1])?.values.push(true, false);
+  for (const m of text.matchAll(/int\((vars|outputs)\.(\w+(?:\.\w+)*)\)/g))
+    slots.get(`${m[1]}:${m[2]}`)?.values.push(0, 1, 2, 3);
+  for (const m of text.matchAll(new RegExp(`${ACC}\\s*==\\s*(true|false)`, "g")))
+    at(m[1])?.values.push(true, false);
   // shapes the rules use: a list (size, exists, all, map, filter, in), a string (split, startsWith, contains, trim), present (has)
-  for (const m of text.matchAll(new RegExp(`size\\(${ACC}\\)|${ACC}\\.(?:exists|all|map|filter)\\(`, "g"))) at(m[1] ?? m[2])?.values.push([], ["x"], ["x", "y"]);
-  for (const m of text.matchAll(new RegExp(`${ACC}\\.(?:split|startsWith|endsWith|contains|matches|lowerAscii|upperAscii)\\(|trim\\(${ACC}\\)`, "g"))) at(m[1] ?? m[2])?.values.push("", "x", "x, y");
+  for (const m of text.matchAll(
+    new RegExp(`size\\(${ACC}\\)|${ACC}\\.(?:exists|all|map|filter)\\(`, "g"),
+  ))
+    at(m[1] ?? m[2])?.values.push([], ["x"], ["x", "y"]);
+  for (const m of text.matchAll(
+    new RegExp(
+      `${ACC}\\.(?:split|startsWith|endsWith|contains|matches|lowerAscii|upperAscii)\\(|trim\\(${ACC}\\)`,
+      "g",
+    ),
+  ))
+    at(m[1] ?? m[2])?.values.push("", "x", "x, y");
   for (const m of text.matchAll(new RegExp(`has\\(${ACC}\\)`, "g"))) {
     const sl = at(m[1]);
     if (sl && !sl.values.some((v) => v !== ABSENT)) sl.values.push("x");
@@ -259,20 +358,39 @@ function slotsOf(leaf, params, mat, paramSchemas = {}, varSchemas = {}) {
     const base = [...(mat.standinFiles[s.keys[0]] ?? []), ...(mat.traceFiles[s.keys[0]] ?? [])];
     // a file the leaf writes itself (unconditionally) is there and as its write makes it: not absent, not empty
     const written = (leaf.write ?? []).some((w) => w.path === JSON.stringify(s.keys[0]) && !w.when);
-    const vals = [...(written ? [] : [ABSENT, ""]), ...base.slice(0, 6), ...(written && !base.length ? ["x\n"] : [])];
+    const vals = [
+      ...(written ? [] : [ABSENT, ""]),
+      ...base.slice(0, 6),
+      ...(written && !base.length ? ["x\n"] : []),
+    ];
     // text the rules look for in the file through a function (`hasHeading(files["r.md"], "Body")`,
     // `containsLoose(files["r.md"], "Hard violations")`, `files["r.md"].contains("x")`): one file holding all of it,
     // each as a heading with a line below (v12/s4: a report two headings check had no case)
-    const fn = new RegExp(`\\w+\\(\\s*files\\["${esc(s.keys[0])}"\\]\\s*,\\s*("(?:[^"\\\\]|\\\\.)*")\\s*\\)|files\\["${esc(s.keys[0])}"\\]\\.contains\\(("(?:[^"\\\\]|\\\\.)*")\\)`, "g");
-    const looked = [...new Set([...text.matchAll(fn)].map((m) => litVal(m[1] ?? m[2])).filter((x) => typeof x === "string" && x))];
+    const fn = new RegExp(
+      `\\w+\\(\\s*files\\["${esc(s.keys[0])}"\\]\\s*,\\s*("(?:[^"\\\\]|\\\\.)*")\\s*\\)|files\\["${esc(s.keys[0])}"\\]\\.contains\\(("(?:[^"\\\\]|\\\\.)*")\\)`,
+      "g",
+    );
+    const looked = [
+      ...new Set(
+        [...text.matchAll(fn)]
+          .map((m) => litVal(m[1] ?? m[2]))
+          .filter((x) => typeof x === "string" && x),
+      ),
+    ];
     if (looked.length) vals.push(`${looked.map((h) => `## ${h}\n\nx\n`).join("\n")}`);
-    const fre = new RegExp(`files\\["${esc(s.keys[0])}"\\]\\.(startsWith|contains|endsWith)\\((params\\.\\w+|"(?:[^"\\\\]|\\\\.)*")\\)`, "g");
+    const fre = new RegExp(
+      `files\\["${esc(s.keys[0])}"\\]\\.(startsWith|contains|endsWith)\\((params\\.\\w+|"(?:[^"\\\\]|\\\\.)*")\\)`,
+      "g",
+    );
     for (const m of text.matchAll(fre)) {
       const arg = m[2].startsWith("params.") ? params[m[2].slice(7)] : litVal(m[2]);
       if (typeof arg !== "string") continue;
       vals.push(m[1] === "endsWith" ? `x ${arg}` : `${arg}\nx`, `y${arg.slice(1)}`);
     }
-    const re = new RegExp(`parse\\(files\\["${esc(s.keys[0])}"\\]\\)((?:\\.\\w+)+)\\s*(?:==|!=)\\s*${LIT}`, "g");
+    const re = new RegExp(
+      `parse\\(files\\["${esc(s.keys[0])}"\\]\\)((?:\\.\\w+)+)\\s*(?:==|!=)\\s*${LIT}`,
+      "g",
+    );
     for (const m of text.matchAll(re)) {
       const keys = m[1].slice(1).split(".");
       const v = litVal(m[2]);
@@ -295,7 +413,10 @@ function slotsOf(leaf, params, mat, paramSchemas = {}, varSchemas = {}) {
   for (const s of slots.values()) {
     s.values = uniq(s.values);
     // a value its producer's schema cannot give is no case (a "x" for a boolean, ["x"] for a list of objects)
-    if (s.schema) s.values = s.values.filter((v) => v === ABSENT || (v && typeof v === "object" && v.$ref) || fits(s.schema, v));
+    if (s.schema)
+      s.values = s.values.filter(
+        (v) => v === ABSENT || (v && typeof v === "object" && v.$ref) || fits(s.schema, v),
+      );
   }
   // an enum field takes only its enum values (the engine refuses others); a literal outside it can never match
   const outside = [];
@@ -304,13 +425,23 @@ function slotsOf(leaf, params, mat, paramSchemas = {}, varSchemas = {}) {
     if (s.kind !== "formValue") continue;
     const en = leaf.asks?.[s.keys[0]]?.schema?.properties?.[s.keys[1]]?.enum;
     if (!en) continue;
-    const re = new RegExp(`forms\\.${s.keys[0]}\\.value\\.${s.keys[1]}\\s*==\\s*("(?:[^"\\\\]|\\\\.)*")`, "g"); // == only: a != outside the enum always holds (redundant, below)
-    for (const m of text.matchAll(re)) if (!en.includes(litVal(m[1]))) outside.push(`forms.${s.keys[0]}.value.${s.keys[1]} == ${m[1]}, outside its enum (${en.join(", ")})`);
+    const re = new RegExp(
+      `forms\\.${s.keys[0]}\\.value\\.${s.keys[1]}\\s*==\\s*("(?:[^"\\\\]|\\\\.)*")`,
+      "g",
+    ); // == only: a != outside the enum always holds (redundant, below)
+    for (const m of text.matchAll(re))
+      if (!en.includes(litVal(m[1])))
+        outside.push(
+          `forms.${s.keys[0]}.value.${s.keys[1]} == ${m[1]}, outside its enum (${en.join(", ")})`,
+        );
     s.values = s.values.filter((v) => v === ABSENT || en.includes(v));
     // a test that an enum field is non-empty is redundant when the field is required: the schema already says it
     const required = (leaf.asks?.[s.keys[0]]?.schema?.required ?? []).includes(s.keys[1]);
     const ne = new RegExp(`forms\\.${s.keys[0]}\\.value\\.${s.keys[1]}\\s*!=\\s*""`);
-    if (required && !en.includes("") && ne.test(text)) redundant.push(`forms.${s.keys[0]}.value.${s.keys[1]} != "" on a required enum field: the schema refuses an empty answer, drop the test`);
+    if (required && !en.includes("") && ne.test(text))
+      redundant.push(
+        `forms.${s.keys[0]}.value.${s.keys[1]} != "" on a required enum field: the schema refuses an empty answer, drop the test`,
+      );
   }
   // A field without an enum takes only what its schema accepts (type, minLength, maxLength, minimum, maximum, pattern):
   // the engine refuses anything else before a rule runs, so such a value is never a gap of the rules.
@@ -325,9 +456,17 @@ function slotsOf(leaf, params, mat, paramSchemas = {}, varSchemas = {}) {
 
 function childrenCases(leaf, childEnds) {
   const ends = [...childEnds, ""];
-  const one = (status, end, key = "c") => ({ key, status, end, process: leaf.spawn?.process ?? "", parameters: {} });
+  const one = (status, end, key = "c") => ({
+    key,
+    status,
+    end,
+    process: leaf.spawn?.process ?? "",
+    parameters: {},
+  });
   const out = [[]];
-  for (const st of ["pending", "done", "failed"]) for (const e of st === "done" ? ends : st === "failed" ? ["", "failed"] : [""]) out.push([one(st, e)]);
+  for (const st of ["pending", "done", "failed"])
+    for (const e of st === "done" ? ends : st === "failed" ? ["", "failed"] : [""])
+      out.push([one(st, e)]);
   for (const e1 of ends) for (const e2 of ends) out.push([one("done", e1), one("done", e2, "c2")]);
   out.push([one("done", ends[0]), one("pending", "", "c2")]);
   return out;
@@ -346,14 +485,24 @@ function* combos(slots, cap) {
       return d;
     });
   }
-  for (let s = 0; s < slots.length; s++) for (let v = 0; v < radix[s]; v++) yield radix.map((r, j) => (j === s ? v : Math.min(1, r - 1)));
+  for (let s = 0; s < slots.length; s++)
+    for (let v = 0; v < radix[s]; v++)
+      yield radix.map((r, j) => (j === s ? v : Math.min(1, r - 1)));
 }
 
 function buildData(leaf, slots, pick, base) {
-  const data = { vars: { ...clone(base.params), ...(clone(base.vars) ?? {}) }, files: {}, forms: {}, children: [], shared: {}, state: { visit: 1, enteredAt: 0, key: leaf.key, reason: "" } };
+  const data = {
+    vars: { ...clone(base.params), ...(clone(base.vars) ?? {}) },
+    files: {},
+    forms: {},
+    children: [],
+    shared: {},
+    state: { visit: 1, enteredAt: 0, key: leaf.key, reason: "" },
+  };
   const refs = [];
   const put = (s, v) => {
-    if (s.kind === "formStatus") data.forms[s.keys[0]] = { status: v, value: data.forms[s.keys[0]]?.value ?? {}, reason: "" };
+    if (s.kind === "formStatus")
+      data.forms[s.keys[0]] = { status: v, value: data.forms[s.keys[0]]?.value ?? {}, reason: "" };
     else if (s.kind === "formValue") {
       data.forms[s.keys[0]] ??= { status: "answered", value: {}, reason: "" };
       setPath(data.forms[s.keys[0]].value, s.keys.slice(1), v);
@@ -364,7 +513,7 @@ function buildData(leaf, slots, pick, base) {
   };
   for (let i = 0; i < slots.length; i++) {
     const s = slots[i];
-    let v = s.values[pick[i]];
+    const v = s.values[pick[i]];
     if (v && typeof v === "object" && v.$ref) {
       refs.push([s, v.$ref]);
       continue;
@@ -399,7 +548,8 @@ export function mustAssigned(lib, routes) {
         if (r.event === ev) {
           for (const k of Object.keys(r.set ?? {})) out.add(k);
           // an agent's output its rule reads (not under a negation): the event is sent only with it there
-          for (const m of String(r.when).matchAll(/(!?)(?:has\()?outputs\.(\w+)/g)) if (!m[1]) out.add(m[2]);
+          for (const m of String(r.when).matchAll(/(!?)(?:has\()?outputs\.(\w+)/g))
+            if (!m[1]) out.add(m[2]);
         }
       for (const v of s?.outputs?.variables ?? []) if (v.required !== false) out.add(v.name);
       for (const f of s?.outputs?.files ?? []) if (f.required !== false) out.add(`file:${f.path}`);
@@ -419,7 +569,8 @@ export function mustAssigned(lib, routes) {
     }
     const IN = {};
     const all = new Set([...Object.keys(preds), first]);
-    for (const l of all) IN[l] = l === first ? new Set(Object.keys(manifest.parameters?.properties ?? {})) : null;
+    for (const l of all)
+      IN[l] = l === first ? new Set(Object.keys(manifest.parameters?.properties ?? {})) : null;
     for (let changed = true; changed; ) {
       changed = false;
       for (const l of all) {
@@ -451,15 +602,17 @@ const SEED_STEPS = 800; // edges taken per process and start
 export function routeSeeds(work, loaded, routes) {
   const seeds = {};
   if (!loaded.engine?.evaluateEntry) return seeds;
-  const spawned = new Set(Object.values(loaded.lib).flatMap((p) => {
-    const out = [];
-    const walk = (x) => {
-      out.push(...spawnedBy(x));
-      (x.states ?? []).forEach(walk);
-    };
-    walk(p.chart);
-    return out;
-  }));
+  const spawned = new Set(
+    Object.values(loaded.lib).flatMap((p) => {
+      const out = [];
+      const walk = (x) => {
+        out.push(...spawnedBy(x));
+        (x.states ?? []).forEach(walk);
+      };
+      walk(p.chart);
+      return out;
+    }),
+  );
   let wk;
   try {
     wk = Walker(loaded, loaded.engine, routes, work, { now: 4102444800000, budget: 200 });
@@ -470,7 +623,9 @@ export function routeSeeds(work, loaded, routes) {
   for (const proc of Object.keys(routes.processes)) {
     if (!loaded.lib[proc]) continue;
     const g = processGraph(loaded.lib[proc].chart).g;
-    const samples = libraryParams(work, proc, { root: !spawned.has(proc) }).map((x) => wk.paramsOf(proc, x.params));
+    const samples = libraryParams(work, proc, { root: !spawned.has(proc) }).map((x) =>
+      wk.paramsOf(proc, x.params),
+    );
     const starts = samples.length ? samples.slice(0, 3) : [wk.paramsOf(proc)];
     const seen = new Set();
     const sink = (key, d) => {
@@ -501,7 +656,15 @@ export function rankCaseFindings(work, loaded, routes, cases, { witnesses, walke
   let wk = walker;
   const witnessOf = (proc) => {
     const sp = w.processes[proc]?.spawners?.[0];
-    return sp ? { spawner: { parent: sp.parent, key: sp.key, pairs: (w.processes[sp.parent]?.states[sp.path] ?? []).map((e) => e.pair) } } : undefined;
+    return sp
+      ? {
+          spawner: {
+            parent: sp.parent,
+            key: sp.key,
+            pairs: (w.processes[sp.parent]?.states[sp.path] ?? []).map((e) => e.pair),
+          },
+        }
+      : undefined;
   };
   const findings = [];
   let produced = 0;
@@ -514,15 +677,28 @@ export function rankCaseFindings(work, loaded, routes, cases, { witnesses, walke
       const path = [loaded.lib[proc]?.chart.key ?? proc, ...rest].join("/");
       const wr = w.processes[proc]?.states[path] ?? w.processes[proc]?.states[f.where];
       if (wr) {
-        wk ??= Walker(loaded, loaded.engine, routes, process.env.STATIC_NO_SAMPLES ? undefined : work);
-        const r = wk.produce(proc, wr.map((e) => e.pair), rest.at(-1), m[1], witnessOf);
+        wk ??= Walker(
+          loaded,
+          loaded.engine,
+          routes,
+          process.env.STATIC_NO_SAMPLES ? undefined : work,
+        );
+        const r = wk.produce(
+          proc,
+          wr.map((e) => e.pair),
+          rest.at(-1),
+          m[1],
+          witnessOf,
+        );
         if (r.ok) {
           produced++;
           producedAt.add(`${f.where}|${m[1]}`);
           continue;
         }
         const atLeaf = r.reason.startsWith(`${proc}/${rest.at(-1)}:`);
-        f.reason += atLeaf ? `; nor with the data its witness route leaves (${r.reason})` : `; unproved: the witness route's data could not be built (${r.reason})`;
+        f.reason += atLeaf
+          ? `; nor with the data its witness route leaves (${r.reason})`
+          : `; unproved: the witness route's data could not be built (${r.reason})`;
         if (!atLeaf) {
           findings.push({ ...f, layer: "RULE", severity: "warning" });
           continue;
@@ -531,7 +707,12 @@ export function rankCaseFindings(work, loaded, routes, cases, { witnesses, walke
     }
     findings.push({ ...f, layer: "RULE", severity: "error" });
   }
-  const warnings = cases.warnings.filter((x) => ![...producedAt].some((k) => k.startsWith(`${x.where}|`) && x.reason.includes(`(${k.split("|")[1]})`)));
+  const warnings = cases.warnings.filter(
+    (x) =>
+      ![...producedAt].some(
+        (k) => k.startsWith(`${x.where}|`) && x.reason.includes(`(${k.split("|")[1]})`),
+      ),
+  );
   return { findings, produced, producedAt, warnings };
 }
 
@@ -548,7 +729,11 @@ export function casesOf(work, loaded, routes) {
     try {
       hand = JSON.parse(readFileSync(casesFile, "utf8"));
     } catch (e) {
-      findings.push({ kind: "CASE FAILS", where: "processes/cases.json", reason: `not JSON: ${e.message}` });
+      findings.push({
+        kind: "CASE FAILS",
+        where: "processes/cases.json",
+        reason: `not JSON: ${e.message}`,
+      });
     }
   const handUsed = new Set();
   const must = mustAssigned(lib, routes);
@@ -557,8 +742,16 @@ export function casesOf(work, loaded, routes) {
   const leaves = {};
   const totals = { leaves: 0, cases: 0, handCases: 0 };
   for (const [pname, { chart, manifest, prompts }] of Object.entries(lib)) {
-    const defaults = Object.fromEntries(Object.entries(manifest.parameters?.properties ?? {}).map(([k, v]) => [k, v.default]).filter(([, v]) => v !== undefined));
-    const params = { ...defaults, ...(mat.pathParams[pname] ?? {}), ...(hand._params?.[pname] ?? {}) };
+    const defaults = Object.fromEntries(
+      Object.entries(manifest.parameters?.properties ?? {})
+        .map(([k, v]) => [k, v.default])
+        .filter(([, v]) => v !== undefined),
+    );
+    const params = {
+      ...defaults,
+      ...(mat.pathParams[pname] ?? {}),
+      ...(hand._params?.[pname] ?? {}),
+    };
     const varSchemas = chartVariableSchemas(chart);
     const tableLeaves = [];
     const walk = (s, parent, path) => {
@@ -568,29 +761,68 @@ export function casesOf(work, loaded, routes) {
     walk(chart, undefined, pname);
     for (const { s: leaf, parent, path: where } of tableLeaves) {
       const agent = !!leaf.agent || prompts.includes(leaf.key);
-      const { table, problems } = compileTable({ state: leaf, agent, parameters: manifest.parameters, variables: varSchemas, constants: chart.constants });
+      const { table, problems } = compileTable({
+        state: leaf,
+        agent,
+        parameters: manifest.parameters,
+        variables: varSchemas,
+        constants: chart.constants,
+      });
       for (const a of Object.values(leaf.asks ?? {})) a.schema ??= builtInSchema(a);
-      const kind = agent ? "agent" : leaf.asks && Object.keys(leaf.asks).length ? "form" : leaf.spawn ? "join" : "decision";
-      for (const p of problems ?? []) findings.push({ kind: "CHART", where, reason: `${p.where ?? ""}: ${p.message}` });
+      const kind = agent
+        ? "agent"
+        : leaf.asks && Object.keys(leaf.asks).length
+          ? "form"
+          : leaf.spawn
+            ? "join"
+            : "decision";
+      for (const p of problems ?? [])
+        findings.push({ kind: "CHART", where, reason: `${p.where ?? ""}: ${p.message}` });
       if (!table) continue;
       totals.leaves++;
-      const exprs = leaf.table.flatMap((x) => [x.when, ...Object.values(x.set ?? {}), x.reason ?? ""]);
-      for (const e of exprs.filter((e) => IMPURE.some((re) => re.test(withoutLiterals(e))))) findings.push({ kind: "IMPURE", where, reason: `a rule reads the clock: ${String(e).slice(0, 100)}` });
-      const outEvents = (parent?.transitions ?? []).filter((t) => t[0] === leaf.key && !ENGINE.has(t[1])).map((t) => t[1]);
+      const exprs = leaf.table.flatMap((x) => [
+        x.when,
+        ...Object.values(x.set ?? {}),
+        x.reason ?? "",
+      ]);
+      for (const e of exprs.filter((e) => IMPURE.some((re) => re.test(withoutLiterals(e)))))
+        findings.push({
+          kind: "IMPURE",
+          where,
+          reason: `a rule reads the clock: ${String(e).slice(0, 100)}`,
+        });
+      const outEvents = (parent?.transitions ?? [])
+        .filter((t) => t[0] === leaf.key && !ENGINE.has(t[1]))
+        .map((t) => t[1]);
       // an event only the clock sends: a timer's, whose rule (needed to declare it) is `false`
       const timed = Object.values({ ...leaf.after, ...leaf.at });
       const clockRule = (x) => timed.includes(x.event) && String(x.when).trim() === "false";
       const ruleEvents = [...new Set(leaf.table.filter((x) => !clockRule(x)).map((x) => x.event))];
-      const { slots, outside, redundant } = slotsOf(leaf, params, mat, manifest.parameters?.properties ?? {}, varSchemas);
+      const { slots, outside, redundant } = slotsOf(
+        leaf,
+        params,
+        mat,
+        manifest.parameters?.properties ?? {},
+        varSchemas,
+      );
       for (const o of outside) findings.push({ kind: "ENUM", where, reason: o });
       for (const r of redundant) warnings.push({ kind: "redundant", where, reason: r });
       // an agent's required outputs are always there (the engine fails a call that leaves one missing), its optional
       // ones may be absent: required ones are never generated absent, optional ones are (and checked below)
       if (agent) {
-        const reqVars = new Set((leaf.outputs?.variables ?? []).filter((v) => v.required !== false).map((v) => v.name));
-        const reqFiles = new Set((leaf.outputs?.files ?? []).filter((f) => f.required !== false).map((f) => f.path.replace(/^\/+/, "")));
+        const reqVars = new Set(
+          (leaf.outputs?.variables ?? []).filter((v) => v.required !== false).map((v) => v.name),
+        );
+        const reqFiles = new Set(
+          (leaf.outputs?.files ?? [])
+            .filter((f) => f.required !== false)
+            .map((f) => f.path.replace(/^\/+/, "")),
+        );
         for (const sl of slots) {
-          if ((sl.id.startsWith("outputs:") && sl.keys.length === 1 && reqVars.has(sl.keys[0])) || (sl.kind === "file" && reqFiles.has(sl.keys[0]))) {
+          if (
+            (sl.id.startsWith("outputs:") && sl.keys.length === 1 && reqVars.has(sl.keys[0])) ||
+            (sl.kind === "file" && reqFiles.has(sl.keys[0]))
+          ) {
             const kept = sl.values.filter((v) => v !== ABSENT);
             if (kept.length) sl.values = kept;
           }
@@ -600,7 +832,13 @@ export function casesOf(work, loaded, routes) {
       let set = must[`${pname}/${leaf.key}`];
       if (snaps.length) {
         // set on every feasible entry the walker made: set by then on each route the data allows
-        const keys = snaps.map((x) => new Set([...Object.keys(x.vars).filter((k) => x.vars[k] !== undefined), ...x.files.map((f) => `file:${f}`)]));
+        const keys = snaps.map(
+          (x) =>
+            new Set([
+              ...Object.keys(x.vars).filter((k) => x.vars[k] !== undefined),
+              ...x.files.map((f) => `file:${f}`),
+            ]),
+        );
         const all = [...keys[0]].filter((k) => keys.every((ks) => ks.has(k)));
         set = new Set([...(set ?? []), ...all]);
       }
@@ -609,33 +847,64 @@ export function casesOf(work, loaded, routes) {
       for (const sl of slots)
         if (sl.kind === "param" && reqParams.has(sl.keys[0])) {
           const kept = sl.values.filter((v) => v !== ABSENT);
-          sl.values = kept.length ? kept : schemaSamples(manifest.parameters?.properties?.[sl.keys[0]]);
+          sl.values = kept.length
+            ? kept
+            : schemaSamples(manifest.parameters?.properties?.[sl.keys[0]]);
         }
-      const seedValues = (name) => uniq(snaps.map((x) => x.vars[name]).filter((v) => v !== undefined)).slice(0, 3);
+      const seedValues = (name) =>
+        uniq(snaps.map((x) => x.vars[name]).filter((v) => v !== undefined)).slice(0, 3);
       if (set)
         for (const sl of slots) {
           if (sl.kind === "file" && set.has(`file:${sl.keys[0]}`)) {
             const kept = sl.values.filter((v) => v !== ABSENT && v !== "");
             if (kept.length) sl.values = kept;
           }
-          if ((sl.kind === "var" && sl.id.startsWith("vars:") && sl.keys.length === 1 && set.has(sl.keys[0])) || (sl.kind === "param" && set.has(sl.keys[0]) && params[sl.keys[0]] !== undefined)) {
+          if (
+            (sl.kind === "var" &&
+              sl.id.startsWith("vars:") &&
+              sl.keys.length === 1 &&
+              set.has(sl.keys[0])) ||
+            (sl.kind === "param" && set.has(sl.keys[0]) && params[sl.keys[0]] !== undefined)
+          ) {
             sl.values = sl.values.filter((v) => v !== ABSENT);
             // the values the routes leave come first (of the type their writer gives), then the rules' own
             if (sl.kind === "var") sl.values = uniq([...seedValues(sl.keys[0]), ...sl.values]);
             if (!sl.values.length) {
               const t = varSchemas[sl.keys[0]]?.type;
-              sl.values = [t === "boolean" ? false : t === "number" || t === "integer" ? 0 : t === "object" ? {} : t === "array" ? [] : ""];
+              sl.values = [
+                t === "boolean"
+                  ? false
+                  : t === "number" || t === "integer"
+                    ? 0
+                    : t === "object"
+                      ? {}
+                      : t === "array"
+                        ? []
+                        : "",
+              ];
             }
           }
         }
       const childEnds = leaf.spawn ? endsOf(lib[leaf.spawn.process]?.chart) : [];
-      for (const sl of slots) if (sl.kind === "children") sl.values = childrenCases(leaf, childEnds);
+      for (const sl of slots)
+        if (sl.kind === "children") sl.values = childrenCases(leaf, childEnds);
       // each case starts from what the routes leave at the leaf (the variables set on every feasible entry, the
       // leaf's own outputs left out), the traces' variables over it
       const ownOut = new Set((leaf.outputs?.variables ?? []).map((v) => v.name));
       const seeded = {};
-      if (snaps.length && set) for (const k of set) if (!k.startsWith("file:") && !ownOut.has(k) && snaps[0].vars[k] !== undefined && !(k in params)) seeded[k] = clone(snaps[0].vars[k]);
-      const bases = (mat.traceVars.length ? mat.traceVars.slice(0, 3) : [{}]).map((v) => ({ vars: { ...seeded, ...v }, params }));
+      if (snaps.length && set)
+        for (const k of set)
+          if (
+            !k.startsWith("file:") &&
+            !ownOut.has(k) &&
+            snaps[0].vars[k] !== undefined &&
+            !(k in params)
+          )
+            seeded[k] = clone(snaps[0].vars[k]);
+      const bases = (mat.traceVars.length ? mat.traceVars.slice(0, 3) : [{}]).map((v) => ({
+        vars: { ...seeded, ...v },
+        params,
+      }));
       const produced = {};
       const holdsCount = new Array(leaf.table.length).fill(0);
       const firstCount = new Array(leaf.table.length).fill(0);
@@ -645,16 +914,37 @@ export function casesOf(work, loaded, routes) {
       let nondet = 0;
       let n = 0;
       const show = (data) => {
-        const forms = Object.entries(data.forms).map(([id, f]) => `${id} ${f.status}${f.status === "answered" ? ` ${JSON.stringify(f.value)}` : ""}`);
-        const vars = slots.filter((s) => s.kind === "var" || s.kind === "param").map((s) => `${s.keys.join(".")}=${JSON.stringify(s.keys.reduce((o, k) => o?.[k], data.vars)) ?? "absent"}`);
-        const files = slots.filter((s) => s.kind === "file").map((s) => `${s.keys[0]}${s.keys[0] in data.files ? (data.files[s.keys[0]] === "" ? " empty" : "") : " absent"}`);
-        const kids = data.children.length ? [`children ${data.children.map((c) => `${c.status}${c.end ? `:${c.end}` : ""}`).join(",")}`] : [];
+        const forms = Object.entries(data.forms).map(
+          ([id, f]) =>
+            `${id} ${f.status}${f.status === "answered" ? ` ${JSON.stringify(f.value)}` : ""}`,
+        );
+        const vars = slots
+          .filter((s) => s.kind === "var" || s.kind === "param")
+          .map(
+            (s) =>
+              `${s.keys.join(".")}=${JSON.stringify(s.keys.reduce((o, k) => o?.[k], data.vars)) ?? "absent"}`,
+          );
+        const files = slots
+          .filter((s) => s.kind === "file")
+          .map(
+            (s) =>
+              `${s.keys[0]}${s.keys[0] in data.files ? (data.files[s.keys[0]] === "" ? " empty" : "") : " absent"}`,
+          );
+        const kids = data.children.length
+          ? [
+              `children ${data.children.map((c) => `${c.status}${c.end ? `:${c.end}` : ""}`).join(",")}`,
+            ]
+          : [];
         return [...forms, ...vars, ...files, ...kids].join("; ").slice(0, 240) || "no input";
       };
       // An optional output the agent may leave out, read with no has() guard: with the agent's claim and every other
       // output as a case that takes the event, the output removed makes the rule fail (an error, not false), and the
       // agent is sent back for an omission its schema allows (v1.3: `outputs.taken.filter(…)`, taken required: false).
-      const optional = agent ? (leaf.outputs?.variables ?? []).filter((v) => v.required === false && v.name !== "event").map((v) => v.name) : [];
+      const optional = agent
+        ? (leaf.outputs?.variables ?? [])
+            .filter((v) => v.required === false && v.name !== "event")
+            .map((v) => v.name)
+        : [];
       const unguarded = new Map(); // `event|output` → example
       const unguardedCheck = (data, ctx, holds) => {
         holds.forEach((h, i) => {
@@ -663,7 +953,12 @@ export function casesOf(work, loaded, routes) {
           const src = leaf.table[i];
           const text = [src.when, ...Object.values(src.set ?? {}), src.reason ?? ""].join("\n");
           for (const o of optional) {
-            if (!new RegExp(`\\boutputs\\.${esc(o)}\\b`).test(text) || data.vars[o] === undefined || unguarded.has(`${rule.event}|${o}`)) continue;
+            if (
+              !new RegExp(`\\boutputs\\.${esc(o)}\\b`).test(text) ||
+              data.vars[o] === undefined ||
+              unguarded.has(`${rule.event}|${o}`)
+            )
+              continue;
             const without = structuredClone(data);
             delete without.vars[o];
             const c2 = tableContext(table, without);
@@ -675,7 +970,9 @@ export function casesOf(work, loaded, routes) {
                 if (rule.reason) rule.reason(c2);
               } else if (typeof v !== "boolean") err = `its condition gave ${String(v)}`;
             } catch (e) {
-              err = String(e?.message ?? e).split("\n")[0].slice(0, 120);
+              err = String(e?.message ?? e)
+                .split("\n")[0]
+                .slice(0, 120);
             }
             // only an omission the rule would take as empty: with the output's empty value (a list [], "", false,
             // 0, {}) the rule holds, so an agent leaving it out meant the same, and gets an error instead. A rule that
@@ -683,7 +980,18 @@ export function casesOf(work, loaded, routes) {
             if (!err) continue;
             const sc = (leaf.outputs?.variables ?? []).find((v) => v.name === o)?.schema ?? {};
             const t = Array.isArray(sc.type) ? sc.type.find((x) => x !== "null") : sc.type;
-            const empty = t === "array" ? [] : t === "string" ? "" : t === "boolean" ? false : t === "integer" || t === "number" ? 0 : t === "object" ? {} : undefined;
+            const empty =
+              t === "array"
+                ? []
+                : t === "string"
+                  ? ""
+                  : t === "boolean"
+                    ? false
+                    : t === "integer" || t === "number"
+                      ? 0
+                      : t === "object"
+                        ? {}
+                        : undefined;
             if (empty === undefined) continue;
             const withEmpty = structuredClone(data);
             withEmpty.vars[o] = empty;
@@ -725,7 +1033,10 @@ export function casesOf(work, loaded, routes) {
             if (table.rules[i].reason) table.rules[i].reason(ctx);
             reached = false;
           } catch (e) {
-            const o = setErr.get(table.rules[i].event) ?? { n: 0, example: `${show(data)}: ${String(e?.message ?? e).slice(0, 120)}` };
+            const o = setErr.get(table.rules[i].event) ?? {
+              n: 0,
+              example: `${show(data)}: ${String(e?.message ?? e).slice(0, 120)}`,
+            };
             o.n++;
             setErr.set(table.rules[i].event, o);
             holds[i] = false;
@@ -738,14 +1049,26 @@ export function casesOf(work, loaded, routes) {
         produced[ev] = (produced[ev] ?? 0) + 1;
         if (first < 0 && kind !== "agent") {
           const asks = Object.keys(leaf.asks ?? {});
-          const settled = !asks.some((id) => PENDING.has(data.forms[id]?.status ?? "none")) && !data.children.some((c) => c.status === "pending" || c.status === "running" || c.status === "failed");
+          const settled =
+            !asks.some((id) => PENDING.has(data.forms[id]?.status ?? "none")) &&
+            !data.children.some(
+              (c) => c.status === "pending" || c.status === "running" || c.status === "failed",
+            );
           // a side form (no rule reads its answer: a withdraw form) declined beside an answer no rule takes: that answer is asked again
           const status = (id) => data.forms[id]?.status;
-          const side = (id) => !leaf.table.some((x) => String(x.when).includes(`forms.${id}.value`)) && asks.some((o) => o !== id && status(o) === "answered");
+          const side = (id) =>
+            !leaf.table.some((x) => String(x.when).includes(`forms.${id}.value`)) &&
+            asks.some((o) => o !== id && status(o) === "answered");
           const declined = asks.some((id) => status(id) === "declined" && !side(id));
           const joinSettled = kind !== "join" || data.children.length > 0;
           // declining a form that only its answer makes matter (a withdraw form beside a timer) leaves the timer to go on, as a leaf with no form does
-          const goesOn = timed.length > 0 && asks.every((id) => data.forms[id]?.status !== "declined" || !leaf.table.some((x) => String(x.when).includes(`forms.${id}.value`)));
+          const goesOn =
+            timed.length > 0 &&
+            asks.every(
+              (id) =>
+                data.forms[id]?.status !== "declined" ||
+                !leaf.table.some((x) => String(x.when).includes(`forms.${id}.value`)),
+            );
           if (settled && joinSettled && goesOn && (declined || !asks.length)) {
             // the leaf waits for its timer
           } else if (settled && joinSettled && declined) {
@@ -758,16 +1081,29 @@ export function casesOf(work, loaded, routes) {
         }
         return ev;
       };
-      for (const base of bases) for (const pick of combos(slots, Math.ceil(CAP / bases.length))) evalCase(buildData(leaf, slots, pick, base));
+      for (const base of bases)
+        for (const pick of combos(slots, Math.ceil(CAP / bases.length)))
+          evalCase(buildData(leaf, slots, pick, base));
       // rule-directed: every slot at the literal the rule compares it with, then each slot through its values
       for (const rule of leaf.table) {
         const want = slots
           .map((sl) => {
-            const acc = sl.kind === "formValue" ? `forms.${sl.keys[0]}.value.${sl.keys.slice(1).join(".")}` : sl.kind === "formStatus" ? `forms.${sl.keys[0]}.status` : sl.kind === "var" ? `${sl.id.split(":")[0]}.${sl.keys.join(".")}` : null;
+            const acc =
+              sl.kind === "formValue"
+                ? `forms.${sl.keys[0]}.value.${sl.keys.slice(1).join(".")}`
+                : sl.kind === "formStatus"
+                  ? `forms.${sl.keys[0]}.status`
+                  : sl.kind === "var"
+                    ? `${sl.id.split(":")[0]}.${sl.keys.join(".")}`
+                    : null;
             if (!acc) return Math.min(1, sl.values.length - 1);
-            const m = new RegExp(`(?<![!\\w.])${esc(acc)}\\s*==\\s*${LIT}`).exec(rule.when) ?? new RegExp(`(?<![!\\w.])${esc(acc)}\\s+in\\s+\\[\\s*${LIT}`).exec(rule.when);
+            const m =
+              new RegExp(`(?<![!\\w.])${esc(acc)}\\s*==\\s*${LIT}`).exec(rule.when) ??
+              new RegExp(`(?<![!\\w.])${esc(acc)}\\s+in\\s+\\[\\s*${LIT}`).exec(rule.when);
             if (m) {
-              const i = sl.values.findIndex((v) => JSON.stringify(v) === JSON.stringify(litVal(m[1])));
+              const i = sl.values.findIndex(
+                (v) => JSON.stringify(v) === JSON.stringify(litVal(m[1])),
+              );
               if (i >= 0) return i;
             }
             if (sl.kind === "formStatus") return sl.values.indexOf("answered");
@@ -776,7 +1112,16 @@ export function casesOf(work, loaded, routes) {
           .map((i) => Math.max(0, i));
         for (const base of bases) {
           evalCase(buildData(leaf, slots, want, base));
-          for (let j = 0; j < slots.length; j++) for (let v = 0; v < slots[j].values.length; v++) evalCase(buildData(leaf, slots, want.map((w, k) => (k === j ? v : w)), base));
+          for (let j = 0; j < slots.length; j++)
+            for (let v = 0; v < slots[j].values.length; v++)
+              evalCase(
+                buildData(
+                  leaf,
+                  slots,
+                  want.map((w, k) => (k === j ? v : w)),
+                  base,
+                ),
+              );
         }
       }
       // a value every route into the leaf sets, read by a rule's set or reason alone: a row or a hand case that leaves
@@ -790,7 +1135,8 @@ export function casesOf(work, loaded, routes) {
           !new RegExp(`\\b(vars|params)\\.${esc(sl.keys[0])}\\b`).test(tests),
       );
       const withGiven = (vars) => {
-        for (const sl of given) if (vars[sl.keys[0]] === undefined) setPath(vars, sl.keys, clone(sl.values[0]));
+        for (const sl of given)
+          if (vars[sl.keys[0]] === undefined) setPath(vars, sl.keys, clone(sl.values[0]));
         return vars;
       };
       // the stand-in rows of an agent state, as cases
@@ -800,17 +1146,27 @@ export function casesOf(work, loaded, routes) {
           // the row's {{inputs.x}} as the player fills them: from the case's variables (a value given to both when absent)
           const vars = { ...clone(base.params), ...clone(base.vars) };
           const filled = JSON.parse(
-            JSON.stringify({ files: row.files ?? {}, outputs: row.outputs ?? {} }).replace(/\{\{\s*inputs\.([\w.]+)\s*\}\}/g, (_, path) => {
-              const keys = path.split(".");
-              let v = keys.reduce((o, k) => o?.[k], vars);
-              if (v === undefined || typeof v === "object") {
-                v = typeof v === "object" ? JSON.stringify(v) : "x";
-                if (keys.reduce((o, k) => o?.[k], vars) === undefined) setPath(vars, keys, v);
-              }
-              return JSON.stringify(String(v)).slice(1, -1);
-            }),
+            JSON.stringify({ files: row.files ?? {}, outputs: row.outputs ?? {} }).replace(
+              /\{\{\s*inputs\.([\w.]+)\s*\}\}/g,
+              (_, path) => {
+                const keys = path.split(".");
+                let v = keys.reduce((o, k) => o?.[k], vars);
+                if (v === undefined || typeof v === "object") {
+                  v = typeof v === "object" ? JSON.stringify(v) : "x";
+                  if (keys.reduce((o, k) => o?.[k], vars) === undefined) setPath(vars, keys, v);
+                }
+                return JSON.stringify(String(v)).slice(1, -1);
+              },
+            ),
           );
-          const data = { vars: withGiven({ ...vars, ...filled.outputs }), files: { ...filled.files }, forms: {}, children: [], shared: {}, state: { visit: row.attempt ?? 1, enteredAt: 0, key: leaf.key, reason: "" } };
+          const data = {
+            vars: withGiven({ ...vars, ...filled.outputs }),
+            files: { ...filled.files },
+            forms: {},
+            children: [],
+            shared: {},
+            state: { visit: row.attempt ?? 1, enteredAt: 0, key: leaf.key, reason: "" },
+          };
           if (!JSON.stringify(data).includes("{{")) evalCase(data);
         }
       // hand cases
@@ -818,43 +1174,114 @@ export function casesOf(work, loaded, routes) {
       if (own.length) handUsed.add(leaf.key).add(`${pname}/${leaf.key}`);
       for (const c of own) {
         totals.handCases++;
-        const data = { vars: withGiven({ ...params, ...(c.vars ?? {}), ...(c.outputs ?? {}) }), files: { ...(c.files ?? {}) }, forms: structuredClone(c.forms ?? {}), children: c.children ?? [], shared: c.shared ?? {}, state: { visit: c.visit ?? 1, enteredAt: 0, key: leaf.key, reason: c.reason ?? "" } };
+        const data = {
+          vars: withGiven({ ...params, ...(c.vars ?? {}), ...(c.outputs ?? {}) }),
+          files: { ...(c.files ?? {}) },
+          forms: structuredClone(c.forms ?? {}),
+          children: c.children ?? [],
+          shared: c.shared ?? {},
+          state: { visit: c.visit ?? 1, enteredAt: 0, key: leaf.key, reason: c.reason ?? "" },
+        };
         for (const f of Object.values(data.forms)) {
           f.reason ??= "";
           f.value ??= {};
         }
         const got = evalCase(data);
-        if (got !== c.expect) findings.push({ kind: "CASE FAILS", where, reason: `case "${c.name}": expected ${c.expect}, got ${got} (${show(data)})` });
+        if (got !== c.expect)
+          findings.push({
+            kind: "CASE FAILS",
+            where,
+            reason: `case "${c.name}": expected ${c.expect}, got ${got} (${show(data)})`,
+          });
       }
       totals.cases += n;
       // an event no case produces: the rule reading several inputs together may need a hand case
-      const readsOf = (r) => new Set([...String(r.when).matchAll(/\b(forms\.\w+\.value\.\w+|vars\.\w+|outputs\.\w+|params\.\w+|files\["[^"]+"\]|children)/g)].map((m) => m[1].replace(/^outputs\.event$/, "")).filter(Boolean));
-      const missing = [...new Set([...outEvents, ...ruleEvents])].filter((e) => !produced[e] && !(timed.includes(e) && !ruleEvents.includes(e)) && !["revise", "reask", "checkFailed"].includes(e) && e !== leaf.rounds?.onExhausted);
+      const readsOf = (r) =>
+        new Set(
+          [
+            ...String(r.when).matchAll(
+              /\b(forms\.\w+\.value\.\w+|vars\.\w+|outputs\.\w+|params\.\w+|files\["[^"]+"\]|children)/g,
+            ),
+          ]
+            .map((m) => m[1].replace(/^outputs\.event$/, ""))
+            .filter(Boolean),
+        );
+      const missing = [...new Set([...outEvents, ...ruleEvents])].filter(
+        (e) =>
+          !produced[e] &&
+          !(timed.includes(e) && !ruleEvents.includes(e)) &&
+          !["revise", "reask", "checkFailed"].includes(e) &&
+          e !== leaf.rounds?.onExhausted,
+      );
       for (const e of missing) {
         const rule = leaf.table.find((r) => r.event === e);
         if (!rule) {
-          findings.push({ kind: "NO CASE", where, reason: `${e}: no rule of the table sends it (the chart routes it)` });
+          findings.push({
+            kind: "NO CASE",
+            where,
+            reason: `${e}: no rule of the table sends it (the chart routes it)`,
+          });
           continue;
         }
         const reads = [...readsOf(rule)];
-        const cross = reads.length >= 2 || /\bparse\(|\.exists\(|\.all\(|\.filter\(|\.map\(/.test(rule.when);
-        findings.push({ kind: "NO CASE", where, reason: `${e}: no case makes its rule hold (when ${String(rule.when).slice(0, 120)})${cross ? `; it reads ${reads.join(", ") || "derived values"} together: give a case in processes/cases.json, or fix the rule` : ""}` });
+        const cross =
+          reads.length >= 2 || /\bparse\(|\.exists\(|\.all\(|\.filter\(|\.map\(/.test(rule.when);
+        findings.push({
+          kind: "NO CASE",
+          where,
+          reason: `${e}: no case makes its rule hold (when ${String(rule.when).slice(0, 120)})${cross ? `; it reads ${reads.join(", ") || "derived values"} together: give a case in processes/cases.json, or fix the rule` : ""}`,
+        });
       }
       for (const [k, err] of unguarded) {
         const [ev, o] = k.split("|");
-        findings.push({ kind: "UNGUARDED", where, reason: `${ev}: its rule reads the optional output ${o} (required: false) with no has() guard: it holds with ${o} empty, but an agent that leaves it out gets an error, not ${ev} (${err}); guard it (!has(outputs.${o}) || …) or make it required` });
+        findings.push({
+          kind: "UNGUARDED",
+          where,
+          reason: `${ev}: its rule reads the optional output ${o} (required: false) with no has() guard: it holds with ${o} empty, but an agent that leaves it out gets an error, not ${ev} (${err}); guard it (!has(outputs.${o}) || …) or make it required`,
+        });
       }
-      if (gap.n) findings.push({ kind: "GAP", where, reason: `${gap.n} of ${n} cases match no rule with every form answered and no re-ask, e.g. ${gap.example}` });
-      if (decline.n) findings.push({ kind: "DECLINE", where, reason: `${decline.n} cases decline a form no rule takes (the engine asks it again), e.g. ${decline.example}` });
-      if (nondet) findings.push({ kind: "NONDET", where, reason: `${nondet} cases give two different results` });
-      for (const [ev, o] of setErr) findings.push({ kind: "SET FAILS", where, reason: `${ev}: its when holds but its set or reason fails in ${o.n} cases, e.g. ${o.example}` });
+      if (gap.n)
+        findings.push({
+          kind: "GAP",
+          where,
+          reason: `${gap.n} of ${n} cases match no rule with every form answered and no re-ask, e.g. ${gap.example}`,
+        });
+      if (decline.n)
+        findings.push({
+          kind: "DECLINE",
+          where,
+          reason: `${decline.n} cases decline a form no rule takes (the engine asks it again), e.g. ${decline.example}`,
+        });
+      if (nondet)
+        findings.push({
+          kind: "NONDET",
+          where,
+          reason: `${nondet} cases give two different results`,
+        });
+      for (const [ev, o] of setErr)
+        findings.push({
+          kind: "SET FAILS",
+          where,
+          reason: `${ev}: its when holds but its set or reason fails in ${o.n} cases, e.g. ${o.example}`,
+        });
       leaf.table.forEach((x, i) => {
-        if (!firstCount[i] && !clockRule(x)) warnings.push({ kind: "unreached", where, reason: `rule ${i + 1} (${x.event}) ${holdsCount[i] ? "holds only where an earlier rule holds first" : "never holds"} in ${n} cases` });
+        if (!firstCount[i] && !clockRule(x))
+          warnings.push({
+            kind: "unreached",
+            where,
+            reason: `rule ${i + 1} (${x.event}) ${holdsCount[i] ? "holds only where an earlier rule holds first" : "never holds"} in ${n} cases`,
+          });
       });
       leaves[where] = { kind, rules: leaf.table.length, cases: n, produced };
     }
   }
-  for (const k of Object.keys(hand)) if (k !== "_params" && !handUsed.has(k)) findings.push({ kind: "CASE FAILS", where: "processes/cases.json", reason: `${k} is no table leaf of the library` });
+  for (const k of Object.keys(hand))
+    if (k !== "_params" && !handUsed.has(k))
+      findings.push({
+        kind: "CASE FAILS",
+        where: "processes/cases.json",
+        reason: `${k} is no table leaf of the library`,
+      });
   for (const f of findings) f.layer = "RULE";
   return { findings, warnings, leaves, totals };
 }
@@ -871,10 +1298,17 @@ async function main() {
   const errors = ranked.findings.filter((f) => f.severity === "error");
   const ms = Math.round(performance.now() - t0);
   for (const f of errors) console.log(findingLine(f));
-  console.log(`cases: ${errors.length ? `${errors.length} finding(s)` : "ok"} (${r.totals.leaves} table leaves, ${r.totals.cases} cases, ${r.totals.handCases} from cases.json, ${ranked.warnings.length} warning(s); ${ms} ms)`);
-  for (const f of ranked.findings.filter((f) => f.severity !== "error")) console.log(`  warning   ${f.kind} ${f.where}: ${f.reason}`);
+  console.log(
+    `cases: ${errors.length ? `${errors.length} finding(s)` : "ok"} (${r.totals.leaves} table leaves, ${r.totals.cases} cases, ${r.totals.handCases} from cases.json, ${ranked.warnings.length} warning(s); ${ms} ms)`,
+  );
+  for (const f of ranked.findings.filter((f) => f.severity !== "error"))
+    console.log(`  warning   ${f.kind} ${f.where}: ${f.reason}`);
   for (const w of ranked.warnings) console.log(`  ${w.kind.padEnd(9)} ${w.where}: ${w.reason}`);
-  if (jsonOut) writeFileSync(jsonOut, `${JSON.stringify({ work, ms, ...r, findings: ranked.findings, warnings: ranked.warnings }, null, 1)}\n`);
+  if (jsonOut)
+    writeFileSync(
+      jsonOut,
+      `${JSON.stringify({ work, ms, ...r, findings: ranked.findings, warnings: ranked.warnings }, null, 1)}\n`,
+    );
   process.exit(errors.length ? 1 : 0);
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

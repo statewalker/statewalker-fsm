@@ -41,7 +41,15 @@ function tree(g) {
   return { prev, order, routeTo };
 }
 
-export const witnessText = (route) => (route?.length ? route.map((e) => `${e.pair.split(":")[0].split("/").at(-1)}:${e.pair.slice(e.pair.lastIndexOf(":") + 1)}`).join(" ") : "(start)");
+export const witnessText = (route) =>
+  route?.length
+    ? route
+        .map(
+          (e) =>
+            `${e.pair.split(":")[0].split("/").at(-1)}:${e.pair.slice(e.pair.lastIndexOf(":") + 1)}`,
+        )
+        .join(" ")
+    : "(start)";
 
 /** The graph, shortest-route tree and witnesses of one process. */
 export function processGraph(chart) {
@@ -56,7 +64,8 @@ export function witnessesOf(loaded) {
   const graphs = {};
   for (const [name, p] of Object.entries(loaded.lib)) graphs[name] = processGraph(p.chart);
   const findings = [];
-  const add = (severity, kind, where, reason) => findings.push({ layer: "REACH", severity, kind, where, reason });
+  const add = (severity, kind, where, reason) =>
+    findings.push({ layer: "REACH", severity, kind, where, reason });
   // who spawns whom (the library's roots are the processes no other spawns)
   const spawners = {};
   for (const [name, p] of Object.entries(loaded.lib)) {
@@ -88,17 +97,34 @@ export function witnessesOf(loaded) {
     }
     const ends = {};
     for (const k of order) if (isEnd(k)) ends[k.slice(4)] = routeTo(k);
-    const declared = [...new Set((loaded.lib[name].chart.transitions ?? []).filter((t) => t[2] === "" && t[1] !== "*").map((t) => t[1]))];
+    const declared = [
+      ...new Set(
+        (loaded.lib[name].chart.transitions ?? [])
+          .filter((t) => t[2] === "" && t[1] !== "*")
+          .map((t) => t[1]),
+      ),
+    ];
     processes[name] = { states, ends, declared, all, spawners: spawners[name] ?? [] };
     // findings
-    for (const s of all) if (!(s in states)) add("warning", "UNREACHABLE", s, "no event sequence from the start enters it");
-    for (const e of declared) if (!(e in ends)) add(ENGINE_FAILURES.has(e) ? "warning" : "error", "END UNREACHED", `${name}:${e}`, "the chart routes to this end and no event sequence reaches it");
+    for (const s of all)
+      if (!(s in states))
+        add("warning", "UNREACHABLE", s, "no event sequence from the start enters it");
+    for (const e of declared)
+      if (!(e in ends))
+        add(
+          ENGINE_FAILURES.has(e) ? "warning" : "error",
+          "END UNREACHED",
+          `${name}:${e}`,
+          "the chart routes to this end and no event sequence reaches it",
+        );
     const toEnd = new Set([...g.nodes.keys()].filter(isEnd));
     // backwards closure: configurations with a way to an end
     const preds = new Map();
-    for (const [k, es] of g.edges) for (const e of es) (preds.get(e.to) ?? preds.set(e.to, []).get(e.to)).push(k);
+    for (const [k, es] of g.edges)
+      for (const e of es) (preds.get(e.to) ?? preds.set(e.to, []).get(e.to)).push(k);
     const q = [...toEnd];
-    while (q.length) for (const p of preds.get(q.shift()) ?? []) if (!toEnd.has(p)) (toEnd.add(p), q.push(p));
+    while (q.length)
+      for (const p of preds.get(q.shift()) ?? []) if (!toEnd.has(p)) toEnd.add(p), q.push(p);
     const seenStuck = new Set();
     for (const k of order) {
       if (isEnd(k) || toEnd.has(k)) continue;
@@ -106,12 +132,29 @@ export function witnessesOf(loaded) {
       if (seenStuck.has(leaf)) continue;
       seenStuck.add(leaf);
       const out = g.edges.get(k) ?? [];
-      if (!out.length) add("warning", "STUCK", leaf, `its leaf sends no event, so the run waits here forever (witness: ${witnessText(routeTo(k))})`);
-      else add("warning", "DEAD END", leaf, `${k.endsWith("#0") ? "" : `round ${k.split("#")[1]}: `}no event sequence from here reaches an end (witness: ${witnessText(routeTo(k))})`);
+      if (!out.length)
+        add(
+          "warning",
+          "STUCK",
+          leaf,
+          `its leaf sends no event, so the run waits here forever (witness: ${witnessText(routeTo(k))})`,
+        );
+      else
+        add(
+          "warning",
+          "DEAD END",
+          leaf,
+          `${k.endsWith("#0") ? "" : `round ${k.split("#")[1]}: `}no event sequence from here reaches an end (witness: ${witnessText(routeTo(k))})`,
+        );
     }
     for (const u of g.unrouted) {
       const i = u.lastIndexOf(":");
-      add("warning", "NO EXIT", u.slice(0, i), `${u.slice(i + 1)} has no transition at this level: it leaves the composite unrouted`);
+      add(
+        "warning",
+        "NO EXIT",
+        u.slice(0, i),
+        `${u.slice(i + 1)} has no transition at this level: it leaves the composite unrouted`,
+      );
     }
     for (const pr of g.problems) add("error", "CHART", name, pr);
   }
@@ -125,7 +168,13 @@ export function witnessesOf(loaded) {
         }
         for (const r of s.table ?? [])
           for (const mm of String(r.when).matchAll(/\.end\s*==\s*"([^"]+)"/g))
-            if (!(mm[1] in processes[child].ends)) add("error", "CHILD END", path, `tests the child end ${mm[1]}, which ${child} never reaches (${Object.keys(processes[child].ends).join(", ")})`);
+            if (!(mm[1] in processes[child].ends))
+              add(
+                "error",
+                "CHILD END",
+                path,
+                `tests the child end ${mm[1]}, which ${child} never reaches (${Object.keys(processes[child].ends).join(", ")})`,
+              );
       }
       for (const k of s.states ?? []) walk(k, `${path}/${k.key}`);
     };
@@ -139,14 +188,25 @@ export function witnessesOf(loaded) {
       if (seen.has(s.parent)) continue;
       const up = prefix(s.parent, new Set([...seen, name]));
       const w = processes[s.parent].states[s.path];
-      if (up.reachable && w) return { text: `${up.text}${witnessText(w)} ⟶ ${s.key} spawns ${name}: `, reachable: true, via: s.path };
+      if (up.reachable && w)
+        return {
+          text: `${up.text}${witnessText(w)} ⟶ ${s.key} spawns ${name}: `,
+          reachable: true,
+          via: s.path,
+        };
     }
     return { text: "", reachable: false, via: sp[0]?.path };
   };
   for (const name of Object.keys(processes)) {
     const pre = prefix(name);
     processes[name].prefix = pre.text;
-    if (!pre.reachable) add("warning", "UNREACHABLE", name, `no reachable state spawns it (spawned by ${processes[name].spawners.map((s) => s.path).join(", ")})`);
+    if (!pre.reachable)
+      add(
+        "warning",
+        "UNREACHABLE",
+        name,
+        `no reachable state spawns it (spawned by ${processes[name].spawners.map((s) => s.path).join(", ")})`,
+      );
   }
   return { findings, processes, graphs };
 }
@@ -155,13 +215,18 @@ export function witnessesOf(loaded) {
 export function witnessLines(w) {
   const out = [];
   for (const [name, o] of Object.entries(w.processes)) {
-    for (const s of o.all) out.push(`  witness ${s}: ${s in o.states ? o.prefix + witnessText(o.states[s]) : "UNREACHABLE"}`);
-    for (const [e, r] of Object.entries(o.ends)) out.push(`  witness ${name} end ${e}: ${o.prefix}${witnessText(r)}`);
+    for (const s of o.all)
+      out.push(
+        `  witness ${s}: ${s in o.states ? o.prefix + witnessText(o.states[s]) : "UNREACHABLE"}`,
+      );
+    for (const [e, r] of Object.entries(o.ends))
+      out.push(`  witness ${name} end ${e}: ${o.prefix}${witnessText(r)}`);
   }
   return out;
 }
 
-export const reachLine = (f) => `${f.severity === "error" ? "ERROR" : "warn "} ${f.layer.padEnd(5)} ${f.kind.padEnd(13)} ${f.where}: ${f.reason}`;
+export const reachLine = (f) =>
+  `${f.severity === "error" ? "ERROR" : "warn "} ${f.layer.padEnd(5)} ${f.kind.padEnd(13)} ${f.where}: ${f.reason}`;
 
 async function main() {
   const argv = process.argv.slice(2);
