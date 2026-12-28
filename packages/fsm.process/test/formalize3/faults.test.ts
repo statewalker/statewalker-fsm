@@ -687,3 +687,16 @@ describe("the compiler's own time", () => {
     // the suite's time budget for one test does the rest
   });
 });
+
+describe("the rule cases of the model's own examples", () => {
+  it("hold for every process's agents and for what children left in the shared data, as cases that may miss", async () => {
+    const file = "docs/from-description-to-run/evals/runs/r3/s8-onboarding/model.json";
+    const { model } = loadModel(fileURLToPath(new URL(`../../${file}`, import.meta.url)));
+    const cases = (await compiled(model!)).read("processes/cases.json");
+    expect(
+      cases["Onboarding/ConfirmedSoFar"].find(
+        (c: { shared?: object }) => c.shared && "confirmations/it.txt" in c.shared,
+      ),
+    ).toMatchObject({ maybe: true, expect: "someConfirmed" });
+  });
+});

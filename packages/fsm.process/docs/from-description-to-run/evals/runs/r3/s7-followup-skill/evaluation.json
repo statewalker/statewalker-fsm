@@ -1,0 +1,66 @@
+{
+  "scenario": "s7-followup-skill",
+  "iteration": "r3",
+  "scores": {
+    "C1": 3,
+    "C2": 1,
+    "C3": 3,
+    "C4": 3,
+    "C5": 2,
+    "C6": 2,
+    "C7": 3,
+    "C8": 2
+  },
+  "total": 19,
+  "C9": "fail",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Coverage: the 24 generated paths never run two lanes at once, take a fix or a re-verification, reach the three-pass limit, find a brand-new package, or leave a lane's own issue to the human. Every generated path that reaches RunLanes has one lane. logs/data.txt says so as COVER notes, which are not sent back to the writer, and the driver still ends `formalized`. The branches work: eight hand-written probe paths all passed.",
+      "fix": "formalize3/compiler/children.ts and artifacts.ts (path plans for child targets, artifacts.ts:779): find why the search gives up on child branches it reaches (its own trace shows Lane reaching MergeIssue:notMerged and ending leftWaiting; I did not trace the cause further), and keep the model's full two-lane example in at least one path so two children run at once. compile.ts: turn COVER notes on model-named outcomes into findings, not notes."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "check.sh fails on this library: 4 `RULE NO CASE` findings (Gate/Judge fixDecided, reverifyDecided, criticalStillOpen; Release/WaitPublish noTrustedPublisher), then `LAYERS FAILED ... the paths did not run`. They are false: with an answer shaped like the model's own example each rule fires. The model holds those examples, but compile.ts:559 adds outcome cases only for steps of the root process that a kept path plays, so the examples of child processes never reach processes/cases.json.",
+      "fix": "formalize3/compiler/compile.ts (the cases block before line 578): write every agent outcome's `example` (outputs and files, all processes) as a case, with the loop counter at 0 and at its bound. Then the driver should not report `formalized` while check.sh fails."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "An owner's answer is in the chart but not in the prompts. The owner answered that issues merge as they pass the gate and only releases go layer by layer (model.json, answer mergeOrder). The prompts of Gate/Judge and Lane/MergeIssue do not say so. In the C9 run the judge read `Landing order: lower layers merge and release first` in docs/process/README.md and added to a `merge` verdict: `hold the merge of #31 until both have landed`. MergeIssue then returned notMerged. Releases start only after every lane is back, so acme/app#12 went to the human.",
+      "fix": "formalize3/writer/GUIDE.md (answers): put an answer that settles a conflict in the source into the brief of every agent that reads the conflicting document; `applied` should name those briefs. compile.ts could flag an answer whose `applied` names an agent state while its brief is unchanged."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "DraftCheckpoint accepts a checkpoint that tells the human the wrong thing. In path waiting-on-human results.md says `Approve the new permission, then merge the pull request`, while report.md leads with `first publish of @acme/core`, and the path passes. The rule compares `waiting` with checkpoint.md, which the same agent writes; against results.md it only tests `none`. The same default row makes the resolved path's report say `| acme/core#41 | #51 | waiting |`, and the path pins that text.",
+      "fix": "formalize3/writer/GUIDE.md (agent checks): a summary's check must compare each source item with the summary (here: every `Waiting on human:` line of results.md appears in checkpoint.md). compile.ts/completeness.ts: flag a check that tests an agent's output only against a file the same agent wrote."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Gate/ApplyFixes accepts a second fix round with no new commit: the rule is `outputs.head != params.headSha` (processes/Gate/process.fsm.json:886), the head first handed back, not the head just reviewed. In the three-pass probe ApplyFixes returned the same SHA twice and both were accepted.",
+      "fix": "model.json (compare with vars.reviewedHead or the previous vars.head); formalize3/writer/GUIDE.md: in a loop, a `changed` check compares with the value of the last round, not the start parameter."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Claim can drop an issue silently: its rule checks that every issue left in lanes is claimed, not that every collected issue is in claims or setAside. In the single-lane paths claims holds acme/app#12 while lanes has no acme/app, and nothing objects.",
+      "fix": "model.json / formalize3/writer/GUIDE.md: when an agent rewrites a list, check that each earlier item is kept or listed with a reason."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "RESULT.md and MAPPING.md carry three stale departures: draft-checkpoint-stopped-find-version-pr-waiting-on-human, mark-ticket-labelled and mark-ticket-wayfinder-commented `did not end` and have `not been seen to pass`. All three pass in RESULT.md's own list and in both of my reruns. The writer spent a Fix round (77 s, $0.52) on what it judged a runner stall.",
+      "fix": "formalize3/formalize.ts: rerun a NOT ENDED path alone once before making it a finding; compile.ts report(): drop a path departure when that path passes in the last check."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Eleven event descriptions (FollowUp 5, Lane 2, Gate 3, Release 1) say an answer `passed the check` instead of naming the fact (`The session's ordered lanes passed the check`).",
+      "fix": "formalize3/writer/GUIDE.md: an outcome's description names what is true in the world, never the check."
+    }
+  ]
+}

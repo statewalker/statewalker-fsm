@@ -1,11 +1,11 @@
-// formalize.mjs <source.md> <target> [--no-trial] [--home <dir>] [--answers <file>] runs this file: the host of the Formalize3 process. Its model writer is the claude CLI, in one conversation over the run
+// formalize.mjs <source.md> <target> [--no-trial] [--no-review] [--light] [--home <dir>] [--answers <file>] runs this file: the host of the Formalize3 process. Its model writer is the claude CLI, in one conversation over the run
 // (`agent.session`); its code states (`agent.adapter: "code"`) are the functions below, over the compiler and
 // check.sh. A run stops when it asks the owner: its questions are printed, and the same command with
 // `--answers <file>` (`<id>: <answer>` lines, empty for the defaults) goes on. So does the same command after an
 // interruption: everything the run holds is in its home (<target>/.formalize by default).
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -26,6 +26,15 @@ import {
 } from "../../../src/node/index.ts";
 import { findingsOf, questionsOf, readLogs, writerText } from "./compiler/findings.ts";
 import { type Json, type Model, spreadStops } from "./compiler/model.ts";
+import {
+  answersText,
+  contested,
+  libraryText,
+  type ReviewFinding,
+  reviewsOf,
+  reviewText,
+  sorted,
+} from "./compiler/review.ts";
 
 /** This folder: formalize.mjs says where it is, as a bundle no longer knows. */
 const HERE = process.env.FORMALIZE3_DIR ?? fileURLToPath(new URL(".", import.meta.url));
@@ -37,9 +46,13 @@ export type FormalizeOptions = {
   home?: string;
   /** Whether a proven library is tried with real agents (default: true). */
   trial?: boolean;
+  /** Whether a library that passes its checks is reviewed against the source by a new conversation (default: true). */
+  review?: boolean;
+  /** Whether the writer hands in a draft that compiles, and fixes the rest with the review's findings (default: false). */
+  light?: boolean;
   /** Answers a round of questions: `<id>: <answer>` lines, "" for the defaults; undefined stops the run there. */
   answer?: (questions: Json[]) => Promise<string | undefined>;
-  /** Plays the writer (default: the claude CLI). */
+  /** Plays the writer, and the reviewer (default: the claude CLI). */
   writer?: AgentAdapter;
   /** The check and the trial, as commands (default: check.sh, and the skill's): tests give stubs. */
   commands?: { check?: string; trial?: string };
@@ -86,9 +99,10 @@ function run(cmd: string, args: string[], signal: AbortSignal, env: Record<strin
 function codeStates(opts: {
   source: string;
   target: string;
+  light?: boolean;
   commands?: FormalizeOptions["commands"];
 }): AgentAdapter {
-  const { source, target } = opts;
+  const { source, target, light } = opts;
   const at = (path: string) => join(target, path);
   /** The model as the writer left it, in the target folder. */
   const model = async (call: AgentCall): Promise<Model> => {
@@ -118,7 +132,7 @@ function codeStates(opts: {
       await write(
         call,
         "kit/check.mjs",
-        `// Checks model.json, in the folder it is run from: the model, the library compiled from it, its routes and rules.\nimport { spawnSync } from "node:child_process";\nimport { createHash } from "node:crypto";\nconst draft = ${JSON.stringify(drafts)} + createHash("sha256").update(process.cwd()).digest("hex").slice(0, 8);\nprocess.exit(spawnSync("bash", [...${JSON.stringify(args)}, draft], { stdio: "inherit", env: { ...process.env, F3_TRIES: ${JSON.stringify(`${drafts}tries`)} } }).status ?? 1);\n`,
+        `// Checks model.json, in the folder it is run from: the model, the library compiled from it, its routes and rules.\nimport { spawnSync } from "node:child_process";\nimport { createHash } from "node:crypto";\nconst draft = ${JSON.stringify(drafts)} + createHash("sha256").update(process.cwd()).digest("hex").slice(0, 8);\nprocess.exit(spawnSync("bash", [...${JSON.stringify(args)}, draft], { stdio: "inherit", env: { ...process.env, F3_TRIES: ${JSON.stringify(`${drafts}tries`)}${light ? `, F3_LIGHT: ${JSON.stringify(`${drafts}light`)}` : ""} } }).status ?? 1);\n`,
       );
       return { outputs: { event: "ready" } };
     },
@@ -162,10 +176,54 @@ function codeStates(opts: {
           at("logs/tries"),
           `${(await readFile(tries, "utf8")).split("x").length - 1}\n`,
         );
+      // the next round of the writer sees all that is found again
+      await rm(at(".home/draft-light"), { force: true });
       const found = findingsOf(spreadStops(m), readLogs(target));
       await write(call, "findings.txt", writerText(found));
       const count = (to: string) => found.filter((f) => f.to === to).length;
       return { outputs: { findings: count("writer"), broken: count("compiler") } };
+    },
+
+    async Gather(call, { signal }) {
+      const round = Number(call.inputs.round);
+      const text = libraryText(target);
+      await writeFile(at(`logs/reviewed-${round}.txt`), text);
+      const m: Model = JSON.parse(await readFile(at("model.json"), "utf8"));
+      await write(call, "source.md", await readFile(at("source.md"), "utf8"));
+      await write(call, "answers.md", answersText(m));
+      await write(call, "processes.md", text);
+      const last = reviewsOf(target).find((r) => r.round === round - 1);
+      if (last && existsSync(at(`logs/reviewed-${round - 1}.txt`))) {
+        const args = [
+          "-U1",
+          at(`logs/reviewed-${round - 1}.txt`),
+          at(`logs/reviewed-${round}.txt`),
+        ];
+        const { out } = await run("diff", args, signal);
+        await write(
+          call,
+          "changes.md",
+          `# What the last review sent back\n\n${reviewText(last) || "Nothing.\n"}\n# What the model's writer contests, and why\n\n${contested(m)}\n# What changed since in processes.md\n\n${out.split("\n").slice(2).join("\n") || "Nothing.\n"}`,
+        );
+      }
+      return { outputs: {} };
+    },
+
+    async Sort(call) {
+      const round = Number(call.inputs.round);
+      const found = (call.inputs.findings ?? []) as ReviewFinding[];
+      const review = sorted(found, await read(call, "source.md"), round);
+      await writeFile(at(`logs/review-${round}.json`), `${JSON.stringify(review, null, 2)}\n`);
+      return { outputs: { toFix: review.fix.length } };
+    },
+
+    async Weigh(call) {
+      // a review that could not be made sends nothing back: RESULT.md says there was none
+      const review = reviewsOf(target).find((r) => r.round === Number(call.inputs.reviews));
+      // a light draft comes with findings of the checks: the writer fixes both in one go
+      const all = (await read(call, "findings.txt")) + (review ? reviewText(review) : "");
+      await write(call, "findings.txt", all);
+      return { outputs: { toFix: all.split("\n").filter(Boolean).length } };
     },
 
     async Trial(call, { signal }) {
@@ -219,7 +277,7 @@ export async function formalize(options: FormalizeOptions): Promise<Formalized> 
     agents: () =>
       createAgents({
         adapters: {
-          code: codeStates({ source, target, commands: options.commands }),
+          code: codeStates({ source, target, light: options.light, commands: options.commands }),
           claude:
             options.writer ??
             cliAdapter({ preset: "claude", sessionsDir: join(home, "sessions"), tmpDir: home }),
@@ -238,7 +296,13 @@ export async function formalize(options: FormalizeOptions): Promise<Formalized> 
       if (!built.valid) throw new Error(built.issues.map((i) => i.message).join("\n"));
       await host.publish(built.bundles);
       hosted = await host.start("Formalize3", {
-        parameters: { source, target, trial: options.trial ?? true },
+        parameters: {
+          source,
+          target,
+          trial: options.trial ?? true,
+          review: options.review ?? true,
+          light: options.light ?? false,
+        },
       });
       await writeFile(kept, `${hosted.id}\n`);
     }
@@ -267,10 +331,12 @@ export async function main(args: string[]) {
   const home = take("--home", true);
   const answers = take("--answers", true);
   const trial = take("--no-trial") === undefined;
+  const review = take("--no-review") === undefined;
+  const light = take("--light") !== undefined;
   const [source, target] = args;
   if (!target) {
     console.log(
-      "usage: formalize.mjs <source.md> <target> [--no-trial] [--home <dir>] [--answers <file>]",
+      "usage: formalize.mjs <source.md> <target> [--no-trial] [--no-review] [--light] [--home <dir>] [--answers <file>]",
     );
     process.exit(2);
   }
@@ -279,6 +345,8 @@ export async function main(args: string[]) {
     source,
     target,
     trial,
+    review,
+    light,
     ...(home ? { home } : {}),
     // one round's answers: a later round stops the run again
     async answer() {

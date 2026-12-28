@@ -22,11 +22,14 @@ The LLM writes **one model, once**, in one session that sees the whole source; c
 | `compiler/simulate.ts` | each generated path replayed through the engine's own `compileTable`/`evaluateTable` with no run: a path whose hop would send another event is dropped as not realizable; the kept ones get exact `vars`, `forms`, `files`, `children` checks; a form message, write or spawn whose expression fails is a finding; the rules layer's hand cases come from the replayed agent hops |
 | `compiler/completeness.ts` | the model's missing elements, one line each: `ASK` (a question to the owner) or `FIX` (the model claims something the chart cannot hold) |
 | `compiler/findings.ts` | every check's output as one list, each finding addressed to the writer, the owner, the compiler or nobody; a round's questions |
+| `compiler/acceptance.ts` | the goal and the acceptance criteria of each stage: what proves a criterion (a check, a judge, a person, code), and what is wrong with them |
+| `compiler/review.ts` | the review: the compiled charts and prompts as one text, who acts on each finding, RESULT.md's part |
+| `processes/ReviewLibrary/` | the review as a process of its own: Gather, Judge, Sort |
 | `compiler/docs.ts` | `MAPPING.md` (stages, routes, Cast, Goals: in the skill's lint format) |
 | `compiler/short.ts` | test copies of a library whose timers pass at once: the pure waits in one copy, the forms' deadlines too in another, which runs only the paths a deadline ends |
 | `compiler/schema-check.ts` | a small JSON Schema validator |
 | `writer/GUIDE.md` | what the writer is told of the model |
-| `processes/Formalize3/` | the process: Read, Model, Compile, Ask, Answer, Check, Fix, Trial, Report; `prompts/` holds the writer's three (Model, Answer, Fix) and a line per code state |
+| `processes/Formalize3/` | the process: Read, Model, Compile, Ask, Answer, Check, Review, Weigh, Fix, Trial, Report; `prompts/` holds the writer's three (Model, Answer, Fix) and a line per code state |
 | `formalize.mjs`, `formalize.ts` | the process's host and command: the writer is the `claude` CLI in one conversation (`agent.session`), the code states are functions over the compiler and `check.sh` |
 | `examples/talk/` | a worked example (not a scenario): source and model, shown to the writer |
 | `check-model.sh` | what the writer runs after each change (`kit/check.mjs`): compile, `cli validate --strict`, layers 1 and 2 and the replay of the generated paths, without running one; prints the writer's findings, or `model: ok` |
@@ -36,7 +39,7 @@ The LLM writes **one model, once**, in one session that sees the whole source; c
 
 ```sh
 F=packages/fsm.process/docs/from-description-to-run/formalize3
-node $F/formalize.mjs <source.md> <target> [--no-trial]   # prints the owner's questions, if any, and stops
+node $F/formalize.mjs <source.md> <target> [--no-trial] [--no-review] [--light]   # prints the owner's questions, if any, and stops
 node $F/formalize.mjs <source.md> <target> --answers a.txt  # `<id>: <answer>` lines; empty: every default
 ```
 
@@ -65,6 +68,18 @@ The compiler reads only the model (and the skill's fixed stand-in player, copied
 - **note**: advice (`unproved`, `NEEDED`, `BRANCH`, `AMBIGUOUS`, dissolved phases). RESULT.md keeps it.
 
 A finding the writer judges wrong is a departure with `finding: "<id>"`: it is not sent again, and stays in the list as contested. `check: ok` means nothing is left for the writer or the compiler.
+
+## Goals and acceptance criteria
+
+The process, each phase, each form and each agent step has a `goal` (what it is for) and `acceptance`: facts that must hold, each with the step that proves it (`by`). For the steps code does, the outcome is the criterion. All of it stands in the compiled chart (`goal`, `acceptance`), in the agents' prompts ("When it is done") and in MAPPING.md. A finding for the writer: a stage without them, an agent's word for its own work, a proof that is not there, a route to a successful end that passes the proving step of a process's criterion by. RESULT.md lists the criteria nothing proves (`by: "none"`).
+
+## The review
+
+A library that passes its checks is read by somebody who did not write it: `ReviewLibrary`, a process of its own. It has to be one: an agent state is given a copy of every file of its process, so a state of `Formalize3` would show the reviewer the writer's model. The reviewer's conversation is new, and its folder holds `source.md`, the owner's answers and `processes.md`, a text made from the compiled files.
+
+- **critical** findings, and any with a **simple** fix, go to the writer at once, in one round with whatever the checks left; the rest is listed in RESULT.md, each worth an issue. A finding that quotes words the source does not have is dropped.
+- At most two reviews (`maxReviews`); the second sees what the first sent back, what the writer contests and what changed.
+- `--light`: the writer hands in a draft that compiles after two full checks, and fixes what the checks and the review found together.
 
 ## Failures and refusals
 

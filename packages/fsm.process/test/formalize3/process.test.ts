@@ -9,6 +9,50 @@ import { type AgentCall, scriptedAdapter } from "../../src/agents/index.ts";
 
 const F3 = join(import.meta.dirname, "../../docs/from-description-to-run/formalize3");
 const talk = () => JSON.parse(readFileSync(join(F3, "examples/talk/model.json"), "utf8"));
+/** The smallest process with an agent, for the tests that compile it several times. */
+const small = () => ({
+  title: "Notes",
+  roles: [
+    { id: "asker", kind: "person", description: "Asks.", starts: true, src: "someone asks" },
+    {
+      id: "writer",
+      kind: "agent",
+      description: "Writes.",
+      tier: "small",
+      effort: "low",
+      src: "a writer",
+    },
+  ],
+  processes: [
+    {
+      name: "Notes",
+      description: "Write a note.",
+      outcome: "note.md holds the note.",
+      goal: "The asker can read it.",
+      acceptance: [{ says: "The note is there.", by: "Draft", src: "a note" }],
+      cells: [{ name: "note.md", kind: "file", headings: ["Note"], description: "The note." }],
+      steps: [
+        {
+          id: "Draft",
+          kind: "agent",
+          role: "writer",
+          description: "Write the note.",
+          outcome: "note.md holds the note.",
+          goal: "The asker can read it.",
+          acceptance: [{ says: "The note is there.", by: "Draft.written" }],
+          src: "writes a note",
+          brief: "Write a short note.",
+          writes: ["note.md"],
+          outcomes: [
+            { event: "written", description: "The note is written.", requires: ["note.md"] },
+          ],
+          next: { written: "done" },
+        },
+      ],
+      ends: [{ event: "done", description: "The note is there.", src: "a note", success: true }],
+    },
+  ],
+});
 const source = join(F3, "examples/talk/source.md");
 
 let dir: string;
@@ -20,7 +64,9 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 type Said = { state: string; findings?: string; answers?: unknown };
 
 /** A writer that gives `models[n]` on its n-th call (the last one from then on). */
-function writer(models: unknown[], said: Said[]) {
+const writer = (models: unknown[], said: Said[]) =>
+  scriptedAdapter({ standIns: plays(models, said) });
+function plays(models: unknown[], said: Said[]) {
   const read = async (call: AgentCall, path: string) => {
     let text = "";
     for await (const b of call.files.read(path)) text += new TextDecoder().decode(b);
@@ -39,7 +85,7 @@ function writer(models: unknown[], said: Said[]) {
     await call.files.write("/model.json", [new TextEncoder().encode(text)]);
     return { outputs: { event: "modelled" } };
   };
-  return scriptedAdapter({ standIns: { Model: play, Answer: play, Fix: play } });
+  return { Model: play, Answer: play, Fix: play };
 }
 
 /** A command that writes `<target>/<log>`: `lines[n]` on its n-th call, the last one from then on. */
@@ -61,7 +107,14 @@ describe("Formalize3", () => {
     asked.questions = [{ id: "q1", question: "Who decides?", options: ["a", "b"], default: "a" }];
     const target = join(dir, "t");
     const commands = { check: checked("PASS       accepted (accepted)") };
-    const opts = { source, target, trial: false, writer: writer([asked, talk()], said), commands };
+    const opts = {
+      source,
+      target,
+      trial: false,
+      review: false,
+      writer: writer([asked, talk()], said),
+      commands,
+    };
     const first = await formalize(opts);
     expect(first.end).toBe("waiting");
     expect(first.questions?.map((q) => q.id)).toContain("q1");
@@ -78,7 +131,8 @@ describe("Formalize3", () => {
     const out = await formalize({
       source,
       target: join(dir, "t"),
-      writer: writer([talk()], said),
+      review: false,
+      writer: writer([small()], said),
       commands: {
         check: checked("FAIL       accepted (ended rejected)", "PASS       accepted (accepted)"),
         trial: stub("trial", ["FAIL       real-accepted (ended rejected, expected accepted)"]),
@@ -88,6 +142,51 @@ describe("Formalize3", () => {
     expect(said.map((s) => s.state)).toEqual(["Model", "Fix", "Fix"]);
     expect(said[1].findings).toMatch(/^\[path:accepted\] ended rejected/);
     expect(said[2].findings).toMatch(/^\[trial:real-/);
+  });
+
+  it("has the library reviewed by somebody who sees none of the writer's files, and again after the fix", async () => {
+    const said: Said[] = [];
+    const seen: Record<string, string>[] = [];
+    const finding = {
+      severity: "critical",
+      simple: false,
+      where: "Talk/Chair",
+      text: "x",
+      fix: "y",
+    };
+    const reviewer = async (call: AgentCall) => {
+      expect(call.agent.session).toBeUndefined();
+      const files: Record<string, string> = {};
+      for await (const e of call.files.list("/", { recursive: true })) {
+        let text = "";
+        for await (const b of call.files.read(e.path)) text += new TextDecoder().decode(b);
+        files[e.path] = text;
+      }
+      seen.push(files);
+      const findings = [
+        { ...finding, source: "The chair reads the proposal" },
+        { ...finding, source: "The chair sings the proposal" },
+        { ...finding, severity: "high", source: "" },
+      ];
+      return { outputs: { findings: seen.length === 1 ? findings : [] } };
+    };
+    const target = join(dir, "t");
+    const out = await formalize({
+      source,
+      target,
+      trial: false,
+      writer: scriptedAdapter({ standIns: { ...plays([talk()], said), Judge: reviewer } }),
+      commands: { check: checked("PASS       accepted (accepted)") },
+    });
+    expect(out.end).toBe("formalized");
+    expect(said.map((s) => s.state)).toEqual(["Model", "Fix"]);
+    expect(said[1].findings).toBe(
+      '[review:1.1] critical, Talk/Chair: x The source: "The chair reads the proposal". Suggested: y\n',
+    );
+    expect(Object.keys(seen[0]).sort()).toEqual(["/answers.md", "/processes.md", "/source.md"]);
+    expect(seen[1]["/changes.md"]).toContain("[review:1.1]");
+    const result = readFileSync(join(target, "RESULT.md"), "utf8");
+    expect(result).toContain("1 finding(s) sent to the writer, 1 left open, 1 dropped");
   });
 
   it("sends a model that does not compile back at most twice, then ends unverified", async () => {

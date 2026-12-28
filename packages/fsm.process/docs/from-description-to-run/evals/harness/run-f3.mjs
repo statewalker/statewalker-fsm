@@ -46,7 +46,14 @@ let end;
 for (;;) {
   const n = readdirSync(expertDir).filter((f) => /^r\d+-answers\.txt$/.test(f)).length + 1;
   log("formalize");
-  const args = [F3, "source.md", "out", "--no-trial", ...(answers ? ["--answers", answers] : [])];
+  const args = [
+    F3,
+    "source.md",
+    "out",
+    "--no-trial",
+    ...(process.env.F3_ARGS?.split(" ") ?? []),
+    ...(answers ? ["--answers", answers] : []),
+  ];
   const r = spawnSync("node", args, { ...big, cwd: W });
   appendFileSync(join(W, "formalize.log"), r.stdout + r.stderr);
   end = /^run \S+: (\w+)\s*$/m.exec(r.stdout)?.[1];

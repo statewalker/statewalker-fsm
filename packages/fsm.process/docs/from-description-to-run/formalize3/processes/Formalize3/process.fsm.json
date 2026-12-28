@@ -2,7 +2,7 @@
   "key": "Formalize3",
   "description": "Turn a written process into a runnable process library, proven to behave as the text says.",
   "outcome": "The target folder holds the library, its paths, the mapping and RESULT.md; the run ended formalized when every check passed, else unverified with what is open.",
-  "roles": ["model writer", "process owner", "formalizer"],
+  "roles": ["model writer", "process owner", "formalizer", "reviewer"],
   "agent": {
     "tier": "big",
     "effort": "medium"
@@ -19,7 +19,7 @@
       },
       {
         "path": "findings.txt",
-        "description": "What the checks found wrong in the model, one per line: `[id] what`."
+        "description": "What the checks or the review found wrong in the model, one per line: `[id] what`."
       },
       {
         "path": "questions.json",
@@ -64,6 +64,14 @@
           "type": "integer",
           "minimum": 0
         }
+      },
+      {
+        "name": "reviews",
+        "description": "How often the library was reviewed.",
+        "schema": {
+          "type": "integer",
+          "minimum": 0
+        }
       }
     ]
   },
@@ -88,6 +96,7 @@
     ["Answer", "revise", "Answer"],
     ["Answer", "checkFailed", "Report"],
     ["Answer", "failed", ""],
+    ["Check", "toReview", "Review"],
     ["Check", "clean", "Trial"],
     ["Check", "proven", "Report"],
     ["Check", "findings", "Fix"],
@@ -97,6 +106,13 @@
     ["Fix", "revise", "Fix"],
     ["Fix", "checkFailed", "Report"],
     ["Fix", "failed", ""],
+    ["Review", "reviewed", "Weigh"],
+    ["Review", "notReviewed", "Weigh"],
+    ["Review", "childFailed", "Weigh"],
+    ["Weigh", "sentBack", "Fix"],
+    ["Weigh", "accepted", "Trial"],
+    ["Weigh", "proven", "Report"],
+    ["Weigh", "failed", ""],
     ["Trial", "passed", "Report"],
     ["Trial", "sentBack", "Fix"],
     ["Trial", "gaveUp", "Report"],
@@ -484,6 +500,14 @@
       },
       "events": [
         {
+          "event": "toReview",
+          "description": "The library runs; somebody who did not write the model reads the result next.",
+          "when": "(outputs.findings == 0 || params.light) && outputs.broken == 0 && params.review && (has(vars.reviews) ? int(vars.reviews) : 0) < params.maxReviews",
+          "set": {
+            "reviews": "(has(vars.reviews) ? int(vars.reviews) : 0) + 1"
+          }
+        },
+        {
           "event": "clean",
           "description": "Every check passed; the real-agent trial is next.",
           "when": "outputs.findings == 0 && outputs.broken == 0 && params.trial"
@@ -527,7 +551,7 @@
           },
           {
             "path": "findings.txt",
-            "description": "What the checks found wrong in the model, one per line: `[id] what`."
+            "description": "What the checks or the review found wrong in the model, one per line: `[id] what`."
           }
         ]
       },
@@ -568,6 +592,117 @@
         "max": 2,
         "onExhausted": "checkFailed"
       }
+    },
+    {
+      "key": "Review",
+      "description": "Have the library reviewed in a process of its own, which sees only the source, the owner's answers and the compiled processes.",
+      "outcome": "logs/review-<n>.json in the target folder holds the review's findings, or the review could not be made.",
+      "roles": ["reviewer"],
+      "inputs": {
+        "variables": [
+          {
+            "name": "reviews",
+            "description": "How often the library was reviewed.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ]
+      },
+      "spawns": ["ReviewLibrary"],
+      "spawn": {
+        "forEach": "[int(vars.reviews)]",
+        "key": "\"review-\" + string(item)",
+        "process": "ReviewLibrary",
+        "parameters": {
+          "target": "params.target",
+          "round": "item"
+        }
+      },
+      "events": [
+        {
+          "event": "reviewed",
+          "description": "The library was reviewed.",
+          "when": "children.all(c, c.status == \"done\" && has(c.outcome) && has(c.outcome.event) && c.outcome.event == \"sorted\")"
+        },
+        {
+          "event": "notReviewed",
+          "description": "The review stopped before it had findings.",
+          "when": "children.all(c, c.status in [\"done\", \"failed\"])"
+        }
+      ]
+    },
+    {
+      "key": "Weigh",
+      "description": "Hand the writer what the review sends back, with what the checks of a light draft left.",
+      "outcome": "findings.txt holds the findings to fix now, one per line; it is empty when there are none.",
+      "roles": ["formalizer"],
+      "inputs": {
+        "variables": [
+          {
+            "name": "reviews",
+            "description": "How often the library was reviewed.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "files": [
+          {
+            "path": "findings.txt",
+            "description": "What the checks or the review found wrong in the model, one per line: `[id] what`.",
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "adapter": "code",
+        "tools": ["Read", "Write"]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "findings.txt",
+            "description": "What the checks or the review found wrong in the model, one per line: `[id] what`.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "toFix",
+            "description": "How many findings go back.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "sentBack",
+          "description": "The review found something the writer is to correct at once.",
+          "when": "outputs.toFix > 0",
+          "set": {
+            "fixes": "0"
+          }
+        },
+        {
+          "event": "accepted",
+          "description": "Nothing is to be corrected at once; the real-agent trial is next.",
+          "when": "params.trial"
+        },
+        {
+          "event": "proven",
+          "description": "Nothing is to be corrected at once, and no trial was asked for.",
+          "when": "true",
+          "set": {
+            "proven": "true"
+          }
+        }
+      ]
     },
     {
       "key": "Trial",

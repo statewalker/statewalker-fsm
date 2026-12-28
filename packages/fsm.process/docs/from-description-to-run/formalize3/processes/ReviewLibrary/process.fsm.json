@@ -1,0 +1,352 @@
+{
+  "key": "ReviewLibrary",
+  "description": "Review a compiled process library against the text it was made from, knowing nothing of how it was made.",
+  "outcome": "logs/review-<round>.json in the target folder holds each finding with who acts on it.",
+  "goal": "The writer corrects what matters before the library is used, and the owner sees what is left.",
+  "acceptance": [
+    {
+      "says": "Every finding names a state, a severity and a fix.",
+      "provenBy": "ReviewLibrary/Judge.reviewed",
+      "how": "a check on what Judge returns"
+    },
+    {
+      "says": "A finding that quotes the source quotes words it has.",
+      "provenBy": "ReviewLibrary/Sort",
+      "how": "code works it out at Sort"
+    }
+  ],
+  "roles": ["formalizer", "reviewer"],
+  "agent": {
+    "tier": "big",
+    "effort": "medium"
+  },
+  "cells": {
+    "files": [
+      {
+        "path": "source.md",
+        "description": "The written process, word for word."
+      },
+      {
+        "path": "answers.md",
+        "description": "What the process's owner settled where the source is open."
+      },
+      {
+        "path": "processes.md",
+        "description": "The compiled processes: every state with its goal, criteria, data, rules and routes, and every agent's instructions."
+      },
+      {
+        "path": "changes.md",
+        "description": "On a later review: what the last one sent back, and what changed since."
+      }
+    ],
+    "variables": [
+      {
+        "name": "findings",
+        "description": "What the reviewer found.",
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["severity", "simple", "where", "text", "source", "fix"],
+            "properties": {
+              "severity": {
+                "type": "string",
+                "enum": ["critical", "high", "medium", "low"]
+              },
+              "simple": {
+                "type": "boolean",
+                "description": "Whether the fix is a small change in one place."
+              },
+              "where": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Process/State, or the process."
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "description": "What is wrong, and what a run then does."
+              },
+              "source": {
+                "type": "string",
+                "description": "The source's words it is about, copied exactly; empty for a contradiction inside the processes."
+              },
+              "fix": {
+                "type": "string",
+                "minLength": 1,
+                "description": "What would make it right."
+              }
+            }
+          }
+        }
+      }
+    ]
+  },
+  "transitions": [
+    ["", "*", "Gather"],
+    ["Gather", "gathered", "Judge"],
+    ["Gather", "failed", ""],
+    ["Judge", "reviewed", "Sort"],
+    ["Judge", "revise", "Judge"],
+    ["Judge", "checkFailed", ""],
+    ["Judge", "failed", ""],
+    ["Sort", "sorted", ""],
+    ["Sort", "failed", ""]
+  ],
+  "states": [
+    {
+      "key": "Gather",
+      "description": "Put the source, the owner's answers and the compiled processes in the reviewer's folder.",
+      "outcome": "The folder holds what the reviewer reads, and nothing the writer wrote.",
+      "goal": "The reviewer judges the result, not the reasons given for it.",
+      "acceptance": [
+        {
+          "says": "processes.md is made from the compiled files, not from the model.",
+          "provenBy": "ReviewLibrary/Gather",
+          "how": "code works it out at Gather"
+        }
+      ],
+      "roles": ["formalizer"],
+      "inputs": {
+        "variables": [
+          {
+            "name": "round",
+            "description": "Which review of the library this is."
+          }
+        ]
+      },
+      "agent": {
+        "adapter": "code",
+        "tools": ["Read", "Write"]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "source.md",
+            "description": "The written process, word for word.",
+            "required": false
+          },
+          {
+            "path": "answers.md",
+            "description": "What the process's owner settled where the source is open.",
+            "required": false
+          },
+          {
+            "path": "processes.md",
+            "description": "The compiled processes: every state with its goal, criteria, data, rules and routes, and every agent's instructions.",
+            "required": false
+          },
+          {
+            "path": "changes.md",
+            "description": "On a later review: what the last one sent back, and what changed since.",
+            "required": false
+          }
+        ],
+        "variables": []
+      },
+      "events": [
+        {
+          "event": "gathered",
+          "description": "The reviewer's folder is ready.",
+          "when": "true"
+        }
+      ]
+    },
+    {
+      "key": "Judge",
+      "description": "Find where the processes do not do what the source asks, or contradict themselves.",
+      "outcome": "findings lists every fault found, with its severity, the source's words and a fix; it is empty when there is none.",
+      "goal": "Whoever corrects the library knows what is wrong, how much it matters and what the source says.",
+      "acceptance": [
+        {
+          "says": "Every finding names a state, a severity and a fix.",
+          "provenBy": "ReviewLibrary/Judge.reviewed",
+          "how": "a check on what Judge returns"
+        },
+        {
+          "says": "A finding that quotes the source quotes words it has.",
+          "provenBy": "ReviewLibrary/Sort",
+          "how": "code works it out at Sort"
+        }
+      ],
+      "roles": ["reviewer"],
+      "inputs": {
+        "files": [
+          {
+            "path": "source.md",
+            "description": "The written process, word for word."
+          },
+          {
+            "path": "answers.md",
+            "description": "What the process's owner settled where the source is open."
+          },
+          {
+            "path": "processes.md",
+            "description": "The compiled processes: every state with its goal, criteria, data, rules and routes, and every agent's instructions."
+          },
+          {
+            "path": "changes.md",
+            "description": "On a later review: what the last one sent back, and what changed since.",
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": ["Read", "Grep"],
+        "timeout": 1200000
+      },
+      "outputs": {
+        "files": [],
+        "variables": [
+          {
+            "name": "findings",
+            "description": "What is wrong, the most severe first; an empty list when nothing is.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["severity", "simple", "where", "text", "source", "fix"],
+                "properties": {
+                  "severity": {
+                    "type": "string",
+                    "enum": ["critical", "high", "medium", "low"]
+                  },
+                  "simple": {
+                    "type": "boolean",
+                    "description": "Whether the fix is a small change in one place."
+                  },
+                  "where": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Process/State, or the process."
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "What is wrong, and what a run then does."
+                  },
+                  "source": {
+                    "type": "string",
+                    "description": "The source's words it is about, copied exactly; empty for a contradiction inside the processes."
+                  },
+                  "fix": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "What would make it right."
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "reviewed",
+          "description": "The reviewer has judged the processes.",
+          "when": "has(outputs.findings)",
+          "message": "Return `findings`, an empty list when nothing is wrong."
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Sort",
+      "description": "Say who acts on each finding: the writer at once, or nobody yet.",
+      "outcome": "logs/review-<round>.json in the target folder holds the findings to fix, those left open, and those that quote words the source does not have.",
+      "goal": "The writer gets only what is worth another round.",
+      "acceptance": [
+        {
+          "says": "Critical findings and those with a simple fix go to the writer.",
+          "provenBy": "ReviewLibrary/Sort",
+          "how": "code works it out at Sort"
+        }
+      ],
+      "roles": ["formalizer"],
+      "inputs": {
+        "files": [
+          {
+            "path": "source.md",
+            "description": "The written process, word for word."
+          }
+        ],
+        "variables": [
+          {
+            "name": "findings",
+            "description": "What the reviewer found.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["severity", "simple", "where", "text", "source", "fix"],
+                "properties": {
+                  "severity": {
+                    "type": "string",
+                    "enum": ["critical", "high", "medium", "low"]
+                  },
+                  "simple": {
+                    "type": "boolean",
+                    "description": "Whether the fix is a small change in one place."
+                  },
+                  "where": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Process/State, or the process."
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "What is wrong, and what a run then does."
+                  },
+                  "source": {
+                    "type": "string",
+                    "description": "The source's words it is about, copied exactly; empty for a contradiction inside the processes."
+                  },
+                  "fix": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "What would make it right."
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "round",
+            "description": "Which review of the library this is."
+          }
+        ]
+      },
+      "agent": {
+        "adapter": "code",
+        "tools": ["Read", "Write"]
+      },
+      "outputs": {
+        "files": [],
+        "variables": [
+          {
+            "name": "toFix",
+            "description": "How many findings go to the writer.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "sorted",
+          "description": "Each finding has who acts on it.",
+          "when": "true"
+        }
+      ]
+    }
+  ]
+}

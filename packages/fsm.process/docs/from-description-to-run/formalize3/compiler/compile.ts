@@ -16,6 +16,7 @@ import {
   fixtures,
   type GenPath,
   generatePaths,
+  outcomeRow,
   promptOf,
 } from "./artifacts.ts";
 import {
@@ -27,7 +28,7 @@ import {
   prunePhases,
   treeOf,
 } from "./chart.ts";
-import { spawnsOf } from "./children.ts";
+import { fill, spawnsOf } from "./children.ts";
 import { mappingMd } from "./docs.ts";
 import { findingsOf, listedOf, readLogs } from "./findings.ts";
 import {
@@ -51,6 +52,7 @@ import {
   stepOf,
   stopProblems,
 } from "./model.ts";
+import { reviewReport, reviewsOf } from "./review.ts";
 import {
   asGivenRoute,
   cellSample,
@@ -575,6 +577,64 @@ export async function compile(
         expect: ps.event,
       });
     }
+  // and the example of each other agent outcome, children's too, with its loop's count below and at its bound. What the
+  // steps before it left is only sampled, so such a case may show that the rule fires, and never that it is wrong.
+  for (const p of m.processes) {
+    const written = mustWritten(p);
+    for (const s of p.steps) {
+      // a branch on what the children left in the shared data: with every file its condition names
+      for (const b of s.branches ?? []) {
+        const names = [...b.when.matchAll(/"([^"]+)" in shared\b|\bshared\["([^"]+)"\]/g)];
+        const shared = Object.fromEntries(
+          names.map(([, x, y]) => [x ?? y, `A sample of ${x ?? y}.`]),
+        );
+        const vars = Object.fromEntries(
+          Object.entries(b.example ?? {}).filter(([k]) => cellOf(p, k)?.kind !== "file"),
+        );
+        if (names.length)
+          listAt<Json>(cases, `${p.name}/${s.id}`).push({
+            name: `${b.event}, with the shared files its condition names`,
+            maybe: true,
+            vars,
+            shared,
+            expect: b.event,
+          });
+      }
+      if (s.kind !== "agent") continue;
+      for (const o of s.outcomes ?? []) {
+        const list = listAt<Json>(cases, `${p.name}/${s.id}`);
+        const params = Object.fromEntries(
+          (p.parameters ?? []).map((x) => [x.name, x.example ?? x.default]),
+        );
+        const row = fill(outcomeRow(p, s, o.event, 1), 1, params);
+        const before = [...(written.get(s.id) ?? [])];
+        const is = (kind: string) => before.filter((c) => cellOf(p, c)?.kind === kind);
+        const vars = {
+          ...Object.fromEntries(is("var").map((c) => [c, cellSample(p, c)])),
+          ...row.outputs,
+        };
+        const own = {
+          ...Object.fromEntries(is("file").map((c) => [c, cellSample(p, c)])),
+          ...row.files,
+        };
+        const loop = (p.loops ?? []).find((l) => l.step === s.id && l.event === o.event);
+        const put = (expect: string, name: string, more: Json) => {
+          if (list.some((c: Json) => c.expect === expect)) return;
+          const given = { ...vars, ...more };
+          list.push({ name, maybe: true, vars: given, files: own, visit: 1, expect });
+        };
+        put(o.event, `the model's example of ${o.event}`, loop ? { [loop.id]: 0 } : {});
+        if (loop)
+          put(
+            loop.exhausted.event,
+            `the model's example of ${o.event} at the bound of ${loop.id}`,
+            {
+              [loop.id]: loop.bound,
+            },
+          );
+      }
+    }
+  }
   if (Object.keys(cases).length) files["processes/cases.json"] = json(cases);
   for (const [rel, text] of Object.entries(fixtures(m))) files[`fixtures/${rel}`] = text;
   files["MAPPING.md"] = mappingMd(m, gen.paths, source);
@@ -717,6 +777,7 @@ function report(m: Model, work: string) {
       : ["None: each has a check, a judge or a person (MAPPING.md)."]),
     "",
   );
+  L.push(...reviewReport(reviewsOf(work)));
   L.push("## Findings", "");
   const open = listedOf(m, found);
   const lost = (c.notes ?? []).filter((n: string) => /^path \S+ dropped/.test(n)).length;

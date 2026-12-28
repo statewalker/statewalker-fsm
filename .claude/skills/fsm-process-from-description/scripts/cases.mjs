@@ -20,7 +20,7 @@
 // Warnings (indented): `unreached` a rule no case makes the first to hold (never holds, or shadowed by an earlier one);
 // `redundant` a `!= ""` test on a required enum field. Form values the field's schema refuses are never generated.
 // cases.json: { "_params": { "<Process>": { … } }, "<Leaf>" | "<Process>/<Leaf>": [ { "name", "vars"?, "files"?,
-// "forms"?: { <ask>: { status, value } }, "children"?, "visit"?, "expect": <event> | "reask" | "revise" | "WAIT" } ] }
+// "forms"?: { <ask>: { status, value } }, "children"?, "visit"?, "maybe"?: true, "expect": <event> | "reask" | "revise" | "WAIT" } ] }
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1189,7 +1189,8 @@ export function casesOf(work, loaded, routes) {
           f.value ??= {};
         }
         const got = evalCase(data);
-        if (got !== c.expect)
+        // `maybe`: a case that may show the event produced, and is no fault when it does not
+        if (got !== c.expect && !c.maybe)
           findings.push({
             kind: "CASE FAILS",
             where,

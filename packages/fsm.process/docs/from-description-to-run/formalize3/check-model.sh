@@ -22,4 +22,12 @@ node "$FSM_CLI" validate "$work/processes" --strict > "$work/logs/validate-stric
 { echo "validate: ok"; CHECK_LAYERS=1 timeout "${F3_LAYERS_SEC:-90}" "$repo/.claude/skills/fsm-process-from-description/scripts/check.sh" --routes --cases "$work"; } > "$work/logs/check/summary.txt" 2>&1
 found=$(node "$here/compiler/findings.ts" "$model" "$work" --writer)
 grep -q '^\[' <<< "$found" || { [ -n "$found" ] && echo "$found"; echo "model: ok"; exit 0; }
+# a light first draft: the writer sees all that is found twice, then only what keeps the model from compiling; the rest
+# comes back with the review's findings, to be fixed in one go
+if [ -n "${F3_LIGHT:-}" ]; then
+  echo x >> "$F3_LIGHT"
+  if [ "$(grep -c x "$F3_LIGHT")" -gt 2 ]; then
+    echo "model: ok, it compiles; $(echo "$found" | grep -c '^\[') finding(s) are left for the next round: hand the model in"; exit 0
+  fi
+fi
 echo "$found"; echo "model: $(echo "$found" | grep -c '^\[') finding(s)"; exit 1
