@@ -30,6 +30,12 @@ const model = {
         responses: [
           { match: "^pr view (\\S+)", stdout: '{"head":"{{head.repo:{{1}}}}"}' },
           { match: "^issue edit (\\d+)", keep: "label{{1}}", stdout: "edited" },
+          {
+            match: "^block (\\d+) by (\\d+)",
+            add: { to: "blockers{{1}}", item: '{"number":{{2}}}' },
+            stdout: "{}",
+          },
+          { match: "^blockers (\\d+)", stdout: "[{{list.blockers{{1}}}}]" },
           { match: "^label (\\d+)", stdout: "{{kept.label{{1}}}}" },
           { match: "^issue comment (\\d+)", keep: "comment{{1}}", stdout: "commented on #{{1}}" },
           { match: "^issue view (\\d+)", stdout: '{"number":{{1}},"last":"{{kept.comment12}}"}' },
@@ -72,6 +78,13 @@ describe("a fake command", () => {
     expect(JSON.parse(gh("issue", "view", "12"))).toEqual({ number: 12, last: "" });
     expect(gh("issue", "comment", "12", "--body", 'Ready.\n"Yes"')).toBe("commented on #12");
     expect(JSON.parse(gh("issue", "view", "12")).last).toBe('Ready.\n"Yes"');
+  });
+
+  it("lists what was linked, for the item it was linked to, once each", () => {
+    expect(gh("blockers", "42")).toBe("[]");
+    for (const by of ["40", "41", "40"]) gh("block", "42", "by", by);
+    expect(JSON.parse(gh("blockers", "42"))).toEqual([{ number: 40 }, { number: 41 }]);
+    expect(gh("blockers", "43")).toBe("[]");
   });
 
   it("shows a label as it was set, not the whole call", () => {
@@ -182,7 +195,16 @@ describe("a fake that contradicts itself", () => {
   };
   it("is reported: a merge that moves nothing, a head no repository has", () => {
     expect(found(() => {})).toEqual([]);
-    expect(found((r) => delete r[5].merges)).toEqual(["fake-merge"]);
+    expect(found((r) => delete r[7].merges)).toEqual(["fake-merge"]);
+    const edges = (link: string) =>
+      found((r) =>
+        r.push(
+          { match: link, sets: "edges", stdout: "{}" },
+          { match: "^edges", when: "edges", stdout: '[{"number":41}]' },
+        ),
+      );
+    expect(edges("^link (4[0-9]) by")).toEqual(["fake-fixed"]);
+    expect(edges("^link 42 by 41")).toEqual([]);
     expect(
       found((r) => r.push({ match: "^pr list", stdout: '[{"headRefOid":"c0de23c0de23c0de"}]' })),
     ).toEqual(["fake-head"]);

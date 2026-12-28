@@ -204,7 +204,31 @@ export function completeness(m0: Model): Item[] {
     const unread = answers.flatMap((x) => [
       ...(x.sets && !read.includes(x.sets) ? [x.sets] : []),
       ...(x.keep && !read.includes(`{{kept.${x.keep.split("{{")[0]}`) ? [x.keep] : []),
+      ...(x.add && !read.includes(`{{list.${x.add.to.split("{{")[0]}`) ? [x.add.to] : []),
     ]);
+    // a write that says which item it links, and a read-back that lists the same ones whatever was linked
+    const fixed = answers.filter(
+      (x) =>
+        x.when &&
+        /^\s*\[\s*\{/.test(x.stdout ?? "") &&
+        !x.stdout?.includes("{{") &&
+        answers.some(
+          (w) =>
+            w.sets === x.when &&
+            !w.once &&
+            !w.merges &&
+            !/comment|merge|create/.test(w.match) &&
+            !(x.stdout?.match(/\d+/g) ?? []).some((n) => w.match.includes(n)),
+        ),
+    );
+    if (fixed.length)
+      add(
+        "fake-fixed",
+        "fix",
+        `roles.${r.id}.fake.responses`,
+        srcOf(r),
+        `the fake ${r.id} lists the same entries after ${[...new Set(fixed.map((x) => x.when))].join(", ")}, whatever the call linked: an agent that reads its change back finds it wrong. Let the write \`add\` what it names (a group of its match) to a list, and the read-back show \`[{{list.<name>}}]\``,
+      );
     if (unread.length)
       add(
         "fake-unread",

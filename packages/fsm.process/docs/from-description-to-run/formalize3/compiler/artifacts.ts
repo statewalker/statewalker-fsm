@@ -1281,11 +1281,19 @@ if (hit.keep) {
   kept[group(hit.keep)] = text ?? after("--title", "-t") ?? value ?? line;
   writeFileSync(keptFile, JSON.stringify(kept));
 }
+// "add" puts an entry in a named list, which {{list.x}} shows, the entries separated by commas
+const listFile = join(here, "lists.json");
+let lists = {}; try { lists = JSON.parse(readFileSync(listFile, "utf8")); } catch {}
+if (hit.add) {
+  const to = group(hit.add.to), item = group(hit.add.item);
+  if (!(lists[to] ??= []).includes(item)) lists[to].push(item);
+  writeFileSync(listFile, JSON.stringify(lists));
+}
 if (hit.stdout) {
   const inJson = /^\\s*[[{]/.test(hit.stdout);
   // {{head.<folder>:<branch>}}: the commit last pushed to that branch of a fake repository, "" before any
   const head = (_, folder, branch) => { try { return execFileSync("git", ["-C", join(here, "../.origin", folder + ".git"), "rev-parse", "--verify", "-q", "refs/heads/" + branch], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
-  const text = group(hit.stdout).replace(/\\{\\{head\\.([^:}]+):([^}]+)\\}\\}/g, head).replace(/\\{\\{kept\\.([^}]+)\\}\\}/g, (_, k) => inJson ? JSON.stringify(kept[k] ?? "").slice(1, -1) : kept[k] ?? "");
+  const text = group(hit.stdout).replace(/\\{\\{list\\.([^}]+)\\}\\}/g, (_, k) => (lists[k] ?? []).join(",")).replace(/\\{\\{head\\.([^:}]+):([^}]+)\\}\\}/g, head).replace(/\\{\\{kept\\.([^}]+)\\}\\}/g, (_, k) => inJson ? JSON.stringify(kept[k] ?? "").slice(1, -1) : kept[k] ?? "");
   process.stdout.write(text.endsWith("\\n") ? text : text + "\\n");
 }
 process.exit(hit.exit ?? 0);

@@ -34,6 +34,7 @@ export type Fake = {
     once?: boolean;
     merges?: string;
     keep?: string;
+    add?: { to: string; item: string };
   }[];
   files?: Record<string, string>;
   git?: string | string[];
