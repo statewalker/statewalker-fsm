@@ -1,0 +1,51 @@
+{
+  "scenario": "s3-triage-skill",
+  "iteration": "r1",
+  "scores": { "C1": 3, "C2": 3, "C3": 3, "C4": 2, "C5": 2, "C6": 3, "C7": 3, "C8": 3 },
+  "total": 22,
+  "C9": "pass",
+  "findings": [
+    {
+      "target": "engine",
+      "severity": "high",
+      "text": "The fake repository is left checked out on the pull request's branch. fixtures/setup.sh ends with `git checkout -q -B \"discount-codes\"` and a commit, and never returns to main; `git status -sb` in a run's world/repo prints `## discount-codes`, and src/discount.js is in the working tree. The PR's own code is therefore in the base checkout that Explore's redundancy check and Verify read. In the C9 run for issue #42 it reached the posted brief: `Changes to the discount logic (`applyDiscount`)` under Out of scope, code that does not exist on main. No scripted path can see it.",
+      "fix": "formalize3/compiler/artifacts.ts, setup.sh generation (branch checkout at line 1193): after the commits loop push `git checkout -q main`, before the bare clone. Commits with no `branch` that follow a branch commit keep their current meaning."
+    },
+    {
+      "target": "engine",
+      "severity": "high",
+      "text": "The source's step 5, 'Apply the outcome', is lost as a phase. model.json has the phase Outcome (14 steps); the compiler dissolved it: 'it shares 6 cell(s) inside while 14 cross it' (logs/phases.txt). With one generated `<Step>Stopped` leaf per agent step (22 of the 54 leaves), the root holds 37 direct children, and the 7 draft and 6 apply agents see only the root as ancestor, with no purpose or outcome of their stage.",
+      "fix": "formalize3/compiler/chart.ts, prunePhases (line 1250): do not dissolve a phase that would leave its parent with more than about 12 direct children; keep it and note the wide contract, or split it into draft and apply. Also give each composite one shared Stopped leaf instead of one per agent step (names built in compiler/model.ts line 1032)."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "Filler answers reach real agents. paths/real-decide-outcome-chosen.json answers `decide` with note `Note 1` and `direct` (direction verify) with `Look at the prior rejection again.`, the model's example for a revision. In C9 the first was posted on the tracker (`**Maintainer's note:** Note 1`), and Verify spent a section and a `gh issue view 12` on the second.",
+      "fix": "formalize3/compiler/compile.ts, the real-* path (line 452): leave out every optional form field the chosen direction does not need, and never emit a synthesized `<Name> <n>` text there."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "Some generated paths repeat others or pin contradictory facts. Four pairs have identical checks: closed / confirm-move-move-confirmed-arm-2-built, triaged / confirm-move-move-confirmed-sets, decide-grill-asked-sets / -sets-2, decide-outcome-chosen / direct-verify-asked-sets-2. check.sh printed no AMBIGUOUS line for them. `triaged` (no brief, no comment.md) pins a commentUrl. explore-already-implemented and verify-detail-insufficient both end ready-for-agent, the opposite of what the source recommends. All 102 paths carry the request `Let's look at #42`, `listed` included. No scripted path reads the fake tracker's log or the .out-of-scope/ file.",
+      "fix": "formalize3/compiler/simulate.ts: drop a path whose checks equal another's, or pin the cell it is about just after the step that sets it. formalize3/compiler/artifacts.ts: give an apply step's stand-in no commentUrl when its optional input file is absent. evals and skill: have trace.mjs `ambiguous` report paths whose checks are identical."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "needs-info, ready-for-human, needs-triage and both rejected wontfix outcomes are proven only through the quick move. After a full triage only ready-for-agent and wontfix already implemented are run. RESULT.md lists the others as dropped, for instance `transition-reply-missing-route-for-reporter dropped: not realizable by the generated data (Route sends forAgent, not forReporter)`. The answer is a person's free choice, so these routes are realizable.",
+      "fix": "formalize3/compiler/routes.ts (values for a decision, lines 343-400): when a later decision reads a cell a form sets, choose that form's enum value to satisfy the wanted branch before dropping the path. formalize3/writer/GUIDE.md: ask for the likely outcome as example of a signal (insufficient detail with needs-info, already implemented with wontfix)."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "Generated wording is weak. Decision events read `The decision read a move request.`; Mode's outcome is `Whether the full triage is skipped is known`; `cancelled` is described as `The maintainer gave no direction` where the maintainer declined a move; events are renamed to the end they reach (agentReady, humanReady, infoNeeded and leftInTriage all sent as `triaged`), so the event no longer names the fact.",
+      "fix": "formalize3/compiler/chart.ts: keep the model's event name on the leaf and map it to the end at the root. formalize3/writer/GUIDE.md: a decision's event states the fact found in the data (`The maintainer asked for a move`)."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "The dependency on the skills `grilling` and `domain-modeling` is only in GrillAsk's prompt; RESULT.md does not list it among the outside systems or assumptions, and no real run went through GrillAsk.",
+      "fix": "formalize3/writer/GUIDE.md, 'Agent skills as sources': a called skill is also recorded as an assumption or an outside dependency. formalize3/compiler/compile.ts: list agent states with the Skill tool in RESULT.md."
+    }
+  ]
+}
