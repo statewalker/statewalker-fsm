@@ -20,7 +20,7 @@ import {
   outcomeRow,
   promptOf,
 } from "./artifacts.ts";
-import { expandCalls, loadEvent, loadOperations, startProblems } from "./calls.ts";
+import { expandCalls, hasCalls, loadEvent, loadOperations, startProblems } from "./calls.ts";
 import {
   allReads,
   askIdOf,
@@ -1032,6 +1032,9 @@ async function main() {
       console.log(`model: ${out.problems.length} problem(s); nothing written`);
       process.exit(1);
     }
+    // a model with calls is kept as it was written: every later check reads it again from here
+    const written = JSON.parse(readFileSync(file, "utf8"));
+    if (hasCalls(written)) out.files["model.json"] = `${JSON.stringify(written, null, 2)}\n`;
     clean(work);
     writeTree(work, out.files);
     const c = JSON.parse(out.files["logs/compile.json"]);

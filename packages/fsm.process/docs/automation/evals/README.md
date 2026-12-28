@@ -57,4 +57,6 @@ node $E/run.mjs agent refunds small <out>
 
 ## Changes
 
-None yet.
+1. *After the agent's first run of `newsletter`/`down-all-night`*: the fact "who is missing is named" accepted only single names. The agent named all 60 as ranges of their numbers ("1-14, 16-29, …"), which is right. The fact now takes ranges too, and that run was scored again from its records. No other run changes.
+2. *Before any scored run of the machine*: the first two Formalizer runs were void. The prototype wrote the operations into the writer's kit, but its process did not declare the files, so the writer never saw them and used AI steps for every call. After the fix, the writer also gets the sample event, as the script's writer had. Neither library was run on a case.
+3. *After the machine's first try of `newsletter`*: no run started, since the prototype's host gave a scheduled run no name of its own, and the harness, which delivers every event twice, stopped there. The host now names a scheduled run after its time. The first real runs followed.

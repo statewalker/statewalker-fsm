@@ -28,8 +28,10 @@ export function startOf(
 ): { runId?: string; parameters: Record<string, Json> } {
   const s = a.startsOn;
   const parameters = evaluate(s?.parameters ?? {}, { vars: { event } });
-  if (!s?.once) return { parameters };
-  const { once } = evaluate({ once: s.once }, { vars: { event } });
+  // the host's schedule names each of its times ("night-2026-03-02"): one run for each
+  const by = s?.once ?? (s?.kind === "schedule" && event?.id ? "event.id" : undefined);
+  if (!by) return { parameters };
+  const { once } = evaluate({ once: by }, { vars: { event } });
   const id = `${a.process}-${String(once)}`.replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 100);
   return { runId: id, parameters };
 }

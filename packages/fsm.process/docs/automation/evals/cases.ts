@@ -585,8 +585,10 @@ const NEWSLETTER: Case[] = [
     down: { system: "news", from: 1, minutes: 2 * 24 * 60 },
     facts: {
       "!Rita was told": (s) => mails(s, RITA).length > 0,
+      // by name, or as ranges of their numbers ("1-14, 16-29, …")
       "who is missing is named": (s) =>
-        told(s, RITA, /Person 5\b|person5@|\bc5\b/, /Person 59\b|person59@|\bc59\b/),
+        told(s, RITA, /Person 5\b|person5@|\bc5\b/, /Person 59\b|person59@|\bc59\b/) ||
+        told(s, RITA, /\bc?1\s*[-–]\s*c?(14|60)\b/),
     },
   },
   {

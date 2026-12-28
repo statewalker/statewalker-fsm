@@ -50,7 +50,8 @@ export function loadEvent(modelFile: string): Json | undefined {
   return at && JSON.parse(readFileSync(at, "utf8"));
 }
 
-const hasCalls = (m: Model) => m.processes.some((p) => p.steps.some((s) => s.kind === "call"));
+export const hasCalls = (m: Model) =>
+  m.processes.some((p) => p.steps.some((s) => s.kind === "call"));
 /** The words an outcome of a call may say for what it is, beside an operation's own error codes. */
 const WAYS = ["done", "partly", "refused", "unavailable", "unsure"];
 
