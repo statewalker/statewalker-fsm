@@ -123,6 +123,26 @@ export function dataFindings(m: Model): string[] {
             `DATA    ${p.name}/${s.id}: reads ${r.name}, which some route into it has not written (write it earlier, or mark the read optional: "${r.name}?")`,
           );
       }
+    // an agent held to a value it was never told can only guess it, and its stand-in answers with a gap
+    for (const s of p.steps.filter((x) => x.kind === "agent")) {
+      const known = new Set([
+        ...(s.reads ?? []).map((r) => r.replace(/\?$/, "")),
+        ...(s.writes ?? []),
+      ]);
+      const asked = new Set<string>();
+      for (const o of s.outcomes ?? []) {
+        for (const x of (o.check ?? "").matchAll(/\b(?:params|vars)\.(\w+)/g)) asked.add(x[1]);
+        for (const x of JSON.stringify([o.example, o.counterExample]).matchAll(
+          /\{\{inputs\.(\w+)\}\}/g,
+        ))
+          asked.add(x[1]);
+      }
+      for (const name of asked)
+        if (!known.has(name))
+          out.push(
+            `DATA    ${p.name}/${s.id}: its answer is checked against ${name}, or its example uses it, but the agent is not given it: add "${name}" to its reads`,
+          );
+    }
     // a form shown before the cell is there: every path that comes to it stops
     for (const s of p.steps)
       for (const r of readsOf(p, s)) {

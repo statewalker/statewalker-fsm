@@ -88,6 +88,20 @@ describe("the findings", () => {
     expect(at("The organiser said which talk to hold.")).toEqual([]);
   });
 
+  it("name a value an agent's answer is checked against and it is not given", () => {
+    const at = (check: string, reads: string[] = []) => {
+      const m = talkModel();
+      const s = m.processes[0].steps.find((x) => x.kind === "agent")!;
+      s.reads = [...(s.reads ?? []), ...reads];
+      s.outcomes![0].check = check;
+      return dataFindings(m).filter((x) => x.includes("not given it"));
+    };
+    expect(at("outputs.pr.startsWith(params.repo)")).toHaveLength(1);
+    expect(at("outputs.pr.startsWith(params.repo)")[0]).toContain('add "repo" to its reads');
+    expect(at("outputs.pr.startsWith(params.repo)", ["repo"])).toEqual([]);
+    expect(at('outputs.pr != ""')).toEqual([]);
+  });
+
   it("never give up one cause that stops much of the process", () => {
     const at = (more: number) =>
       findingsOf(
