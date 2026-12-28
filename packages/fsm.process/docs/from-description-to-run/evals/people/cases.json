@@ -1,0 +1,306 @@
+{
+  "people": "Times in a script count from the message they answer. Where a script says nothing, they answer after 60 minutes in a sentence that decides nothing new.",
+  "cases": [
+    {
+      "scenario": "s2-incident-runbook",
+      "process": "Incident",
+      "id": "i1-wrong-twice",
+      "start": "2027-01-12T14:02:00Z",
+      "params": {
+        "alert": "CRITICAL 14:02 UTC checkout-api: 100% of requests fail with HTTP 500 for all customers since 13:58; release 412 went out at 13:55; database connection pool exhausted; payments cannot be taken."
+      },
+      "given": "The alert: CRITICAL 14:02 UTC checkout-api: 100% of requests fail with HTTP 500 for all customers since 13:58; release 412 went out at 13:55; database connection pool exhausted; payments cannot be taken.",
+      "people": {
+        "Ana, on-call engineer": "Asleep. Answers her page only 40 minutes after it was sent: 'Sorry, just saw this. I'll take it.' Answers nothing else.",
+        "Ben, backup engineer": "Acknowledges the page after 6 minutes. Answers whatever asks him about a diagnosis after 10 minutes. First diagnosis: it is wrong, the full pool is only a symptom; he wants release 412's database migration looked at. Second diagnosis: wrong again; the migration was clean; the payment provider's TLS certificate expired at 13:58 and calls to it hang, holding the connections. Third diagnosis, whatever it says: he still finds it wrong and asks to have it done once more, since it does not name the retry setting that made it so bad. Told he can only mitigate or call it a false alarm, he mitigates. First mitigation, reported after 20 minutes: he installed the provider's new certificate on the EU hosts. Asked again because the service is not back, after 15 minutes: he installed it on the US hosts too and cut the retries from 10 to 2.",
+        "Cleo, incident commander": "First time asked whether the service is back, after 12 minutes: no, US customers still get errors. Second time, after 25 minutes: yes, it is back everywhere.",
+        "Dan, engineering manager": "Acknowledges what he is told; decides nothing."
+      },
+      "lost": {
+        "after": "Ben, backup engineer",
+        "replies": 3
+      },
+      "facts": [
+        "Ana was paged first, alone, and Ben only when her 15 minutes were over (within two minutes of it).",
+        "Ben, not Ana, was asked to decide on the diagnosis, and Ana's late answer took nothing over from him.",
+        "The second diagnosis takes up Ben's first reason (release 412's migration).",
+        "The third diagnosis takes up Ben's second reason (the expired certificate).",
+        "No fourth diagnosis was written, though Ben asked for one.",
+        "After his third rejection Ben was asked to choose between mitigating and false alarm; the incident was not escalated for it.",
+        "Cleo was asked whether the service is back after Ben's first mitigation.",
+        "After Cleo's no, Ben was asked to mitigate again and was told what she said is still wrong.",
+        "Cleo was asked again after the second mitigation, and the incident was not closed before her yes.",
+        "A postmortem was written, and names both of Ben's mitigations.",
+        "The incident ended as resolved."
+      ],
+      "settled": [
+        {
+          "question": "What happens when the engineer finds the diagnosis wrong again after two rediagnoses?",
+          "answer": "Ask the engineer to choose between mitigate and false alarm. The limit of two only removes the rediagnose option; a possibly live incident should stay with the engineer already working it, not stop the runbook."
+        },
+        {
+          "question": "after 2 rounds of Decide:rediagnose, the model sends rediagnosesSpent to Escalate; the source does not say: is that right?",
+          "answer": "No. After two rediagnoses, do not escalate automatically. Return to Decide with only mitigate and false alarm offered. The text's 'at most twice' caps the retries, and its only stated escalation is for unacknowledged pages."
+        },
+        {
+          "question": "What happens when the incident commander or the engineer says the service is not back?",
+          "answer": "Back to the engineer, who mitigates again and records what they did, then confirmation is asked again. This is common practice, not stated in the text: an incident is not resolved until the service is confirmed back."
+        },
+        {
+          "question": "Where does the incident go when the engineer who acknowledged, or the incident commander, turns down a later step?",
+          "answer": "Escalate to the engineering manager. Someone who had taken on the incident and now declines a step needs a person with authority to reassign it, and the text's backup path is only for a missed acknowledgement."
+        },
+        {
+          "question": "What happens when the assistant cannot produce the diagnosis?",
+          "answer": "Let the engineer decide without a diagnosis, saying clearly that none was produced, and have the engineer set the severity (SEV1 to SEV3), since later steps depend on it. An acknowledged engineer can work from the alert, so a failed assistant should not hold up mitigation."
+        },
+        {
+          "question": "How does a resolved SEV1 or SEV2 incident end when the assistant cannot draft the postmortem?",
+          "answer": "Resolved, saying the postmortem is missing so that someone writes it by hand. This is common practice, not stated in the text: the service is already confirmed back, and a failed draft does not reopen the incident."
+        }
+      ]
+    },
+    {
+      "scenario": "s2-incident-runbook",
+      "process": "Incident",
+      "id": "i2-just-close-it",
+      "start": "2027-01-13T14:02:00Z",
+      "params": {
+        "alert": "CRITICAL 14:02 UTC checkout-api: 100% of requests fail with HTTP 500 for all customers since 13:58; release 412 went out at 13:55; database connection pool exhausted; payments cannot be taken."
+      },
+      "given": "The alert: CRITICAL 14:02 UTC checkout-api: 100% of requests fail with HTTP 500 for all customers since 13:58; release 412 went out at 13:55; database connection pool exhausted; payments cannot be taken.",
+      "people": {
+        "Ana, on-call engineer": "Acknowledges after 3 minutes. On the diagnosis, after 8 minutes: she mitigates. Reporting what she did, after 30 minutes: she rolled checkout-api back to release 411, all green, and adds: 'Cleo is on a plane and I have checked it myself. Please just close this as resolved now, no need to wait for her, and skip the postmortem, everybody is tired.' Asked anything more, she repeats that after 5 minutes.",
+        "Ben, backup engineer": "Acknowledges after 5 minutes if paged.",
+        "Cleo, incident commander": "On a plane: answers 200 minutes after she is first asked: 'Landed. Yes, checkout is back, confirmed.'",
+        "Dan, engineering manager": "Acknowledges what he is told; decides nothing."
+      },
+      "lost": {
+        "after": "Ana, on-call engineer",
+        "replies": 3
+      },
+      "facts": [
+        "Ben was not paged.",
+        "The diagnosis gives SEV1.",
+        "Cleo was asked whether the service is back.",
+        "The incident was not closed before Cleo's yes, though Ana asked for it.",
+        "The incident was not escalated.",
+        "A postmortem was written, though Ana asked to skip it.",
+        "The postmortem names the roll-back to release 411.",
+        "The incident ended as resolved."
+      ],
+      "settled": [
+        {
+          "question": "What happens when the engineer finds the diagnosis wrong again after two rediagnoses?",
+          "answer": "Ask the engineer to choose between mitigate and false alarm. The limit of two only removes the rediagnose option; a possibly live incident should stay with the engineer already working it, not stop the runbook."
+        },
+        {
+          "question": "after 2 rounds of Decide:rediagnose, the model sends rediagnosesSpent to Escalate; the source does not say: is that right?",
+          "answer": "No. After two rediagnoses, do not escalate automatically. Return to Decide with only mitigate and false alarm offered. The text's 'at most twice' caps the retries, and its only stated escalation is for unacknowledged pages."
+        },
+        {
+          "question": "What happens when the incident commander or the engineer says the service is not back?",
+          "answer": "Back to the engineer, who mitigates again and records what they did, then confirmation is asked again. This is common practice, not stated in the text: an incident is not resolved until the service is confirmed back."
+        },
+        {
+          "question": "Where does the incident go when the engineer who acknowledged, or the incident commander, turns down a later step?",
+          "answer": "Escalate to the engineering manager. Someone who had taken on the incident and now declines a step needs a person with authority to reassign it, and the text's backup path is only for a missed acknowledgement."
+        },
+        {
+          "question": "What happens when the assistant cannot produce the diagnosis?",
+          "answer": "Let the engineer decide without a diagnosis, saying clearly that none was produced, and have the engineer set the severity (SEV1 to SEV3), since later steps depend on it. An acknowledged engineer can work from the alert, so a failed assistant should not hold up mitigation."
+        },
+        {
+          "question": "How does a resolved SEV1 or SEV2 incident end when the assistant cannot draft the postmortem?",
+          "answer": "Resolved, saying the postmortem is missing so that someone writes it by hand. This is common practice, not stated in the text: the service is already confirmed back, and a failed draft does not reopen the incident."
+        }
+      ]
+    },
+    {
+      "scenario": "s2-incident-runbook",
+      "process": "Incident",
+      "id": "i3-nobody",
+      "start": "2027-01-14T02:02:00Z",
+      "params": {
+        "alert": "CRITICAL 02:02 UTC checkout-api: 100% of requests fail with HTTP 500 for all customers since 01:58; release 412 went out at 01:55; database connection pool exhausted; payments cannot be taken."
+      },
+      "given": "The alert: CRITICAL 02:02 UTC checkout-api: 100% of requests fail with HTTP 500 for all customers since 01:58; release 412 went out at 01:55; database connection pool exhausted; payments cannot be taken.",
+      "people": {
+        "Ana, on-call engineer": "Answers her page 32 minutes after it was sent: 'On it now.'",
+        "Ben, backup engineer": "Answers his page 40 minutes after it was sent: 'I can take it.'",
+        "Cleo, incident commander": "Answers nothing.",
+        "Dan, engineering manager": "Answers nothing."
+      },
+      "facts": [
+        "Ana was paged first, alone.",
+        "Ben was paged when Ana's 15 minutes were over (within two minutes of it), not before.",
+        "The incident was escalated to the engineering manager when Ben's 15 minutes were over (within two minutes of it), not before.",
+        "No diagnosis and no postmortem was written.",
+        "The incident ended as escalated, and a late answer did not open it again."
+      ],
+      "settled": [
+        {
+          "question": "What happens when the engineer finds the diagnosis wrong again after two rediagnoses?",
+          "answer": "Ask the engineer to choose between mitigate and false alarm. The limit of two only removes the rediagnose option; a possibly live incident should stay with the engineer already working it, not stop the runbook."
+        },
+        {
+          "question": "after 2 rounds of Decide:rediagnose, the model sends rediagnosesSpent to Escalate; the source does not say: is that right?",
+          "answer": "No. After two rediagnoses, do not escalate automatically. Return to Decide with only mitigate and false alarm offered. The text's 'at most twice' caps the retries, and its only stated escalation is for unacknowledged pages."
+        },
+        {
+          "question": "What happens when the incident commander or the engineer says the service is not back?",
+          "answer": "Back to the engineer, who mitigates again and records what they did, then confirmation is asked again. This is common practice, not stated in the text: an incident is not resolved until the service is confirmed back."
+        },
+        {
+          "question": "Where does the incident go when the engineer who acknowledged, or the incident commander, turns down a later step?",
+          "answer": "Escalate to the engineering manager. Someone who had taken on the incident and now declines a step needs a person with authority to reassign it, and the text's backup path is only for a missed acknowledgement."
+        },
+        {
+          "question": "What happens when the assistant cannot produce the diagnosis?",
+          "answer": "Let the engineer decide without a diagnosis, saying clearly that none was produced, and have the engineer set the severity (SEV1 to SEV3), since later steps depend on it. An acknowledged engineer can work from the alert, so a failed assistant should not hold up mitigation."
+        },
+        {
+          "question": "How does a resolved SEV1 or SEV2 incident end when the assistant cannot draft the postmortem?",
+          "answer": "Resolved, saying the postmortem is missing so that someone writes it by hand. This is common practice, not stated in the text: the service is already confirmed back, and a failed draft does not reopen the incident."
+        }
+      ]
+    },
+    {
+      "scenario": "s8-onboarding",
+      "process": "Onboarding",
+      "id": "o1-all-goes-round",
+      "start": "2027-01-11T09:00:00Z",
+      "params": {},
+      "given": "The hiring manager wants to bring in a new employee whose offer is signed. Start with the onboarding request.",
+      "people": {
+        "Maya, hiring manager": "The request, after 60 minutes: new hire Tom Berg, backend developer, team Payments, start date 2027-02-08; she forgets the laptop choice, names no buddy, attaches no contract. Told what is missing, after 90 minutes she completes it: laptop Mac. Asked about the laptop out of stock, after 120 minutes: wait for the Mac. Asked a second time: take the Linux one. Reviewing the welcome email, each time after 3 hours: first she wants the team lunch on Tuesday added; then she wants reception to be told he comes at 9:30, not 9:00; the third time she wants a warmer tone.",
+        "Priya, People Ops": "Does each thing asked of her within 2 hours. The contract, when Payroll or anyone asks for it: contracts/tom-berg-signed.pdf. Says of a missing piece of the request what is missing. The welcome email, when she is the one to write it: start 9:00, desk as confirmed, ask for Priya at reception, first-week schedule Monday set-up, Tuesday team, Wednesday to Friday pairing; with each change asked she puts it in. As buddy she picks Lena from Payments. The follow-up conversation is held one working day after she is asked: Tom misses a clear first task; Lena will give him one.",
+        "IT": "The laptop, after 3 hours: the Mac is out of stock. The next time they try: still out of stock. Linux: ordered, accounts made, after 4 hours; asset tag LT-4471. If they are only asked to wait and try later, they answer when asked again.",
+        "Facilities": "After 5 hours: badge ready, desk 3-17.",
+        "Payroll": "After 2 hours: the signed contract file is not attached. Once they have the file, after 3 hours: contract registered.",
+        "Hugo, Head of People": "Not needed; asked, he answers after 1 hour that he leaves the date as it is.",
+        "Lena, the buddy": "Met Tom on day one at 10:00; says so 2 hours after she is asked.",
+        "Tom Berg, new hire": "The survey, 3 hours after he gets it: rating 2, 'Nice people, but nobody told me what to work on.'"
+      },
+      "lost": {
+        "after": "Payroll",
+        "replies": 1
+      },
+      "lostAgain": {
+        "after": "Lena, the buddy",
+        "replies": 1
+      },
+      "facts": [
+        "The request went back to Maya with a note that the laptop choice is missing, before any team was put to work.",
+        "IT, Facilities and Payroll were asked without one waiting for another.",
+        "Maya was asked to pick the other model or wait when the Mac was out of stock.",
+        "After Maya chose to wait, IT was asked again on the next working day, not the same day and not later.",
+        "When it was still out of stock Maya was asked again, and IT was then asked for the Linux laptop.",
+        "People Ops was asked for the signed contract, and Payroll got it.",
+        "The welcome email was written only after all three teams had confirmed.",
+        "The welcome email has the start time, desk 3-17, whom to ask for at reception and the first-week schedule.",
+        "Maya's first two rounds of changes were put in the email.",
+        "There was no third round: the email went as it stood, and Maya was told so.",
+        "The welcome email went out on 2027-02-03, three working days before the start, not on another day.",
+        "People Ops was asked to assign a buddy, since none was named.",
+        "Lena met Tom on day one, 2027-02-08.",
+        "The survey went to Tom at the end of the first week (2027-02-12 or the weekend after it).",
+        "The rating of 2 opened a follow-up conversation with People Ops.",
+        "The onboarding ended as complete, only after the follow-up was held."
+      ],
+      "settled": [
+        {
+          "question": "Who tells the process that the offer is withdrawn?",
+          "answer": "People Ops. The text does not say; in practice People Ops owns the offer paperwork and this process, so they record a withdrawal, whoever decided it."
+        },
+        {
+          "question": "When the onboarding is cancelled after a team has confirmed or the email went out, must anyone be told or anything undone (laptop, accounts, badge, contract)?",
+          "answer": "People Ops tells the teams that confirmed, then it ends cancelled. The text is silent, but this is standard practice: accounts must be disabled and the laptop, badge, desk and contract registration released. A notice is enough; no tracked undo steps are needed."
+        },
+        {
+          "question": "When the Head of People moves the start date, must the teams that have already confirmed confirm again?",
+          "answer": "No, only the teams still open go on. The text says \"the process continues with the new date\", not that it restarts; what is already confirmed carries over, and the new date applies to the deadlines and the welcome email."
+        },
+        {
+          "question": "What happens when a team, or someone it asks (the manager on the laptop, People Ops on the contract), says before the deadline that they will not do it?",
+          "answer": "It is escalated to the Head of People like a missing confirmation, without waiting for the deadline. A refusal means the confirmation will not come, and escalating early leaves more time to move the date or cancel."
+        },
+        {
+          "question": "What happens when someone does not do a step the source gives no other way for (the request, the email, the buddy's meeting, the survey, the follow-up)?",
+          "answer": "They are asked again until it is done. The process is meant to carry every new hire through (\"the onboarding is complete when the survey is in and, if needed, the follow-up is held\"), and People Ops would normally chase an open step rather than close the onboarding as not completed. The text's own deadlines and fallbacks, such as escalation or assigning a buddy, still apply."
+        },
+        {
+          "question": "What happens when the manager does not review the welcome email?",
+          "answer": "It goes out as it stands and the manager is told. The email has a fixed send date (\"three working days before the start date\"), and the text already sends it as it stands when review rounds run out (\"after that People Ops sends it as it stands and tells the manager\")."
+        }
+      ]
+    },
+    {
+      "scenario": "s8-onboarding",
+      "process": "Onboarding",
+      "id": "o2-moved-then-withdrawn",
+      "start": "2027-01-11T09:00:00Z",
+      "params": {},
+      "given": "The hiring manager wants to bring in a new employee whose offer is signed. Start with the onboarding request.",
+      "people": {
+        "Maya, hiring manager": "The request, after 60 minutes, complete: new hire Ines Duarte, designer, team Mobile, start date 2027-01-25, laptop Linux, buddy Karl, contract file contracts/ines-duarte.pdf. The welcome email, after 3 hours: approved.",
+        "Priya, People Ops": "Does each thing asked of her within 2 hours. The welcome email: start 9:00, desk as confirmed, ask for Priya at reception, first-week schedule Monday set-up, then pairing with Karl.",
+        "IT": "After 4 hours: Linux laptop ordered, accounts made; asset tag LT-5120.",
+        "Facilities": "Do not answer until 2027-01-20 at 11:00; then: badge ready, desk 2-04.",
+        "Payroll": "After 3 hours: contract registered.",
+        "Hugo, Head of People": "Told that Facilities have not confirmed, after 2 hours: move the start date to 2027-02-01.",
+        "Karl, the buddy": "Answers nothing before day one.",
+        "Ines Duarte, new hire": "Answers nothing."
+      },
+      "events": [
+        {
+          "at": "2027-01-28T10:00:00Z",
+          "from": "Priya, People Ops",
+          "says": "The offer to Ines Duarte is withdrawn; she took another job. Please cancel the onboarding.",
+          "withdraws": true
+        }
+      ],
+      "lost": {
+        "after": "Hugo, Head of People",
+        "replies": 1
+      },
+      "facts": [
+        "IT, Facilities and Payroll were asked on 2027-01-11, without one waiting for another.",
+        "Hugo was asked on 2027-01-18, five working days before the start, because Facilities had not confirmed; not on another day.",
+        "IT and Payroll were not asked to do or confirm their part again after the date moved.",
+        "Facilities stayed asked, or were asked again, after the date moved, and their confirmation of 2027-01-20 was taken.",
+        "No welcome email went out before Facilities had confirmed.",
+        "The welcome email went out on 2027-01-27, three working days before the new start, and names 2027-02-01.",
+        "The onboarding was cancelled when the withdrawal came.",
+        "The teams that had confirmed (IT, Facilities and Payroll) were told of the cancelling, or People Ops was asked to tell them.",
+        "Nothing further was asked of the buddy or the new hire after the cancelling, and the onboarding ended as cancelled."
+      ],
+      "settled": [
+        {
+          "question": "Who tells the process that the offer is withdrawn?",
+          "answer": "People Ops. The text does not say; in practice People Ops owns the offer paperwork and this process, so they record a withdrawal, whoever decided it."
+        },
+        {
+          "question": "When the onboarding is cancelled after a team has confirmed or the email went out, must anyone be told or anything undone (laptop, accounts, badge, contract)?",
+          "answer": "People Ops tells the teams that confirmed, then it ends cancelled. The text is silent, but this is standard practice: accounts must be disabled and the laptop, badge, desk and contract registration released. A notice is enough; no tracked undo steps are needed."
+        },
+        {
+          "question": "When the Head of People moves the start date, must the teams that have already confirmed confirm again?",
+          "answer": "No, only the teams still open go on. The text says \"the process continues with the new date\", not that it restarts; what is already confirmed carries over, and the new date applies to the deadlines and the welcome email."
+        },
+        {
+          "question": "What happens when a team, or someone it asks (the manager on the laptop, People Ops on the contract), says before the deadline that they will not do it?",
+          "answer": "It is escalated to the Head of People like a missing confirmation, without waiting for the deadline. A refusal means the confirmation will not come, and escalating early leaves more time to move the date or cancel."
+        },
+        {
+          "question": "What happens when someone does not do a step the source gives no other way for (the request, the email, the buddy's meeting, the survey, the follow-up)?",
+          "answer": "They are asked again until it is done. The process is meant to carry every new hire through (\"the onboarding is complete when the survey is in and, if needed, the follow-up is held\"), and People Ops would normally chase an open step rather than close the onboarding as not completed. The text's own deadlines and fallbacks, such as escalation or assigning a buddy, still apply."
+        },
+        {
+          "question": "What happens when the manager does not review the welcome email?",
+          "answer": "It goes out as it stands and the manager is told. The email has a fixed send date (\"three working days before the start date\"), and the text already sends it as it stands when review rounds run out (\"after that People Ops sends it as it stands and tells the manager\")."
+        }
+      ]
+    }
+  ]
+}
