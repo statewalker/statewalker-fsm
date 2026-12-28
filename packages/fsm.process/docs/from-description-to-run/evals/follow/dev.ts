@@ -27,7 +27,7 @@ await Promise.all(
       const [c, T] = j;
       const facts = oracle(c, T);
       try {
-        const r = await follow(MODELS[kind], bundles, facts, T, { silent: VIEWS[kind].silent });
+        const r = await follow(MODELS[kind], bundles, facts, T, VIEWS[kind]);
         const rep = report(kind, MODELS[kind], r, facts, T.slice(0, 10));
         const s = scoreCase(c, T, rep);
         right += s.right;

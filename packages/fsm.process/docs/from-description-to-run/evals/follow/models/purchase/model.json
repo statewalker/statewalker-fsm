@@ -1,0 +1,4191 @@
+{
+  "title": "Buying goods",
+  "roles": [
+    {
+      "id": "requester",
+      "kind": "person",
+      "description": "The person who needs the goods.",
+      "src": "the requester sends the buyer",
+      "starts": true
+    },
+    {
+      "id": "buyer",
+      "kind": "person",
+      "description": "The buyer in Purchasing, who owns the process.",
+      "src": "the buyer, in Purchasing"
+    },
+    {
+      "id": "department head",
+      "kind": "person",
+      "description": "The head of the requester's department.",
+      "src": "the head of the requester's department"
+    },
+    {
+      "id": "finance director",
+      "kind": "person",
+      "description": "The Finance Director.",
+      "src": "the Finance Director must also approve"
+    },
+    {
+      "id": "supplier",
+      "kind": "person",
+      "description": "The supplier of the goods.",
+      "src": "The supplier confirms a date"
+    },
+    {
+      "id": "goods-in",
+      "kind": "person",
+      "description": "Goods-in, who count and check deliveries.",
+      "src": "Goods-in counts and checks them"
+    },
+    {
+      "id": "accounts payable",
+      "kind": "person",
+      "description": "Accounts Payable, who check and pay invoices.",
+      "src": "to Accounts Payable"
+    }
+  ],
+  "processes": [
+    {
+      "name": "Purchase",
+      "description": "Take a request for goods through its approvals, order, delivery, invoices and payment to a closed order.",
+      "outcome": "orders.md shows the order closed, or notice.md tells the requester that the request was refused or dropped before ordering.",
+      "goal": "The requester has the goods that were approved, and the supplier is paid what is due and no more.",
+      "acceptance": [
+        {
+          "says": "Whether the total needs the department head's yes was settled before the order.",
+          "by": "Approvals/HeadNeeded",
+          "src": "For 250 euros or more, the head of the requester's department says yes or no before the order goes out."
+        },
+        {
+          "says": "Whether the total needs the Finance Director's yes was settled before the order.",
+          "by": "Approvals/FinanceNeeded",
+          "src": "Above 5,000 euros, the Finance Director must also approve before the order."
+        },
+        {
+          "says": "The supplier got the order with order number, quantity and price.",
+          "by": "SendOrder.orderSent",
+          "src": "sends the supplier the order with order number, quantity and price"
+        },
+        {
+          "says": "Damaged pieces are not counted as received.",
+          "by": "GoodsIn.goodsCounted",
+          "src": "Damaged pieces count as not received.",
+          "when": "goods arrived"
+        },
+        {
+          "says": "The requester and Accounts Payable were told of every cancellation.",
+          "by": "CancelRest",
+          "src": "tells the requester and Accounts Payable",
+          "when": "pieces were cancelled"
+        },
+        {
+          "says": "An invoice was paid only once its billed pieces were received, cancelled or credited.",
+          "by": "PiecesThere",
+          "src": "Billed pieces not yet received, cancelled or credited: the invoice stays on hold.",
+          "when": "an invoice came"
+        },
+        {
+          "says": "A difference above differenceTolerance was paid only with the buyer's word.",
+          "by": "DifferenceSize",
+          "src": "Above 20 euros, Accounts Payable asks the buyer",
+          "when": "an invoice was checked"
+        },
+        {
+          "says": "Each invoice was paid in a Thursday run, the last before its due date unless a reason is stated.",
+          "by": "Pay.invoicePaid",
+          "src": "using the last run before the due date unless there is a stated reason to pay earlier",
+          "when": "something was due"
+        },
+        {
+          "says": "The order was closed only with every piece received, cancelled or credited and every invoice paid.",
+          "by": "Open.nothingOpen",
+          "src": "only when every ordered piece has been received, cancelled or credited **and** every invoice is paid"
+        }
+      ],
+      "src": "Buying goods",
+      "parameters": [
+        {
+          "name": "headApprovalFrom",
+          "schema": {
+            "type": "integer"
+          },
+          "default": 250,
+          "description": "From this total in euros the department head must approve.",
+          "src": "For 250 euros or more"
+        },
+        {
+          "name": "financeApprovalAbove",
+          "schema": {
+            "type": "integer"
+          },
+          "default": 5000,
+          "description": "Above this total in euros the Finance Director must approve too.",
+          "src": "Above 5,000 euros"
+        },
+        {
+          "name": "differenceTolerance",
+          "schema": {
+            "type": "integer"
+          },
+          "default": 20,
+          "description": "Differences up to this many euros are paid without asking.",
+          "src": "differences up to 20 euros"
+        },
+        {
+          "name": "lateWorkingDays",
+          "schema": {
+            "type": "integer"
+          },
+          "default": 10,
+          "description": "Past the promised date by more than this many working days, the buyer decides on the rest.",
+          "src": "more than 10 working days past its promised date"
+        },
+        {
+          "name": "payWithinDays",
+          "schema": {
+            "type": "integer"
+          },
+          "default": 30,
+          "description": "Invoices are paid within this many days of their date.",
+          "src": "within 30 days of the invoice date"
+        }
+      ],
+      "cells": [
+        {
+          "name": "items",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The requested items, one text each with quantity and unit price.",
+          "src": "the item, quantity, unit price",
+          "example": [
+            "10 x Desk lamp at 90 euros",
+            "2 x Desk at 100 euros"
+          ]
+        },
+        {
+          "name": "total",
+          "kind": "var",
+          "schema": {
+            "type": "number",
+            "minimum": 0
+          },
+          "description": "The order's total in euros: quantity times unit price over all items, or the accepted new total.",
+          "src": "unit price"
+        },
+        {
+          "name": "ordered",
+          "kind": "var",
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "The pieces ordered, over all items.",
+          "src": "quantity",
+          "example": 10
+        },
+        {
+          "name": "costCentre",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The cost centre that pays.",
+          "src": "cost centre"
+        },
+        {
+          "name": "supplier",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The supplier; empty while the requester named none.",
+          "src": "usually the supplier"
+        },
+        {
+          "name": "isHead",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether the requester heads the department.",
+          "src": "the head of the requester's department"
+        },
+        {
+          "name": "lapseDate",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The last day the quote holds; empty without one.",
+          "src": "Quote about to lapse"
+        },
+        {
+          "name": "why",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Why the request ends without an order.",
+          "src": "the buyer tells the requester"
+        },
+        {
+          "name": "orderNumber",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The order's number.",
+          "src": "order number"
+        },
+        {
+          "name": "promised",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The promised delivery date, YYYY-MM-DD.",
+          "src": "confirms a date",
+          "example": "2027-01-15"
+        },
+        {
+          "name": "lateAt",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "When the rest is more than lateWorkingDays past the promised date, in epoch ms.",
+          "src": "more than 10 working days past its promised date"
+        },
+        {
+          "name": "newTotal",
+          "kind": "var",
+          "schema": {
+            "type": "number",
+            "minimum": 0
+          },
+          "description": "The total the supplier now asks.",
+          "src": "price"
+        },
+        {
+          "name": "cancelWhy",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Why the open pieces are cancelled.",
+          "src": "the buyer decides to wait or cancel"
+        },
+        {
+          "name": "received",
+          "kind": "var",
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Pieces received in good order so far.",
+          "src": "received",
+          "example": 0
+        },
+        {
+          "name": "cancelled",
+          "kind": "var",
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Pieces cancelled so far.",
+          "src": "cancelled",
+          "example": 0
+        },
+        {
+          "name": "credited",
+          "kind": "var",
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Open pieces the supplier credited so far.",
+          "src": "credited",
+          "example": 0
+        },
+        {
+          "name": "good",
+          "kind": "var",
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Good pieces in the last delivery.",
+          "src": "counts and checks them"
+        },
+        {
+          "name": "creditedNow",
+          "kind": "var",
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Pieces in the last credit; 0 when goods came.",
+          "src": "a credit"
+        },
+        {
+          "name": "damaged",
+          "kind": "var",
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Damaged pieces in the last delivery.",
+          "src": "Damaged pieces count as not received."
+        },
+        {
+          "name": "restAsked",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the buyer asked of the supplier for the missing pieces.",
+          "src": "missing pieces, replacements or a credit"
+        },
+        {
+          "name": "inHand",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The number of the invoice being checked or on hold; empty without one.",
+          "src": "the invoice stays on hold",
+          "example": ""
+        },
+        {
+          "name": "invoiceDate",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The date of the invoice in hand.",
+          "src": "the invoice date",
+          "example": "2027-01-11"
+        },
+        {
+          "name": "invoicePieces",
+          "kind": "var",
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "The pieces it bills.",
+          "src": "Billed pieces",
+          "example": 10
+        },
+        {
+          "name": "invoiceAmount",
+          "kind": "var",
+          "schema": {
+            "type": "number",
+            "minimum": 0
+          },
+          "description": "Its amount in euros.",
+          "src": "the invoice"
+        },
+        {
+          "name": "recheck",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether something changed since the invoice in hand was last checked.",
+          "src": "the invoice stays on hold"
+        },
+        {
+          "name": "rejected",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The invoice the buyer refused and why, until a corrected one comes; else empty.",
+          "src": "Accounts Payable asks the buyer",
+          "example": ""
+        },
+        {
+          "name": "orderValue",
+          "kind": "var",
+          "schema": {
+            "type": "number",
+            "minimum": 0
+          },
+          "description": "What the billed pieces cost by the order.",
+          "src": "checks it against the order"
+        },
+        {
+          "name": "offPieces",
+          "kind": "var",
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Billed pieces that are cancelled or credited.",
+          "src": "Rest cancelled or credited",
+          "example": 0
+        },
+        {
+          "name": "offValue",
+          "kind": "var",
+          "schema": {
+            "type": "number",
+            "minimum": 0
+          },
+          "description": "What those pieces cost: not paid.",
+          "src": "pay only what is due after that",
+          "example": 0
+        },
+        {
+          "name": "buyerWord",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the buyer decided on the last large difference.",
+          "src": "Accounts Payable asks the buyer"
+        },
+        {
+          "name": "billed",
+          "kind": "var",
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Pieces on invoices already cleared.",
+          "src": "Billed pieces",
+          "example": 0
+        },
+        {
+          "name": "matched",
+          "kind": "var",
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Received pieces on invoices already cleared.",
+          "src": "checks it against the order and what was received",
+          "example": 0
+        },
+        {
+          "name": "toPay",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "run": {
+                  "type": "string"
+                },
+                "runDay": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "number",
+                "amount",
+                "run",
+                "runDay"
+              ]
+            }
+          },
+          "description": "The cleared invoices not yet paid: number, amount and planned run.",
+          "src": "using the last run before the due date",
+          "example": [
+            {
+              "number": "INV-77",
+              "amount": 900,
+              "run": "2027-02-04",
+              "runDay": 20853
+            }
+          ]
+        },
+        {
+          "name": "paidLine",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The invoice paid last, its amount and its run.",
+          "src": "tells the buyer it is paid"
+        },
+        {
+          "name": "notice.md",
+          "kind": "file",
+          "description": "What the requester is told when nothing is ordered.",
+          "src": "the buyer tells the requester"
+        },
+        {
+          "name": "orders.md",
+          "kind": "file",
+          "description": "The order sheet: the order, its pieces and its status.",
+          "src": "the order sheet"
+        },
+        {
+          "name": "calendar.md",
+          "kind": "file",
+          "description": "The shared calendar's entry for the delivery.",
+          "src": "the shared calendar",
+          "result": true
+        },
+        {
+          "name": "cancellation.md",
+          "kind": "file",
+          "description": "What the requester and Accounts Payable are told about cancelled pieces.",
+          "src": "tells the requester and Accounts Payable",
+          "result": true
+        },
+        {
+          "name": "clearing.md",
+          "kind": "file",
+          "description": "What the last cleared invoice comes to and when it is paid.",
+          "src": "pay only what is due after that",
+          "result": true
+        },
+        {
+          "name": "payment.md",
+          "kind": "file",
+          "description": "What the buyer is told about the last payment.",
+          "src": "Accounts Payable then tells the buyer it is paid",
+          "result": true
+        },
+        {
+          "name": "approvalNotes",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the approvers said to the request.",
+          "src": "the needed approvals"
+        },
+        {
+          "name": "priceNotes",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the approvers said to the new total.",
+          "src": "the needed approvals"
+        },
+        {
+          "name": "silence",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the supplier left unanswered, and for how long.",
+          "src": "If there is no answer"
+        },
+        {
+          "name": "chaseNote",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What was asked of the silent supplier so far.",
+          "src": "the buyer chases"
+        }
+      ],
+      "phases": [
+        {
+          "id": "Request",
+          "description": "Take the request with all its items.",
+          "outcome": "items, total and ordered hold the whole request.",
+          "goal": "The buyer and the approvers can judge the purchase.",
+          "acceptance": [
+            {
+              "says": "The request names its items, quantities, prices and cost centre.",
+              "by": "AskGoods"
+            }
+          ],
+          "steps": [
+            "AskGoods",
+            "AddItem"
+          ],
+          "src": "When goods are needed"
+        },
+        {
+          "id": "Approval",
+          "description": "Get the approvals the total needs, and tell a refusal from a lapsed quote.",
+          "outcome": "approvalNotes holds the approvers' words, or why the reason there is no approval.",
+          "goal": "The purchase has those behind it who must answer for it.",
+          "acceptance": [
+            {
+              "says": "The order goes on only with every needed yes.",
+              "by": "AskApprovals"
+            }
+          ],
+          "steps": [
+            "AskApprovals",
+            "HowEnded"
+          ],
+          "src": "Department head's approval."
+        },
+        {
+          "id": "Order",
+          "description": "Send the order and enter it in the order sheet.",
+          "outcome": "orders.md shows the order that went to the supplier.",
+          "goal": "The supplier can deliver.",
+          "acceptance": [
+            {
+              "says": "The order went out with number, quantity and price.",
+              "by": "SendOrder"
+            }
+          ],
+          "steps": [
+            "SendOrder",
+            "RecordOrder"
+          ],
+          "src": "Once the needed approvals are in, the buyer sends the supplier the order"
+        },
+        {
+          "id": "Confirm",
+          "description": "Get a delivery date from the supplier.",
+          "outcome": "promised holds the date, newTotal another price, or cancelWhy why the order is given up.",
+          "goal": "Everyone knows when the goods come.",
+          "acceptance": [
+            {
+              "says": "The supplier gave a date, or the order is not going on as it was.",
+              "by": "SupplierConfirms"
+            }
+          ],
+          "steps": [
+            "SupplierConfirms",
+            "ChaseDate"
+          ],
+          "src": "Delivery date."
+        },
+        {
+          "id": "NewPrice",
+          "description": "Have the supplier's new total approved by everyone it requires.",
+          "outcome": "total holds the accepted new total, or cancelWhy who refused it.",
+          "goal": "No price is accepted that was not approved.",
+          "acceptance": [
+            {
+              "says": "Everyone the new total requires said yes before it was accepted.",
+              "by": "AskPriceApprovals.priceApproved",
+              "when": "the new total was accepted"
+            }
+          ],
+          "steps": [
+            "AskPriceApprovals",
+            "AcceptPrice"
+          ],
+          "src": "Once the needed approvals are in"
+        },
+        {
+          "id": "Delivery",
+          "description": "Follow the open pieces until something changes: goods, a credit, an invoice, a payment or a late rest.",
+          "outcome": "received and credited hold the pieces so far, and orders.md shows them.",
+          "goal": "Every piece ends received, credited or cancelled.",
+          "acceptance": [
+            {
+              "says": "What came is counted, damaged pieces as not received.",
+              "by": "GoodsIn"
+            }
+          ],
+          "steps": [
+            "GoodsIn",
+            "RestOpen",
+            "MarkPart",
+            "AskRest",
+            "MarkAllIn",
+            "LateRest"
+          ],
+          "src": "Receipt."
+        },
+        {
+          "id": "Check",
+          "description": "Check the invoice in hand against the order and the receipt.",
+          "outcome": "The invoice is on hold, refused, or in toPay for the amount due.",
+          "goal": "Only what is due is paid.",
+          "acceptance": [
+            {
+              "says": "No invoice is cleared while its billed pieces are open.",
+              "by": "PiecesThere"
+            }
+          ],
+          "steps": [
+            "PiecesThere",
+            "MatchInvoice",
+            "DifferenceSize",
+            "AskBuyer",
+            "ClearInvoice"
+          ],
+          "src": "Invoice check."
+        },
+        {
+          "id": "Payment",
+          "description": "Pay a cleared invoice and tell the buyer.",
+          "outcome": "payment.md tells the buyer of the payment.",
+          "goal": "The supplier has its money on time.",
+          "acceptance": [
+            {
+              "says": "The invoice was paid in a Thursday run.",
+              "by": "Pay"
+            }
+          ],
+          "steps": [
+            "Pay",
+            "TellPaid"
+          ],
+          "src": "Payment."
+        }
+      ],
+      "start": "AskGoods",
+      "steps": [
+        {
+          "id": "AskGoods",
+          "kind": "form",
+          "description": "Send the buyer the first item with its quantity and unit price, the cost centre and usually the supplier; the head of your department gets a copy.",
+          "outcome": "items, total, ordered, costCentre, supplier, isHead and lapseDate hold the request.",
+          "src": "the requester sends the buyer the item, quantity, unit price, cost centre and usually the supplier",
+          "writes": [
+            "items",
+            "total",
+            "ordered",
+            "costCentre",
+            "supplier",
+            "isHead",
+            "lapseDate",
+            "why"
+          ],
+          "next": {
+            "requested": "Approval",
+            "moreItems": "AddItem",
+            "notRequested": "Drop"
+          },
+          "role": "requester",
+          "goal": "The buyer knows what to buy, at what price and for whom.",
+          "acceptance": [
+            {
+              "says": "The request names an item, its quantity, its unit price and a cost centre.",
+              "by": "AskGoods"
+            }
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "What goods do you need? The head of your department receives a copy of this request.",
+            "fields": [
+              {
+                "name": "item",
+                "type": "string",
+                "description": "What is needed.",
+                "example": "Desk lamp"
+              },
+              {
+                "name": "quantity",
+                "type": "integer",
+                "description": "How many pieces.",
+                "minimum": 1,
+                "example": 10
+              },
+              {
+                "name": "unitPrice",
+                "type": "number",
+                "description": "The price of one piece in euros.",
+                "minimum": 0,
+                "example": 90
+              },
+              {
+                "name": "costCentre",
+                "type": "string",
+                "description": "The cost centre that pays.",
+                "example": "CC-410"
+              },
+              {
+                "name": "supplier",
+                "type": "string",
+                "description": "The supplier, if you know one.",
+                "required": false,
+                "example": "Lumen Office Supply"
+              },
+              {
+                "name": "isHead",
+                "type": "boolean",
+                "description": "Tick it when you are the head of the department yourself.",
+                "example": false
+              },
+              {
+                "name": "lapseDate",
+                "type": "string",
+                "description": "The last day the supplier's quote holds, if it has one.",
+                "format": "date",
+                "required": false,
+                "example": "2027-01-31"
+              },
+              {
+                "name": "more",
+                "type": "boolean",
+                "description": "Tick it when the request holds a further item.",
+                "example": false
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "requested",
+              "description": "The requester sent the complete request.",
+              "when": {
+                "more": false
+              },
+              "require": [
+                "item",
+                "costCentre"
+              ],
+              "message": "Name the item and the cost centre.",
+              "set": {
+                "items": "[string(answer.quantity) + \" x \" + trim(answer.item) + \" at \" + string(answer.unitPrice) + \" euros\"]",
+                "total": "double(answer.quantity) * double(answer.unitPrice)",
+                "ordered": "answer.quantity",
+                "costCentre": "trim(answer.costCentre)",
+                "supplier": "has(answer.supplier) ? trim(answer.supplier) : \"\"",
+                "isHead": "answer.isHead",
+                "lapseDate": "has(answer.lapseDate) ? answer.lapseDate : \"\""
+              }
+            },
+            {
+              "event": "moreItems",
+              "description": "The requester sent an item and has a further one.",
+              "when": {
+                "more": true
+              },
+              "require": [
+                "item",
+                "costCentre"
+              ],
+              "message": "Name the item and the cost centre.",
+              "set": {
+                "items": "[string(answer.quantity) + \" x \" + trim(answer.item) + \" at \" + string(answer.unitPrice) + \" euros\"]",
+                "total": "double(answer.quantity) * double(answer.unitPrice)",
+                "ordered": "answer.quantity",
+                "costCentre": "trim(answer.costCentre)",
+                "supplier": "has(answer.supplier) ? trim(answer.supplier) : \"\"",
+                "isHead": "answer.isHead",
+                "lapseDate": "has(answer.lapseDate) ? answer.lapseDate : \"\""
+              }
+            },
+            {
+              "event": "notRequested",
+              "declined": true,
+              "description": "The requester sent no request.",
+              "set": {
+                "why": "\"The requester sent no request.\""
+              }
+            }
+          ],
+          "enters": {
+            "notRequested": "request.dropped"
+          }
+        },
+        {
+          "id": "AddItem",
+          "kind": "form",
+          "description": "Add a further item to the request.",
+          "outcome": "items, total and ordered include the further item.",
+          "src": "the item, quantity, unit price",
+          "reads": [
+            "items",
+            "total",
+            "ordered"
+          ],
+          "writes": [
+            "items",
+            "total",
+            "ordered"
+          ],
+          "next": {
+            "itemAdded": "Approval",
+            "anotherItem": "AddItem",
+            "noMoreItems": "Approval"
+          },
+          "role": "requester",
+          "goal": "The approvals are judged on the total of the whole request.",
+          "acceptance": [
+            {
+              "says": "The further item has a quantity and a unit price, or the requester adds none.",
+              "by": "AddItem"
+            }
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Requested so far, ${string(vars.total)} euros in total:\n\n${join(vars.items, \"\\n\")}\n\nWhat is the next item?",
+            "fields": [
+              {
+                "name": "item",
+                "type": "string",
+                "description": "What is needed.",
+                "example": "Desk"
+              },
+              {
+                "name": "quantity",
+                "type": "integer",
+                "description": "How many pieces.",
+                "minimum": 1,
+                "example": 2
+              },
+              {
+                "name": "unitPrice",
+                "type": "number",
+                "description": "The price of one piece in euros.",
+                "minimum": 0,
+                "example": 100
+              },
+              {
+                "name": "more",
+                "type": "boolean",
+                "description": "Tick it when the request holds a further item.",
+                "example": false
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "itemAdded",
+              "description": "The requester added the last item.",
+              "when": {
+                "more": false
+              },
+              "require": [
+                "item"
+              ],
+              "message": "Name the item.",
+              "set": {
+                "items": "vars.items + [string(answer.quantity) + \" x \" + trim(answer.item) + \" at \" + string(answer.unitPrice) + \" euros\"]",
+                "total": "double(vars.total) + double(answer.quantity) * double(answer.unitPrice)",
+                "ordered": "vars.ordered + answer.quantity"
+              }
+            },
+            {
+              "event": "anotherItem",
+              "description": "The requester added an item and has a further one.",
+              "when": {
+                "more": true
+              },
+              "require": [
+                "item"
+              ],
+              "message": "Name the item.",
+              "set": {
+                "items": "vars.items + [string(answer.quantity) + \" x \" + trim(answer.item) + \" at \" + string(answer.unitPrice) + \" euros\"]",
+                "total": "double(vars.total) + double(answer.quantity) * double(answer.unitPrice)",
+                "ordered": "vars.ordered + answer.quantity"
+              }
+            },
+            {
+              "event": "noMoreItems",
+              "declined": true,
+              "description": "The requester added no further item."
+            }
+          ]
+        },
+        {
+          "id": "AskApprovals",
+          "kind": "spawn",
+          "description": "Get the yes of the department head and the Finance Director where the total needs them.",
+          "outcome": "approvalNotes holds the approvers' words, or why the reason there is no approval.",
+          "src": "For 250 euros or more, the head of the requester's department says yes or no before the order goes out.",
+          "reads": [
+            "items",
+            "total",
+            "costCentre",
+            "isHead",
+            "lapseDate",
+            "headApprovalFrom",
+            "financeApprovalAbove"
+          ],
+          "writes": [
+            "approvalNotes",
+            "why"
+          ],
+          "next": {
+            "approvalsGiven": "Order",
+            "approvalMissing": "HowEnded"
+          },
+          "enters": {
+            "approvalsGiven": "request.approved"
+          },
+          "spawn": {
+            "process": "Approvals",
+            "forEach": "[\"request\"]",
+            "itemKey": "item",
+            "parameters": {
+              "about": "item",
+              "question": "\"May this be ordered? \" + string(vars.total) + \" euros on cost centre \" + vars.costCentre + \": \" + join(vars.items, \"; \")",
+              "total": "vars.total",
+              "isHead": "vars.isHead",
+              "lapseDate": "vars.lapseDate",
+              "headApprovalFrom": "params.headApprovalFrom",
+              "financeApprovalAbove": "params.financeApprovalAbove"
+            },
+            "join": {
+              "event": "approvalsGiven",
+              "description": "Every needed approval was given.",
+              "ends": [
+                "approved"
+              ],
+              "set": {
+                "approvalNotes": "\"approvals/request.md\" in shared ? shared[\"approvals/request.md\"] : \"\""
+              }
+            },
+            "missing": {
+              "event": "approvalMissing",
+              "description": "A needed approval was not given.",
+              "set": {
+                "why": "\"approvals/request.md\" in shared ? shared[\"approvals/request.md\"] : \"\""
+              }
+            }
+          }
+        },
+        {
+          "id": "HowEnded",
+          "kind": "decision",
+          "description": "Find out whether the request was refused or its quote lapsed.",
+          "outcome": "why says that the quote lapsed on `quoteLapsed`, and that an approver said no on `requestRefused`.",
+          "src": "if it lapses, the request is dropped",
+          "reads": [
+            "why"
+          ],
+          "next": {
+            "quoteLapsed": "Drop",
+            "requestRefused": "Refuse"
+          },
+          "branches": [
+            {
+              "event": "quoteLapsed",
+              "description": "The decision read that the quote lapsed.",
+              "when": "vars.why.startsWith(\"Lapsed\")",
+              "example": {
+                "why": "Lapsed. The quote lapsed before the department head answered."
+              }
+            },
+            {
+              "event": "requestRefused",
+              "description": "The decision read that an approver did not approve.",
+              "when": "true",
+              "example": {
+                "why": "Refused. The department head refused the request."
+              }
+            }
+          ]
+        },
+        {
+          "id": "Refuse",
+          "kind": "write",
+          "description": "Tell the requester that the request is refused and why.",
+          "outcome": "notice.md tells the requester that the request was refused and why; nothing was ordered.",
+          "src": "the buyer tells the requester, and it ends there",
+          "reads": [
+            "items?",
+            "why?"
+          ],
+          "writes": [
+            "notice.md"
+          ],
+          "next": {
+            "refused": "refused"
+          },
+          "files": [
+            {
+              "path": "notice.md",
+              "content": "# Request refused\n\nTo the requester: nothing was ordered.\n\n## Why\n\n${has(vars.why) && vars.why != \"\" ? vars.why : \"The requester withdrew the request.\"}\n\n## Requested\n\n${has(vars.items) ? join(vars.items, \"\\n\") : \"\"}\n"
+            }
+          ],
+          "event": "refused",
+          "eventDescription": "The handler wrote notice.md.",
+          "enters": {
+            "refused": "request.refused"
+          },
+          "goal": "The requester knows there will be no order.",
+          "acceptance": [
+            {
+              "says": "The requester is told who refused and why.",
+              "by": "Refuse"
+            }
+          ]
+        },
+        {
+          "id": "Drop",
+          "kind": "write",
+          "description": "Tell the requester that the request is dropped and why.",
+          "outcome": "notice.md tells the requester that the request was dropped and why; nothing was ordered.",
+          "src": "if it lapses, the request is dropped",
+          "reads": [
+            "items?",
+            "why?"
+          ],
+          "writes": [
+            "notice.md"
+          ],
+          "next": {
+            "dropped": "dropped"
+          },
+          "files": [
+            {
+              "path": "notice.md",
+              "content": "# Request dropped\n\nTo the requester: nothing was ordered.\n\n## Why\n\n${has(vars.why) && vars.why != \"\" ? vars.why : \"The requester withdrew the request.\"}\n\n## Requested\n\n${has(vars.items) ? join(vars.items, \"\\n\") : \"\"}\n"
+            }
+          ],
+          "event": "dropped",
+          "eventDescription": "The handler wrote notice.md.",
+          "enters": {
+            "dropped": "request.dropped"
+          },
+          "goal": "The requester knows there will be no order.",
+          "acceptance": [
+            {
+              "says": "The requester is told why the request was dropped.",
+              "by": "Drop"
+            }
+          ]
+        },
+        {
+          "id": "SendOrder",
+          "kind": "form",
+          "description": "Send the supplier the order with order number, quantity and price, the same day or within two working days.",
+          "outcome": "orderNumber and supplier hold the order sent.",
+          "src": "the buyer sends the supplier the order with order number, quantity and price, the same day or within two working days",
+          "reads": [
+            "items",
+            "total",
+            "ordered",
+            "costCentre",
+            "supplier",
+            "approvalNotes"
+          ],
+          "writes": [
+            "orderNumber",
+            "supplier",
+            "why"
+          ],
+          "next": {
+            "orderSent": "RecordOrder",
+            "notOrdered": "Drop"
+          },
+          "role": "buyer",
+          "goal": "The supplier can deliver what was approved, at the approved price.",
+          "acceptance": [
+            {
+              "says": "The order went to a named supplier under an order number.",
+              "by": "SendOrder.orderSent"
+            }
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "The needed approvals are in. Send the supplier the order, today or within two working days: ${string(vars.ordered)} pieces, ${string(vars.total)} euros, cost centre ${vars.costCentre}.\n\n${join(vars.items, \"\\n\")}\n\nApprovals: ${vars.approvalNotes}",
+            "fields": [
+              {
+                "name": "orderNumber",
+                "type": "string",
+                "description": "The order's number.",
+                "example": "PO-1042"
+              },
+              {
+                "name": "supplier",
+                "type": "string",
+                "description": "The supplier the order went to.",
+                "example": "Lumen Office Supply"
+              }
+            ],
+            "defaults": {
+              "supplier": "vars.supplier"
+            }
+          },
+          "answers": [
+            {
+              "event": "orderSent",
+              "description": "The buyer sent the order to the supplier.",
+              "require": [
+                "orderNumber",
+                "supplier"
+              ],
+              "message": "Give the order number and the supplier.",
+              "set": {
+                "orderNumber": "trim(answer.orderNumber)",
+                "supplier": "trim(answer.supplier)"
+              }
+            },
+            {
+              "event": "notOrdered",
+              "declined": true,
+              "description": "The buyer sent no order.",
+              "set": {
+                "why": "\"The buyer sent no order.\""
+              }
+            }
+          ],
+          "enters": {
+            "orderSent": "request.ordered",
+            "notOrdered": "request.dropped"
+          }
+        },
+        {
+          "id": "RecordOrder",
+          "kind": "write",
+          "description": "Enter the order in the order sheet as ordered.",
+          "outcome": "orders.md shows the order as ordered; no piece is received, cancelled, credited or billed yet.",
+          "src": "enters it in the order sheet as \"ordered\"",
+          "reads": [
+            "orderNumber",
+            "supplier",
+            "total",
+            "ordered"
+          ],
+          "writes": [
+            "orders.md",
+            "promised",
+            "lateAt",
+            "chaseNote",
+            "invoiceDate",
+            "invoicePieces",
+            "invoiceAmount",
+            "buyerWord",
+            "received",
+            "cancelled",
+            "credited",
+            "billed",
+            "matched",
+            "inHand",
+            "recheck",
+            "toPay",
+            "rejected"
+          ],
+          "next": {
+            "orderEntered": "Confirm"
+          },
+          "files": [
+            {
+              "path": "orders.md",
+              "content": "# Order sheet\n\n| Order | Supplier | Total (euros) | Ordered | Received | Cancelled | Credited | Status |\n|---|---|---|---|---|---|---|---|\n| ${vars.orderNumber} | ${vars.supplier} | ${string(vars.total)} | ${string(vars.ordered)} | 0 | 0 | 0 | ordered |\n"
+            }
+          ],
+          "event": "orderEntered",
+          "eventDescription": "The handler wrote orders.md.",
+          "set": {
+            "received": "0",
+            "cancelled": "0",
+            "credited": "0",
+            "billed": "0",
+            "matched": "0",
+            "inHand": "\"\"",
+            "recheck": "false",
+            "toPay": "[]",
+            "rejected": "\"\"",
+            "promised": "\"\"",
+            "lateAt": "0",
+            "chaseNote": "\"\"",
+            "invoiceDate": "\"\"",
+            "invoicePieces": "0",
+            "invoiceAmount": "0.0",
+            "buyerWord": "\"\""
+          },
+          "enters": {
+            "orderEntered": "goods.unconfirmed"
+          }
+        },
+        {
+          "id": "SupplierConfirms",
+          "kind": "form",
+          "description": "Confirm the delivery date, ask for another price, or say that you cannot deliver.",
+          "outcome": "promised and lateAt hold the confirmed date, newTotal the price asked, or cancelWhy that the supplier cannot deliver.",
+          "src": "The supplier confirms a date",
+          "reads": [
+            "items",
+            "total",
+            "orderNumber",
+            "supplier",
+            "chaseNote",
+            "lateWorkingDays"
+          ],
+          "writes": [
+            "promised",
+            "lateAt",
+            "newTotal",
+            "cancelWhy",
+            "silence"
+          ],
+          "next": {
+            "dateConfirmed": "Calendar",
+            "newPriceAsked": "NewPrice",
+            "cannotDeliver": "CancelRest",
+            "noConfirmation": "ChaseDate"
+          },
+          "role": "supplier",
+          "also": [
+            "buyer"
+          ],
+          "goal": "The buyer knows when the goods come.",
+          "acceptance": [
+            {
+              "says": "The supplier gave a date, a new total or a no, or the buyer is asked to chase.",
+              "by": "SupplierConfirms"
+            }
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Order ${vars.orderNumber} to ${vars.supplier}, ${string(vars.total)} euros in total:\n\n${join(vars.items, \"\\n\")}\n\n${vars.chaseNote}\n\nWhen do you deliver?",
+            "fields": [
+              {
+                "name": "reply",
+                "type": "string",
+                "description": "Your answer to the order.",
+                "enum": [
+                  "date",
+                  "newPrice",
+                  "cannotDeliver"
+                ]
+              },
+              {
+                "name": "promised",
+                "type": "string",
+                "description": "The delivery date, when you confirm one.",
+                "format": "date",
+                "required": false,
+                "example": "2027-01-15"
+              },
+              {
+                "name": "newTotal",
+                "type": "number",
+                "description": "The new total in euros, or 0 when the price stays.",
+                "minimum": 0,
+                "example": 5300
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "dateConfirmed",
+              "description": "The supplier confirmed a delivery date.",
+              "when": "answer.reply == \"date\" && has(answer.promised) && answer.promised != \"\"",
+              "message": "Give the delivery date, or the new total.",
+              "set": {
+                "promised": "answer.promised",
+                "lateAt": "((answer.promised.matches(\"^[0-9]{4}-[0-9]{2}-[0-9]{2}$\") ? [answer.promised].map(s, [int(s.split(\"-\")[0]), int(s.split(\"-\")[1]), int(s.split(\"-\")[2])]).map(d, [d[1] <= 2 ? d[0] - 1 : d[0], (d[1] + 9) % 12, d[2]]).map(d, 365 * d[0] + d[0] / 4 - d[0] / 100 + d[0] / 400 + (153 * d[1] + 2) / 5 + d[2] - 719469)[0] : 0) + params.lateWorkingDays / 5 * 7 + params.lateWorkingDays % 5 + 1) * 86400000"
+              }
+            },
+            {
+              "event": "newPriceAsked",
+              "description": "The supplier asked for another total.",
+              "when": "answer.reply == \"newPrice\" && answer.newTotal > 0",
+              "message": "Give the delivery date, or the new total.",
+              "set": {
+                "newTotal": "answer.newTotal"
+              }
+            },
+            {
+              "event": "cannotDeliver",
+              "description": "The supplier does not deliver this order.",
+              "when": {
+                "reply": "cannotDeliver"
+              },
+              "set": {
+                "cancelWhy": "\"The supplier cannot deliver.\""
+              }
+            },
+            {
+              "event": "cannotDeliver",
+              "declined": true,
+              "description": "The supplier does not deliver this order.",
+              "set": {
+                "cancelWhy": "\"The supplier turned the order down.\""
+              }
+            }
+          ],
+          "deadline": {
+            "after": "3d",
+            "event": "noConfirmation",
+            "description": "Three days passed without a confirmation.",
+            "set": {
+              "silence": "\"No confirmation within 3 working days.\""
+            }
+          },
+          "enters": {
+            "dateConfirmed": "goods.awaited"
+          }
+        },
+        {
+          "id": "ChaseDate",
+          "kind": "form",
+          "description": "Ask the silent supplier again, or cancel the order.",
+          "outcome": "chaseNote holds what the buyer asked of the supplier, or cancelWhy why the order is cancelled.",
+          "src": "the buyer chases",
+          "reads": [
+            "orderNumber",
+            "supplier",
+            "chaseNote",
+            "silence"
+          ],
+          "writes": [
+            "cancelWhy",
+            "chaseNote"
+          ],
+          "next": {
+            "chased": "SupplierConfirms",
+            "notChased": "SupplierConfirms",
+            "orderGivenUp": "CancelRest"
+          },
+          "role": "buyer",
+          "goal": "No order is forgotten because the supplier is silent.",
+          "acceptance": [
+            {
+              "says": "The buyer asked the supplier again or cancelled the order.",
+              "by": "ChaseDate"
+            }
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "${vars.supplier} has not confirmed order ${vars.orderNumber}. ${vars.silence} Last word to them: ${vars.chaseNote == \"\" ? \"the order\" : vars.chaseNote} Ask again, or cancel?",
+            "options": [
+              {
+                "value": "chase",
+                "label": "I asked the supplier again"
+              },
+              {
+                "value": "cancel",
+                "label": "Cancel the order"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "chased",
+              "description": "The buyer asked the supplier again.",
+              "when": {
+                "choice": "chase"
+              },
+              "set": {
+                "chaseNote": "\"The buyer asks again for your answer. \" + (has(answer.comment) ? trim(answer.comment) : \"\")"
+              }
+            },
+            {
+              "event": "orderGivenUp",
+              "description": "The buyer cancelled the unconfirmed order.",
+              "when": {
+                "choice": "cancel"
+              },
+              "set": {
+                "cancelWhy": "\"The supplier did not confirm. \" + (has(answer.comment) ? trim(answer.comment) : \"\")"
+              }
+            },
+            {
+              "event": "notChased",
+              "declined": true,
+              "description": "The buyer did not ask the supplier now.",
+              "set": {
+                "chaseNote": "\"Your answer is still awaited.\""
+              }
+            }
+          ]
+        },
+        {
+          "id": "AskPriceApprovals",
+          "kind": "spawn",
+          "description": "Get the yes of everyone the new total requires.",
+          "outcome": "priceNotes holds the approvers' words, or cancelWhy the reason there is no approval.",
+          "src": "Once the needed approvals are in",
+          "reads": [
+            "items",
+            "orderNumber",
+            "total",
+            "newTotal",
+            "isHead",
+            "headApprovalFrom",
+            "financeApprovalAbove"
+          ],
+          "writes": [
+            "priceNotes",
+            "cancelWhy"
+          ],
+          "next": {
+            "priceApproved": "AcceptPrice",
+            "priceRefused": "CancelRest"
+          },
+          "spawn": {
+            "process": "Approvals",
+            "forEach": "[\"new-price\"]",
+            "itemKey": "item",
+            "parameters": {
+              "about": "item",
+              "question": "\"The supplier now asks \" + string(vars.newTotal) + \" euros instead of \" + string(vars.total) + \" for order \" + vars.orderNumber + \": \" + join(vars.items, \"; \") + \". May the buyer accept? A no cancels the order.\"",
+              "total": "double(vars.newTotal)",
+              "isHead": "vars.isHead",
+              "lapseDate": "\"\"",
+              "headApprovalFrom": "params.headApprovalFrom",
+              "financeApprovalAbove": "params.financeApprovalAbove"
+            },
+            "join": {
+              "event": "priceApproved",
+              "description": "Everyone the new total requires approved it.",
+              "ends": [
+                "approved"
+              ],
+              "set": {
+                "priceNotes": "\"approvals/new-price.md\" in shared ? shared[\"approvals/new-price.md\"] : \"\""
+              }
+            },
+            "missing": {
+              "event": "priceRefused",
+              "description": "The new total was not approved.",
+              "set": {
+                "cancelWhy": "\"approvals/new-price.md\" in shared ? shared[\"approvals/new-price.md\"] : \"\""
+              }
+            }
+          }
+        },
+        {
+          "id": "AcceptPrice",
+          "kind": "write",
+          "description": "Accept the new total for the supplier's order.",
+          "outcome": "total holds the accepted new total, and orders.md shows it.",
+          "src": "Once the needed approvals are in",
+          "reads": [
+            "orderNumber",
+            "supplier",
+            "newTotal",
+            "ordered",
+            "priceNotes"
+          ],
+          "writes": [
+            "total",
+            "orders.md"
+          ],
+          "next": {
+            "priceAccepted": "Confirm"
+          },
+          "files": [
+            {
+              "path": "orders.md",
+              "content": "# Order sheet\n\n| Order | Supplier | Total (euros) | Ordered | Received | Cancelled | Credited | Status |\n|---|---|---|---|---|---|---|---|\n| ${vars.orderNumber} | ${vars.supplier} | ${string(vars.newTotal)} | ${string(vars.ordered)} | 0 | 0 | 0 | ordered |\n\nNew total accepted. ${vars.priceNotes}\n"
+            }
+          ],
+          "event": "priceAccepted",
+          "eventDescription": "The handler wrote the accepted total to orders.md.",
+          "set": {
+            "total": "double(vars.newTotal)"
+          }
+        },
+        {
+          "id": "Calendar",
+          "kind": "write",
+          "description": "Put the promised date in the shared calendar.",
+          "outcome": "calendar.md shows the promised date of the order.",
+          "src": "The date is put in the shared calendar",
+          "reads": [
+            "orderNumber",
+            "supplier",
+            "promised"
+          ],
+          "writes": [
+            "calendar.md"
+          ],
+          "next": {
+            "dateEntered": "Open"
+          },
+          "files": [
+            {
+              "path": "calendar.md",
+              "content": "# Shared calendar\n\n- ${vars.promised}: delivery of order ${vars.orderNumber} from ${vars.supplier}\n"
+            }
+          ],
+          "event": "dateEntered",
+          "eventDescription": "The handler wrote calendar.md.",
+          "goal": "Everyone sees when the goods come.",
+          "acceptance": [
+            {
+              "says": "The calendar shows the promised date.",
+              "by": "Calendar"
+            }
+          ]
+        },
+        {
+          "id": "Open",
+          "kind": "decision",
+          "description": "Find what is still open on the order.",
+          "outcome": "An invoice in hand can be checked again on `invoiceToCheck`; pieces are open on `piecesOpen`; a cleared invoice is unpaid on `paymentOpen`; received pieces lack an invoice on `invoiceOpen`; none of this holds on `nothingOpen`.",
+          "src": "only when every ordered piece has been received, cancelled or credited **and** every invoice is paid",
+          "reads": [
+            "ordered",
+            "received",
+            "cancelled",
+            "credited",
+            "matched",
+            "inHand",
+            "recheck",
+            "rejected",
+            "toPay"
+          ],
+          "next": {
+            "invoiceToCheck": "Check",
+            "piecesOpen": "Delivery",
+            "paymentOpen": "Payment",
+            "invoiceOpen": "Invoice",
+            "nothingOpen": "Close"
+          },
+          "branches": [
+            {
+              "event": "invoiceToCheck",
+              "description": "The decision read an invoice in hand that can be checked again.",
+              "when": "vars.inHand != \"\" && (vars.recheck || vars.ordered - vars.received - vars.cancelled - vars.credited == 0)",
+              "example": {
+                "ordered": 10,
+                "received": 10,
+                "cancelled": 0,
+                "credited": 0,
+                "matched": 0,
+                "inHand": "INV-77",
+                "recheck": true,
+                "rejected": "",
+                "toPay": []
+              }
+            },
+            {
+              "event": "piecesOpen",
+              "description": "The decision read a number of open pieces above zero.",
+              "when": "vars.ordered - vars.received - vars.cancelled - vars.credited > 0",
+              "example": {
+                "ordered": 10,
+                "received": 0,
+                "cancelled": 0,
+                "credited": 0,
+                "matched": 0,
+                "inHand": "",
+                "recheck": false,
+                "rejected": "",
+                "toPay": []
+              }
+            },
+            {
+              "event": "paymentOpen",
+              "description": "The decision read a cleared invoice that is not paid.",
+              "when": "size(vars.toPay) > 0",
+              "example": {
+                "ordered": 10,
+                "received": 10,
+                "cancelled": 0,
+                "credited": 0,
+                "matched": 10,
+                "inHand": "",
+                "recheck": false,
+                "rejected": "",
+                "toPay": [
+                  {
+                    "number": "INV-77",
+                    "amount": 900,
+                    "run": "2027-02-04",
+                    "runDay": 20853
+                  }
+                ]
+              }
+            },
+            {
+              "event": "invoiceOpen",
+              "description": "The decision read received pieces without an accepted invoice.",
+              "when": "vars.received > vars.matched || vars.rejected != \"\"",
+              "example": {
+                "ordered": 10,
+                "received": 10,
+                "cancelled": 0,
+                "credited": 0,
+                "matched": 0,
+                "inHand": "",
+                "recheck": false,
+                "rejected": "",
+                "toPay": []
+              }
+            },
+            {
+              "event": "nothingOpen",
+              "description": "The decision read every piece settled and every invoice paid.",
+              "when": "true",
+              "example": {
+                "ordered": 10,
+                "received": 0,
+                "cancelled": 10,
+                "credited": 0,
+                "matched": 0,
+                "inHand": "",
+                "recheck": false,
+                "rejected": "",
+                "toPay": []
+              }
+            }
+          ],
+          "goal": "Nothing is closed too early or forgotten.",
+          "acceptance": [
+            {
+              "says": "The next open matter is known.",
+              "by": "Open"
+            }
+          ]
+        },
+        {
+          "id": "GoodsIn",
+          "kind": "form",
+          "description": "Count and check the goods that arrive and tell the buyer; or report an invoice, a credit or a payment run on this order.",
+          "outcome": "good and damaged hold what Goods-in counted, or creditedNow the pieces credited.",
+          "src": "When goods arrive, Goods-in counts and checks them and tells the buyer",
+          "reads": [
+            "items",
+            "ordered",
+            "orderNumber",
+            "supplier",
+            "promised",
+            "lateAt",
+            "received",
+            "cancelled",
+            "credited",
+            "inHand",
+            "toPay"
+          ],
+          "writes": [
+            "good",
+            "damaged",
+            "creditedNow",
+            "recheck"
+          ],
+          "next": {
+            "goodsCounted": "RestOpen",
+            "creditGiven": "RestOpen",
+            "invoiceCame": "Invoice",
+            "runMade": "Payment",
+            "recheckAsked": "Open",
+            "nothingNew": "GoodsIn",
+            "restLate": "LateRest"
+          },
+          "role": "goods-in",
+          "also": [
+            "accounts payable",
+            "buyer",
+            "supplier"
+          ],
+          "goal": "The buyer and Accounts Payable know what really came.",
+          "acceptance": [
+            {
+              "says": "The pieces counted as good are no more than those still open, and damaged ones are counted apart.",
+              "by": "GoodsIn.goodsCounted",
+              "when": "goods arrived"
+            }
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Order ${vars.orderNumber} from ${vars.supplier}, promised for ${vars.promised}: ${string(vars.received)} of ${string(vars.ordered)} pieces received, ${string(vars.ordered - vars.received - vars.cancelled - vars.credited)} open.\n\n${join(vars.items, \"\\n\")}\n\nInvoice on hold: ${vars.inHand == \"\" ? \"none\" : vars.inHand}. Invoices to pay: ${string(size(vars.toPay))}.\n\nWhat happened?",
+            "fields": [
+              {
+                "name": "what",
+                "type": "string",
+                "description": "Goods arrived, an invoice came, the supplier credited open pieces, a payment run was made, or the invoice on hold is to be checked again.",
+                "enum": [
+                  "goods",
+                  "invoice",
+                  "credit",
+                  "payment",
+                  "recheck"
+                ]
+              },
+              {
+                "name": "pieces",
+                "type": "integer",
+                "description": "Pieces received in good order, or pieces credited; else 0.",
+                "minimum": 0,
+                "example": 10
+              },
+              {
+                "name": "damaged",
+                "type": "integer",
+                "description": "Damaged pieces: they count as not received; 0 when none.",
+                "minimum": 0,
+                "example": 0
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "goodsCounted",
+              "description": "Goods-in counted and checked the goods that arrived.",
+              "when": "answer.what == \"goods\" && answer.pieces + answer.damaged > 0 && answer.pieces + answer.damaged <= vars.ordered - vars.received - vars.cancelled - vars.credited",
+              "set": {
+                "good": "answer.pieces",
+                "damaged": "answer.damaged",
+                "creditedNow": "0"
+              },
+              "message": "Give the pieces, at most those still open; an invoice waits while another is on hold; a payment or a new check needs an invoice for it."
+            },
+            {
+              "event": "invoiceCame",
+              "description": "An invoice of the supplier arrived.",
+              "when": "answer.what == \"invoice\" && vars.inHand == \"\"",
+              "message": "Give the pieces, at most those still open; an invoice waits while another is on hold; a payment or a new check needs an invoice for it."
+            },
+            {
+              "event": "creditGiven",
+              "description": "The supplier credited open pieces.",
+              "when": "answer.what == \"credit\" && answer.pieces > 0 && answer.pieces <= vars.ordered - vars.received - vars.cancelled - vars.credited",
+              "set": {
+                "good": "0",
+                "damaged": "0",
+                "creditedNow": "answer.pieces"
+              },
+              "message": "Give the pieces, at most those still open; an invoice waits while another is on hold; a payment or a new check needs an invoice for it."
+            },
+            {
+              "event": "runMade",
+              "description": "Accounts Payable made a payment run.",
+              "when": "answer.what == \"payment\" && size(vars.toPay) > 0",
+              "message": "Give the pieces, at most those still open; an invoice waits while another is on hold; a payment or a new check needs an invoice for it."
+            },
+            {
+              "event": "recheckAsked",
+              "description": "The invoice on hold is to be checked again.",
+              "when": "answer.what == \"recheck\" && vars.inHand != \"\"",
+              "set": {
+                "recheck": "true"
+              },
+              "message": "Give the pieces, at most those still open; an invoice waits while another is on hold; a payment or a new check needs an invoice for it."
+            },
+            {
+              "event": "nothingNew",
+              "declined": true,
+              "description": "Nothing new happened on the order."
+            }
+          ],
+          "deadline": {
+            "at": "lateAt",
+            "event": "restLate",
+            "description": "The time more than lateWorkingDays past the promised date came with pieces open."
+          },
+          "enters": {
+            "restLate": "goods.late"
+          }
+        },
+        {
+          "id": "RestOpen",
+          "kind": "decision",
+          "description": "Add what came or was credited, and find out whether pieces are still missing.",
+          "outcome": "received and credited hold the pieces so far; some are open on `partCame`, none on `allCame`.",
+          "src": "The buyer marks the sheet \"part\" or \"all in\"",
+          "reads": [
+            "ordered",
+            "received",
+            "cancelled",
+            "credited",
+            "good",
+            "creditedNow"
+          ],
+          "writes": [
+            "received",
+            "credited",
+            "recheck"
+          ],
+          "next": {
+            "partCame": "MarkPart",
+            "allCame": "MarkAllIn"
+          },
+          "branches": [
+            {
+              "event": "partCame",
+              "description": "The decision read pieces still open.",
+              "when": "vars.ordered - vars.received - vars.cancelled - vars.credited - vars.good - vars.creditedNow > 0",
+              "example": {
+                "ordered": 10,
+                "received": 0,
+                "cancelled": 0,
+                "credited": 0,
+                "good": 9,
+                "creditedNow": 0
+              },
+              "set": {
+                "received": "vars.received + vars.good",
+                "credited": "vars.credited + vars.creditedNow",
+                "recheck": "true"
+              }
+            },
+            {
+              "event": "allCame",
+              "description": "The decision read no open piece.",
+              "when": "true",
+              "example": {
+                "ordered": 10,
+                "received": 0,
+                "cancelled": 0,
+                "credited": 0,
+                "good": 10,
+                "creditedNow": 0
+              },
+              "set": {
+                "received": "vars.received + vars.good",
+                "credited": "vars.credited + vars.creditedNow",
+                "recheck": "true"
+              }
+            }
+          ]
+        },
+        {
+          "id": "MarkPart",
+          "kind": "write",
+          "description": "Mark the order sheet \"part\".",
+          "outcome": "orders.md shows the pieces so far, marked part.",
+          "src": "The buyer marks the sheet \"part\" or \"all in\"",
+          "reads": [
+            "orderNumber",
+            "supplier",
+            "total",
+            "ordered",
+            "received",
+            "cancelled",
+            "credited",
+            "damaged"
+          ],
+          "writes": [
+            "orders.md"
+          ],
+          "next": {
+            "partIn": "AskRest"
+          },
+          "files": [
+            {
+              "path": "orders.md",
+              "content": "# Order sheet\n\n| Order | Supplier | Total (euros) | Ordered | Received | Cancelled | Credited | Status |\n|---|---|---|---|---|---|---|---|\n| ${vars.orderNumber} | ${vars.supplier} | ${string(vars.total)} | ${string(vars.ordered)} | ${string(vars.received)} | ${string(vars.cancelled)} | ${string(vars.credited)} | part |\n\nDamaged pieces in the last delivery, not counted as received: ${string(vars.damaged)}.\n"
+            }
+          ],
+          "event": "partIn",
+          "eventDescription": "The handler marked the order sheet part.",
+          "enters": {
+            "partIn": "goods.partIn"
+          }
+        },
+        {
+          "id": "MarkAllIn",
+          "kind": "write",
+          "description": "Mark the order sheet \"all in\".",
+          "outcome": "orders.md shows the pieces so far, marked all in.",
+          "src": "The buyer marks the sheet \"part\" or \"all in\"",
+          "reads": [
+            "orderNumber",
+            "supplier",
+            "total",
+            "ordered",
+            "received",
+            "cancelled",
+            "credited",
+            "damaged"
+          ],
+          "writes": [
+            "orders.md"
+          ],
+          "next": {
+            "allIn": "Open"
+          },
+          "files": [
+            {
+              "path": "orders.md",
+              "content": "# Order sheet\n\n| Order | Supplier | Total (euros) | Ordered | Received | Cancelled | Credited | Status |\n|---|---|---|---|---|---|---|---|\n| ${vars.orderNumber} | ${vars.supplier} | ${string(vars.total)} | ${string(vars.ordered)} | ${string(vars.received)} | ${string(vars.cancelled)} | ${string(vars.credited)} | all in |\n\nDamaged pieces in the last delivery, not counted as received: ${string(vars.damaged)}.\n"
+            }
+          ],
+          "event": "allIn",
+          "eventDescription": "The handler marked the order sheet all in.",
+          "enters": {
+            "allIn": "goods.allIn"
+          }
+        },
+        {
+          "id": "AskRest",
+          "kind": "form",
+          "description": "Ask the supplier for the missing pieces, replacements or a credit, the same or next working day.",
+          "outcome": "restAsked holds what the buyer asked the supplier for.",
+          "src": "The buyer asks the supplier for the missing pieces, replacements or a credit, the same or next working day",
+          "reads": [
+            "orderNumber",
+            "supplier",
+            "ordered",
+            "received",
+            "cancelled",
+            "credited",
+            "damaged"
+          ],
+          "writes": [
+            "restAsked"
+          ],
+          "next": {
+            "restRequested": "Open",
+            "restNotRequested": "Open"
+          },
+          "role": "buyer",
+          "goal": "The supplier knows how to make the order complete.",
+          "acceptance": [
+            {
+              "says": "The buyer asked for the pieces, replacements or a credit, or asked for nothing now.",
+              "by": "AskRest"
+            }
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "${string(vars.ordered - vars.received - vars.cancelled - vars.credited)} pieces of order ${vars.orderNumber} are missing, ${string(vars.damaged)} of the last delivery damaged. Ask ${vars.supplier} today or on the next working day. What did you ask for?",
+            "options": [
+              {
+                "value": "pieces",
+                "label": "The missing pieces"
+              },
+              {
+                "value": "replacements",
+                "label": "Replacements"
+              },
+              {
+                "value": "credit",
+                "label": "A credit"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "restRequested",
+              "description": "The buyer asked the supplier to make up for the missing pieces.",
+              "when": "answer.choice != \"\"",
+              "set": {
+                "restAsked": "answer.choice + \" \" + (has(answer.comment) ? trim(answer.comment) : \"\")"
+              }
+            },
+            {
+              "event": "restNotRequested",
+              "declined": true,
+              "description": "The buyer asked the supplier for nothing now.",
+              "set": {
+                "restAsked": "\"nothing\""
+              }
+            }
+          ]
+        },
+        {
+          "id": "LateRest",
+          "kind": "form",
+          "description": "Decide whether to wait for the late rest, with a new promised date, or to cancel it.",
+          "outcome": "promised and lateAt hold the supplier's new date, or cancelWhy why the rest is cancelled.",
+          "src": "the buyer decides to wait or cancel",
+          "reads": [
+            "orderNumber",
+            "supplier",
+            "ordered",
+            "received",
+            "cancelled",
+            "credited",
+            "promised",
+            "lateAt",
+            "lateWorkingDays",
+            "restAsked?"
+          ],
+          "writes": [
+            "promised",
+            "lateAt",
+            "cancelWhy"
+          ],
+          "next": {
+            "waited": "Calendar",
+            "restGivenUp": "CancelRest",
+            "undecided": "GoodsIn"
+          },
+          "role": "buyer",
+          "goal": "A late rest is either promised anew or given up.",
+          "acceptance": [
+            {
+              "says": "The buyer waits for a date later than the old one, cancels, or is asked again a day later.",
+              "by": "LateRest"
+            }
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "${string(vars.ordered - vars.received - vars.cancelled - vars.credited)} pieces of order ${vars.orderNumber} are more than ${string(params.lateWorkingDays)} working days past ${vars.promised}. Asked of ${vars.supplier} so far: ${has(vars.restAsked) ? vars.restAsked : \"nothing\"}. To wait, agree a new promised date with the supplier. You may cancel alone.",
+            "fields": [
+              {
+                "name": "verdict",
+                "type": "string",
+                "description": "Wait or cancel.",
+                "enum": [
+                  "wait",
+                  "cancel"
+                ]
+              },
+              {
+                "name": "newDate",
+                "type": "string",
+                "description": "The supplier's new promised date, when you wait.",
+                "format": "date",
+                "required": false,
+                "example": "2027-02-15"
+              },
+              {
+                "name": "note",
+                "type": "string",
+                "description": "Why, if you want to say.",
+                "required": false
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "waited",
+              "description": "The buyer waits for the supplier's new promised date.",
+              "when": "answer.verdict == \"wait\" && has(answer.newDate) && answer.newDate != \"\" && (answer.newDate.matches(\"^[0-9]{4}-[0-9]{2}-[0-9]{2}$\") ? [answer.newDate].map(s, [int(s.split(\"-\")[0]), int(s.split(\"-\")[1]), int(s.split(\"-\")[2])]).map(d, [d[1] <= 2 ? d[0] - 1 : d[0], (d[1] + 9) % 12, d[2]]).map(d, 365 * d[0] + d[0] / 4 - d[0] / 100 + d[0] / 400 + (153 * d[1] + 2) / 5 + d[2] - 719469)[0] : 0) > (vars.promised.matches(\"^[0-9]{4}-[0-9]{2}-[0-9]{2}$\") ? [vars.promised].map(s, [int(s.split(\"-\")[0]), int(s.split(\"-\")[1]), int(s.split(\"-\")[2])]).map(d, [d[1] <= 2 ? d[0] - 1 : d[0], (d[1] + 9) % 12, d[2]]).map(d, 365 * d[0] + d[0] / 4 - d[0] / 100 + d[0] / 400 + (153 * d[1] + 2) / 5 + d[2] - 719469)[0] : 0)",
+              "message": "To wait, give a new promised date later than the old one.",
+              "set": {
+                "promised": "answer.newDate",
+                "lateAt": "((answer.newDate.matches(\"^[0-9]{4}-[0-9]{2}-[0-9]{2}$\") ? [answer.newDate].map(s, [int(s.split(\"-\")[0]), int(s.split(\"-\")[1]), int(s.split(\"-\")[2])]).map(d, [d[1] <= 2 ? d[0] - 1 : d[0], (d[1] + 9) % 12, d[2]]).map(d, 365 * d[0] + d[0] / 4 - d[0] / 100 + d[0] / 400 + (153 * d[1] + 2) / 5 + d[2] - 719469)[0] : 0) + params.lateWorkingDays / 5 * 7 + params.lateWorkingDays % 5 + 1) * 86400000"
+              }
+            },
+            {
+              "event": "restGivenUp",
+              "description": "The buyer cancelled the late rest.",
+              "when": {
+                "verdict": "cancel"
+              },
+              "set": {
+                "cancelWhy": "\"The rest is late. \" + (has(answer.note) ? trim(answer.note) : \"\")"
+              }
+            },
+            {
+              "event": "undecided",
+              "declined": true,
+              "description": "The buyer did not decide on the late rest now.",
+              "set": {
+                "lateAt": "vars.lateAt + 86400000"
+              }
+            }
+          ],
+          "enters": {
+            "waited": "goods.awaited",
+            "undecided": "goods.awaited"
+          }
+        },
+        {
+          "id": "CancelRest",
+          "kind": "write",
+          "description": "Cancel the open pieces and tell the requester and Accounts Payable.",
+          "outcome": "cancelled counts every piece that was open, and cancellation.md tells the requester and Accounts Payable.",
+          "src": "then tells the requester and Accounts Payable",
+          "reads": [
+            "items",
+            "orderNumber",
+            "ordered",
+            "received",
+            "cancelled",
+            "credited",
+            "cancelWhy"
+          ],
+          "writes": [
+            "cancelled",
+            "recheck",
+            "cancellation.md"
+          ],
+          "next": {
+            "restSettled": "Open"
+          },
+          "files": [
+            {
+              "path": "cancellation.md",
+              "content": "# Order ${vars.orderNumber}: pieces cancelled\n\nTo the requester and Accounts Payable: ${string(vars.ordered - vars.received - vars.cancelled - vars.credited)} of ${string(vars.ordered)} pieces are cancelled and will not come.\n\n## Why\n\n${vars.cancelWhy}\n\n## Ordered\n\n${join(vars.items, \"\\n\")}\n"
+            }
+          ],
+          "event": "restSettled",
+          "eventDescription": "The handler wrote cancellation.md.",
+          "set": {
+            "cancelled": "vars.ordered - vars.received - vars.credited",
+            "recheck": "true"
+          },
+          "enters": {
+            "restSettled": "goods.cancelled"
+          },
+          "goal": "Nobody waits for, or pays, the cancelled pieces.",
+          "acceptance": [
+            {
+              "says": "The requester and Accounts Payable are told what is cancelled and why.",
+              "by": "CancelRest"
+            }
+          ]
+        },
+        {
+          "id": "Invoice",
+          "kind": "form",
+          "description": "Send Accounts Payable the invoice for the order or for one delivery.",
+          "outcome": "inHand, invoiceDate, invoicePieces and invoiceAmount hold the invoice.",
+          "src": "The supplier sends the invoice, sometimes one per delivery, to Accounts Payable",
+          "reads": [
+            "orderNumber",
+            "ordered",
+            "billed",
+            "rejected",
+            "received",
+            "toPay"
+          ],
+          "writes": [
+            "inHand",
+            "invoiceDate",
+            "invoicePieces",
+            "invoiceAmount",
+            "recheck",
+            "rejected",
+            "buyerWord"
+          ],
+          "next": {
+            "invoiceReceived": "Check",
+            "noInvoiceYet": "Open"
+          },
+          "role": "supplier",
+          "also": [
+            "accounts payable"
+          ],
+          "goal": "Accounts Payable has an invoice to check.",
+          "acceptance": [
+            {
+              "says": "The invoice has a number, a date, an amount and no more pieces than are still unbilled.",
+              "by": "Invoice.invoiceReceived"
+            }
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Invoice for order ${vars.orderNumber}: ${string(vars.received)} pieces received, ${string(vars.ordered - vars.billed)} not billed yet.${vars.rejected == \"\" ? \"\" : \"\\n\\nThe buyer refused an earlier invoice: \" + vars.rejected + \". Send a corrected invoice, or a credit: then give the amount less the credit.\"}",
+            "fields": [
+              {
+                "name": "number",
+                "type": "string",
+                "description": "The invoice's number.",
+                "example": "INV-77"
+              },
+              {
+                "name": "date",
+                "type": "string",
+                "description": "The invoice's date.",
+                "format": "date",
+                "example": "2027-01-11"
+              },
+              {
+                "name": "pieces",
+                "type": "integer",
+                "description": "The pieces it bills.",
+                "minimum": 1,
+                "example": 10
+              },
+              {
+                "name": "amount",
+                "type": "number",
+                "description": "Its amount in euros.",
+                "minimum": 0,
+                "example": 900
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "invoiceReceived",
+              "description": "The supplier sent an invoice.",
+              "when": "answer.pieces <= vars.ordered - vars.billed && !vars.toPay.exists(i, i.number == trim(answer.number))",
+              "require": [
+                "number",
+                "date"
+              ],
+              "message": "Give the number and date, no more pieces than are not billed yet, and no number of an invoice already waiting for payment.",
+              "set": {
+                "inHand": "trim(answer.number)",
+                "invoiceDate": "answer.date",
+                "invoicePieces": "answer.pieces",
+                "invoiceAmount": "answer.amount",
+                "recheck": "true",
+                "rejected": "\"\"",
+                "buyerWord": "\"\""
+              }
+            },
+            {
+              "event": "noInvoiceYet",
+              "declined": true,
+              "description": "No invoice was sent yet."
+            }
+          ],
+          "enters": {
+            "invoiceReceived": "invoice.inHand"
+          }
+        },
+        {
+          "id": "PiecesThere",
+          "kind": "decision",
+          "description": "Find out whether every billed piece is received, cancelled or credited.",
+          "outcome": "Billed pieces are still open on `piecesMissing`, and none is on `piecesSettled`.",
+          "src": "Billed pieces not yet received, cancelled or credited: the invoice stays on hold.",
+          "reads": [
+            "billed",
+            "invoicePieces",
+            "received",
+            "cancelled",
+            "credited"
+          ],
+          "writes": [
+            "recheck"
+          ],
+          "next": {
+            "piecesMissing": "Open",
+            "piecesSettled": "MatchInvoice"
+          },
+          "branches": [
+            {
+              "event": "piecesMissing",
+              "description": "The decision read billed pieces that are still open.",
+              "when": "vars.billed + vars.invoicePieces > vars.received + vars.cancelled + vars.credited",
+              "example": {
+                "billed": 0,
+                "invoicePieces": 10,
+                "received": 0,
+                "cancelled": 0,
+                "credited": 0
+              },
+              "set": {
+                "recheck": "false"
+              }
+            },
+            {
+              "event": "piecesSettled",
+              "description": "The decision read no billed piece as open.",
+              "when": "true",
+              "example": {
+                "billed": 0,
+                "invoicePieces": 10,
+                "received": 10,
+                "cancelled": 0,
+                "credited": 0
+              }
+            }
+          ],
+          "enters": {
+            "piecesMissing": "invoice.onHold"
+          }
+        },
+        {
+          "id": "MatchInvoice",
+          "kind": "form",
+          "description": "Check the invoice against the order and what was received.",
+          "outcome": "orderValue, offPieces and offValue hold what the order makes of the invoice.",
+          "src": "Accounts Payable checks it against the order and what was received",
+          "reads": [
+            "items",
+            "orderNumber",
+            "total",
+            "ordered",
+            "received",
+            "cancelled",
+            "credited",
+            "billed",
+            "matched",
+            "inHand",
+            "invoiceDate",
+            "invoicePieces",
+            "invoiceAmount"
+          ],
+          "writes": [
+            "orderValue",
+            "offPieces",
+            "offValue",
+            "recheck"
+          ],
+          "next": {
+            "invoiceMatched": "DifferenceSize",
+            "leftOnHold": "Open"
+          },
+          "role": "accounts payable",
+          "goal": "What is due and what differs is known before anything is paid.",
+          "acceptance": [
+            {
+              "says": "Cancelled or credited pieces are taken off, and no more pieces are due than were received.",
+              "by": "MatchInvoice.invoiceMatched"
+            }
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Invoice ${vars.inHand} of ${vars.invoiceDate}: ${string(vars.invoicePieces)} pieces, ${string(vars.invoiceAmount)} euros.\n\nOrder ${vars.orderNumber}, ${string(vars.total)} euros:\n\n${join(vars.items, \"\\n\")}\n\nOrdered ${string(vars.ordered)}, received ${string(vars.received)}, cancelled ${string(vars.cancelled)}, credited ${string(vars.credited)}; invoiced and cleared before: ${string(vars.billed)}. Decline to leave it on hold.",
+            "fields": [
+              {
+                "name": "orderValue",
+                "type": "number",
+                "description": "What the billed pieces cost by the order, in euros.",
+                "minimum": 0,
+                "example": 900
+              },
+              {
+                "name": "offPieces",
+                "type": "integer",
+                "description": "How many of the billed pieces are cancelled or credited.",
+                "minimum": 0,
+                "example": 0
+              },
+              {
+                "name": "offValue",
+                "type": "number",
+                "description": "What those pieces cost, in euros: it is not paid.",
+                "minimum": 0,
+                "example": 0
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "invoiceMatched",
+              "description": "Accounts Payable checked the invoice against the order and the receipt.",
+              "when": "answer.offPieces <= vars.invoicePieces && answer.offPieces <= vars.cancelled + vars.credited - (vars.billed - vars.matched) && vars.invoicePieces - answer.offPieces <= vars.received - vars.matched && answer.offValue <= answer.orderValue && (answer.offPieces > 0 || answer.offValue <= 0)",
+              "message": "No more pieces are due than were received, and none taken off that was not cancelled or credited.",
+              "set": {
+                "orderValue": "answer.orderValue",
+                "offPieces": "answer.offPieces",
+                "offValue": "answer.offValue"
+              }
+            },
+            {
+              "event": "leftOnHold",
+              "declined": true,
+              "description": "Accounts Payable left the invoice on hold.",
+              "set": {
+                "recheck": "false"
+              }
+            }
+          ],
+          "enters": {
+            "leftOnHold": "invoice.onHold"
+          }
+        },
+        {
+          "id": "DifferenceSize",
+          "kind": "decision",
+          "description": "Find out whether the invoice differs too much from the order.",
+          "outcome": "The invoice differs from the order by more than differenceTolerance on `differenceLarge`, and by no more on `differenceSmall`.",
+          "src": "Other differences up to 20 euros are paid without asking.",
+          "reads": [
+            "invoiceAmount",
+            "orderValue",
+            "differenceTolerance"
+          ],
+          "next": {
+            "differenceLarge": "AskBuyer",
+            "differenceSmall": "ClearInvoice"
+          },
+          "branches": [
+            {
+              "event": "differenceLarge",
+              "description": "The decision read a difference above differenceTolerance.",
+              "when": "(double(vars.invoiceAmount) > double(vars.orderValue) ? double(vars.invoiceAmount) - double(vars.orderValue) : double(vars.orderValue) - double(vars.invoiceAmount)) > double(params.differenceTolerance) + 0.001",
+              "example": {
+                "invoiceAmount": 921,
+                "orderValue": 900
+              }
+            },
+            {
+              "event": "differenceSmall",
+              "description": "The decision read a difference within differenceTolerance.",
+              "when": "true",
+              "example": {
+                "invoiceAmount": 920,
+                "orderValue": 900
+              }
+            }
+          ]
+        },
+        {
+          "id": "AskBuyer",
+          "kind": "form",
+          "description": "Accept the difference or reject it.",
+          "outcome": "buyerWord holds what the buyer decided on the difference; rejected holds the refused invoice and why.",
+          "src": "Above 20 euros, Accounts Payable asks the buyer",
+          "reads": [
+            "orderNumber",
+            "inHand",
+            "invoiceAmount",
+            "orderValue"
+          ],
+          "writes": [
+            "buyerWord",
+            "rejected",
+            "inHand",
+            "recheck"
+          ],
+          "next": {
+            "differenceAccepted": "ClearInvoice",
+            "invoiceRejected": "Open",
+            "buyerSilent": "Open"
+          },
+          "role": "buyer",
+          "goal": "A larger difference is paid only when the buyer stands behind it.",
+          "acceptance": [
+            {
+              "says": "The buyer accepted or rejected the difference; else the invoice stays on hold.",
+              "by": "AskBuyer"
+            }
+          ],
+          "form": {
+            "kind": "approval",
+            "message": "Accounts Payable asks: invoice ${vars.inHand} for order ${vars.orderNumber} is ${string(vars.invoiceAmount)} euros; by the order it should be ${string(vars.orderValue)}. Accept the difference? If not, the supplier must send a corrected invoice or a credit."
+          },
+          "answers": [
+            {
+              "event": "differenceAccepted",
+              "description": "The buyer accepted the difference.",
+              "when": {
+                "decision": "approve"
+              },
+              "set": {
+                "buyerWord": "\"accepted. \" + (has(answer.comment) ? trim(answer.comment) : \"\")"
+              }
+            },
+            {
+              "event": "invoiceRejected",
+              "description": "The buyer rejected the difference.",
+              "when": {
+                "decision": "reject"
+              },
+              "set": {
+                "buyerWord": "\"rejected\"",
+                "rejected": "vars.inHand + \" \" + (has(answer.comment) ? trim(answer.comment) : \"\")",
+                "inHand": "\"\""
+              }
+            },
+            {
+              "event": "buyerSilent",
+              "declined": true,
+              "description": "The buyer did not decide on the difference.",
+              "set": {
+                "buyerWord": "\"unanswered\"",
+                "recheck": "false"
+              }
+            }
+          ],
+          "enters": {
+            "invoiceRejected": "invoice.sentBack",
+            "buyerSilent": "invoice.onHold"
+          }
+        },
+        {
+          "id": "ClearInvoice",
+          "kind": "write",
+          "description": "Clear the invoice for the amount due and set its payment run.",
+          "outcome": "toPay holds the amount due and its run; clearing.md says what was taken off.",
+          "src": "pay only what is due after that",
+          "reads": [
+            "inHand",
+            "invoiceDate",
+            "invoicePieces",
+            "invoiceAmount",
+            "offPieces",
+            "offValue",
+            "billed",
+            "matched",
+            "toPay",
+            "payWithinDays",
+            "buyerWord"
+          ],
+          "writes": [
+            "toPay",
+            "billed",
+            "matched",
+            "inHand",
+            "clearing.md"
+          ],
+          "next": {
+            "invoiceCleared": "Open"
+          },
+          "files": [
+            {
+              "path": "clearing.md",
+              "content": "# Invoice ${vars.inHand} cleared\n\nBilled ${string(vars.invoiceAmount)} euros, less ${string(vars.offValue)} for ${string(vars.offPieces)} cancelled or credited pieces: ${string((double(vars.invoiceAmount) > double(vars.offValue) ? double(vars.invoiceAmount) - double(vars.offValue) : 0.0))} euros due, in the payment run of ${[[((vars.invoiceDate.matches(\"^[0-9]{4}-[0-9]{2}-[0-9]{2}$\") ? [vars.invoiceDate].map(s, [int(s.split(\"-\")[0]), int(s.split(\"-\")[1]), int(s.split(\"-\")[2])]).map(d, [d[1] <= 2 ? d[0] - 1 : d[0], (d[1] + 9) % 12, d[2]]).map(d, 365 * d[0] + d[0] / 4 - d[0] / 100 + d[0] / 400 + (153 * d[1] + 2) / 5 + d[2] - 719469)[0] : 0) + params.payWithinDays)].map(u, u - 1 - (u - 1) % 7)[0] + 719468].map(z, [z / 146097, z % 146097]).map(a, [a[0], a[1], (a[1] - a[1] / 1460 + a[1] / 36524 - a[1] / 146096) / 365]).map(a, [a[0] * 400 + a[2], a[1] - (365 * a[2] + a[2] / 4 - a[2] / 100)]).map(a, [a[0], a[1], (5 * a[1] + 2) / 153]).map(a, [a[2] < 10 ? a[0] : a[0] + 1, a[2] < 10 ? a[2] + 3 : a[2] - 9, a[1] - (153 * a[2] + 2) / 5 + 1]).map(a, string(a[0]) + (a[1] < 10 ? \"-0\" : \"-\") + string(a[1]) + (a[2] < 10 ? \"-0\" : \"-\") + string(a[2]))[0]}.\n\nThe buyer's word on a difference: ${vars.buyerWord == \"\" ? \"not asked\" : vars.buyerWord}\n"
+            }
+          ],
+          "event": "invoiceCleared",
+          "eventDescription": "The handler wrote clearing.md.",
+          "set": {
+            "toPay": "(double(vars.invoiceAmount) > double(vars.offValue) ? double(vars.invoiceAmount) - double(vars.offValue) : 0.0) > 0.0 ? vars.toPay + [{\"number\": vars.inHand, \"amount\": (double(vars.invoiceAmount) > double(vars.offValue) ? double(vars.invoiceAmount) - double(vars.offValue) : 0.0), \"run\": [[((vars.invoiceDate.matches(\"^[0-9]{4}-[0-9]{2}-[0-9]{2}$\") ? [vars.invoiceDate].map(s, [int(s.split(\"-\")[0]), int(s.split(\"-\")[1]), int(s.split(\"-\")[2])]).map(d, [d[1] <= 2 ? d[0] - 1 : d[0], (d[1] + 9) % 12, d[2]]).map(d, 365 * d[0] + d[0] / 4 - d[0] / 100 + d[0] / 400 + (153 * d[1] + 2) / 5 + d[2] - 719469)[0] : 0) + params.payWithinDays)].map(u, u - 1 - (u - 1) % 7)[0] + 719468].map(z, [z / 146097, z % 146097]).map(a, [a[0], a[1], (a[1] - a[1] / 1460 + a[1] / 36524 - a[1] / 146096) / 365]).map(a, [a[0] * 400 + a[2], a[1] - (365 * a[2] + a[2] / 4 - a[2] / 100)]).map(a, [a[0], a[1], (5 * a[1] + 2) / 153]).map(a, [a[2] < 10 ? a[0] : a[0] + 1, a[2] < 10 ? a[2] + 3 : a[2] - 9, a[1] - (153 * a[2] + 2) / 5 + 1]).map(a, string(a[0]) + (a[1] < 10 ? \"-0\" : \"-\") + string(a[1]) + (a[2] < 10 ? \"-0\" : \"-\") + string(a[2]))[0], \"runDay\": [((vars.invoiceDate.matches(\"^[0-9]{4}-[0-9]{2}-[0-9]{2}$\") ? [vars.invoiceDate].map(s, [int(s.split(\"-\")[0]), int(s.split(\"-\")[1]), int(s.split(\"-\")[2])]).map(d, [d[1] <= 2 ? d[0] - 1 : d[0], (d[1] + 9) % 12, d[2]]).map(d, 365 * d[0] + d[0] / 4 - d[0] / 100 + d[0] / 400 + (153 * d[1] + 2) / 5 + d[2] - 719469)[0] : 0) + params.payWithinDays)].map(u, u - 1 - (u - 1) % 7)[0]}] : vars.toPay",
+            "billed": "vars.billed + vars.invoicePieces",
+            "matched": "vars.matched + vars.invoicePieces - vars.offPieces",
+            "inHand": "\"\""
+          },
+          "enters": {
+            "invoiceCleared": "invoice.cleared"
+          }
+        },
+        {
+          "id": "Pay",
+          "kind": "form",
+          "description": "Pay the cleared invoice in the Thursday payment run.",
+          "outcome": "paidLine holds the invoice paid, the amount and the run; toPay holds the invoices still to pay.",
+          "src": "Accounts Payable pays within 30 days of the invoice date, in the Thursday payment run",
+          "reads": [
+            "orderNumber",
+            "toPay"
+          ],
+          "writes": [
+            "toPay",
+            "paidLine"
+          ],
+          "next": {
+            "invoicePaid": "TellPaid",
+            "notPaidYet": "Open"
+          },
+          "role": "accounts payable",
+          "goal": "The supplier has its money on time.",
+          "acceptance": [
+            {
+              "says": "The invoice was paid on a Thursday, in the planned run or with a stated reason for another.",
+              "by": "Pay.invoicePaid"
+            }
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Pay invoice ${vars.toPay[0].number} for order ${vars.orderNumber}: ${string(vars.toPay[0].amount)} euros, in the Thursday run of ${vars.toPay[0].run}, the last before it is due. Pay earlier only for a stated reason; after a hold past that run, pay in the next one and say so.",
+            "fields": [
+              {
+                "name": "paidOn",
+                "type": "string",
+                "description": "The Thursday of the run it was paid in.",
+                "format": "date",
+                "example": "2027-02-04"
+              },
+              {
+                "name": "reason",
+                "type": "string",
+                "description": "Why it was another run, if it was.",
+                "required": false
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "invoicePaid",
+              "description": "Accounts Payable paid the invoice in a Thursday run.",
+              "when": "[(answer.paidOn.matches(\"^[0-9]{4}-[0-9]{2}-[0-9]{2}$\") ? [answer.paidOn].map(s, [int(s.split(\"-\")[0]), int(s.split(\"-\")[1]), int(s.split(\"-\")[2])]).map(d, [d[1] <= 2 ? d[0] - 1 : d[0], (d[1] + 9) % 12, d[2]]).map(d, 365 * d[0] + d[0] / 4 - d[0] / 100 + d[0] / 400 + (153 * d[1] + 2) / 5 + d[2] - 719469)[0] : 0)].all(p, p % 7 == 0 && (p == vars.toPay[0].runDay || (has(answer.reason) && trim(answer.reason) != \"\")))",
+              "message": "Give a Thursday; for another run than the planned one, say why.",
+              "set": {
+                "paidLine": "\"Invoice \" + vars.toPay[0].number + \", \" + string(vars.toPay[0].amount) + \" euros, paid on \" + answer.paidOn + \". \" + (has(answer.reason) ? trim(answer.reason) : \"\")",
+                "toPay": "vars.toPay.filter(i, i.number != vars.toPay[0].number)"
+              }
+            },
+            {
+              "event": "notPaidYet",
+              "declined": true,
+              "description": "Accounts Payable did not pay the invoice yet."
+            }
+          ],
+          "enters": {
+            "invoicePaid": "invoice.paid"
+          }
+        },
+        {
+          "id": "TellPaid",
+          "kind": "write",
+          "description": "Tell the buyer that the invoice is paid.",
+          "outcome": "payment.md tells the buyer which invoice was paid, how much and when.",
+          "src": "Accounts Payable then tells the buyer it is paid",
+          "reads": [
+            "orderNumber",
+            "paidLine"
+          ],
+          "writes": [
+            "payment.md"
+          ],
+          "next": {
+            "buyerTold": "Open"
+          },
+          "files": [
+            {
+              "path": "payment.md",
+              "content": "# Paid, order ${vars.orderNumber}\n\nTo the buyer: ${vars.paidLine}\n"
+            }
+          ],
+          "event": "buyerTold",
+          "eventDescription": "The handler wrote payment.md."
+        },
+        {
+          "id": "Close",
+          "kind": "write",
+          "description": "Mark the order closed in the order sheet.",
+          "outcome": "orders.md shows the order as closed.",
+          "src": "The buyer marks the order \"closed\"",
+          "reads": [
+            "orderNumber",
+            "supplier",
+            "total",
+            "ordered",
+            "received",
+            "cancelled",
+            "credited"
+          ],
+          "writes": [
+            "orders.md"
+          ],
+          "next": {
+            "closed": "closed"
+          },
+          "files": [
+            {
+              "path": "orders.md",
+              "content": "# Order sheet\n\n| Order | Supplier | Total (euros) | Ordered | Received | Cancelled | Credited | Status |\n|---|---|---|---|---|---|---|---|\n| ${vars.orderNumber} | ${vars.supplier} | ${string(vars.total)} | ${string(vars.ordered)} | ${string(vars.received)} | ${string(vars.cancelled)} | ${string(vars.credited)} | closed |\n"
+            }
+          ],
+          "event": "closed",
+          "eventDescription": "The handler marked the order closed in orders.md.",
+          "enters": {
+            "closed": "goods.closed"
+          },
+          "goal": "The purchase is over for everyone.",
+          "acceptance": [
+            {
+              "says": "The sheet says closed.",
+              "by": "Close"
+            }
+          ]
+        }
+      ],
+      "ends": [
+        {
+          "event": "closed",
+          "description": "Every piece is settled, every invoice paid, and orders.md shows the order closed.",
+          "success": true,
+          "src": "the order is closed",
+          "outputs": [
+            "orders.md"
+          ]
+        },
+        {
+          "event": "refused",
+          "description": "An approver did not approve the request; nothing was ordered.",
+          "success": false,
+          "src": "the request is refused",
+          "outputs": [
+            "notice.md"
+          ]
+        },
+        {
+          "event": "dropped",
+          "description": "The request ended before ordering without a refusal; nothing was ordered.",
+          "success": false,
+          "src": "dropped before ordering",
+          "outputs": [
+            "notice.md"
+          ]
+        }
+      ],
+      "cancel": {
+        "role": "requester",
+        "event": "withdrawAsked",
+        "description": "The requester withdrew the request.",
+        "next": "Drop",
+        "before": "Order",
+        "message": "Withdraw your request? Nothing is ordered then.",
+        "src": "dropped before ordering"
+      },
+      "entities": [
+        {
+          "id": "request",
+          "description": "The request for goods.",
+          "src": "Request.",
+          "states": [
+            {
+              "id": "asked",
+              "fact": "The requester sent the request.",
+              "src": "the requester sends the buyer"
+            },
+            {
+              "id": "approved",
+              "fact": "Every needed approval is in.",
+              "src": "Once the needed approvals are in"
+            },
+            {
+              "id": "ordered",
+              "fact": "The buyer sent the order.",
+              "src": "sends the supplier the order"
+            },
+            {
+              "id": "refused",
+              "fact": "An approver did not approve the request.",
+              "src": "A refusal means no order."
+            },
+            {
+              "id": "dropped",
+              "fact": "The request ended without an order and without a refusal.",
+              "src": "the request is dropped"
+            }
+          ]
+        },
+        {
+          "id": "goods",
+          "description": "The ordered pieces.",
+          "src": "every ordered piece",
+          "states": [
+            {
+              "id": "unordered",
+              "fact": "No order was sent.",
+              "src": "No yes: no order."
+            },
+            {
+              "id": "unconfirmed",
+              "fact": "The order is out and has no promised date.",
+              "src": "If there is no answer"
+            },
+            {
+              "id": "awaited",
+              "fact": "The supplier promised a date for the open pieces.",
+              "src": "The supplier confirms a date"
+            },
+            {
+              "id": "partIn",
+              "fact": "Some pieces are settled and some are open.",
+              "src": "\"part\""
+            },
+            {
+              "id": "late",
+              "fact": "The rest is more than lateWorkingDays past its promised date.",
+              "src": "more than 10 working days past its promised date"
+            },
+            {
+              "id": "allIn",
+              "fact": "No piece is open after the last delivery or credit.",
+              "src": "\"all in\""
+            },
+            {
+              "id": "cancelled",
+              "fact": "The open pieces were cancelled.",
+              "src": "The buyer may cancel alone"
+            },
+            {
+              "id": "closed",
+              "fact": "The order sheet says closed.",
+              "src": "The buyer marks the order \"closed\""
+            }
+          ]
+        },
+        {
+          "id": "invoice",
+          "description": "The invoice in hand.",
+          "src": "The supplier sends the invoice",
+          "states": [
+            {
+              "id": "awaited",
+              "fact": "No invoice came yet.",
+              "src": "The supplier sends the invoice"
+            },
+            {
+              "id": "inHand",
+              "fact": "Accounts Payable has the invoice.",
+              "src": "to Accounts Payable"
+            },
+            {
+              "id": "onHold",
+              "fact": "The invoice is not paid until it can be cleared.",
+              "src": "the invoice stays on hold"
+            },
+            {
+              "id": "sentBack",
+              "fact": "The buyer refused the difference; a corrected invoice or a credit is awaited.",
+              "src": "Accounts Payable asks the buyer"
+            },
+            {
+              "id": "cleared",
+              "fact": "The amount due is set for a payment run.",
+              "src": "pay only what is due after that"
+            },
+            {
+              "id": "paid",
+              "fact": "Accounts Payable paid the invoice.",
+              "src": "tells the buyer it is paid"
+            }
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "name": "orders.md",
+          "src": "the order sheet"
+        },
+        {
+          "name": "notice.md",
+          "src": "the buyer tells the requester"
+        }
+      ]
+    },
+    {
+      "name": "Approvals",
+      "description": "Get the approvals that a total needs, for the request or for a supplier's new price.",
+      "outcome": "The shared approval file says that every needed yes is there, or why not.",
+      "goal": "The buyer may order, or accept the price, exactly when everyone the total requires said yes.",
+      "src": "Once the needed approvals are in",
+      "acceptance": [
+        {
+          "says": "From headApprovalFrom up, the department head said yes, or asked for the goods themselves.",
+          "by": "HeadNeeded",
+          "src": "For 250 euros or more, the head of the requester's department says yes or no"
+        },
+        {
+          "says": "Above financeApprovalAbove, the Finance Director said yes, too.",
+          "by": "FinanceNeeded",
+          "src": "Above 5,000 euros, the Finance Director must also approve"
+        },
+        {
+          "says": "The buyer has the approvers' notes, a phone yes included.",
+          "by": "RecordYes",
+          "src": "A phone yes is enough if the buyer writes it down."
+        }
+      ],
+      "parameters": [
+        {
+          "name": "about",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What is approved: request or new-price.",
+          "example": "request"
+        },
+        {
+          "name": "question",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The purchase as the approvers are asked about it.",
+          "example": "May this be ordered? 900 euros on cost centre CC-410: 10 x Desk lamp at 90 euros"
+        },
+        {
+          "name": "total",
+          "schema": {
+            "type": "number",
+            "minimum": 0
+          },
+          "description": "The total to approve, in euros.",
+          "example": 900
+        },
+        {
+          "name": "isHead",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether the requester heads the department.",
+          "example": false
+        },
+        {
+          "name": "lapseDate",
+          "schema": {
+            "type": "string"
+          },
+          "default": "",
+          "example": "2027-01-31",
+          "description": "The last day the quote holds; empty without one."
+        },
+        {
+          "name": "headApprovalFrom",
+          "schema": {
+            "type": "integer"
+          },
+          "default": 250,
+          "description": "From this total in euros the department head must approve.",
+          "src": "For 250 euros or more"
+        },
+        {
+          "name": "financeApprovalAbove",
+          "schema": {
+            "type": "integer"
+          },
+          "default": 5000,
+          "description": "Above this total in euros the Finance Director must approve too.",
+          "src": "Above 5,000 euros"
+        }
+      ],
+      "cells": [
+        {
+          "name": "remindAt",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "When the approver is reminded, in epoch ms.",
+          "src": "about 3 days before"
+        },
+        {
+          "name": "lapseAt",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "When the quote has lapsed, in epoch ms.",
+          "src": "if it lapses"
+        },
+        {
+          "name": "headVerdict",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no",
+              "unanswered"
+            ]
+          },
+          "description": "The department head's decision.",
+          "src": "says yes or no"
+        },
+        {
+          "name": "headNote",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the head wrote beside the decision.",
+          "src": "says yes or no"
+        },
+        {
+          "name": "financeVerdict",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no",
+              "unanswered"
+            ]
+          },
+          "description": "The Finance Director's decision.",
+          "src": "the Finance Director must also approve"
+        },
+        {
+          "name": "financeNote",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What was written beside the decision, a phone yes included.",
+          "src": "A phone yes is enough if the buyer writes it down."
+        },
+        {
+          "name": "why",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Why the approval is missing.",
+          "src": "A refusal means no order."
+        }
+      ],
+      "start": "HeadNeeded",
+      "steps": [
+        {
+          "id": "HeadNeeded",
+          "kind": "decision",
+          "description": "Find out whether the head's answer is needed, and by when.",
+          "outcome": "The total is under headApprovalFrom on `noHeadNeeded`; else the requester is the head on `ownYes`, the quote has an end date on `headByDate`, and it has none on `headAnyTime`.",
+          "src": "For 250 euros or more, the head of the requester's department says yes or no before the order goes out. Under 250 euros, no approval is needed.",
+          "reads": [
+            "total",
+            "isHead",
+            "lapseDate",
+            "headApprovalFrom"
+          ],
+          "writes": [
+            "headNote",
+            "remindAt",
+            "lapseAt"
+          ],
+          "next": {
+            "noHeadNeeded": "FinanceNeeded",
+            "ownYes": "FinanceNeeded",
+            "headByDate": "HeadDecide",
+            "headAnyTime": "HeadOpen"
+          },
+          "branches": [
+            {
+              "event": "noHeadNeeded",
+              "description": "The decision read the total under headApprovalFrom.",
+              "when": "double(params.total) < double(params.headApprovalFrom)",
+              "example": {
+                "total": 249
+              },
+              "set": {
+                "headNote": "\"not needed\""
+              }
+            },
+            {
+              "event": "ownYes",
+              "description": "The decision read the requester as head of the department.",
+              "when": "params.isHead",
+              "example": {
+                "total": 900,
+                "isHead": true
+              },
+              "set": {
+                "headNote": "\"their own request\""
+              }
+            },
+            {
+              "event": "headByDate",
+              "description": "The decision read an end date of the quote.",
+              "when": "params.lapseDate != \"\"",
+              "example": {
+                "total": 900,
+                "isHead": false,
+                "lapseDate": "2027-01-31"
+              },
+              "set": {
+                "remindAt": "((params.lapseDate.matches(\"^[0-9]{4}-[0-9]{2}-[0-9]{2}$\") ? [params.lapseDate].map(s, [int(s.split(\"-\")[0]), int(s.split(\"-\")[1]), int(s.split(\"-\")[2])]).map(d, [d[1] <= 2 ? d[0] - 1 : d[0], (d[1] + 9) % 12, d[2]]).map(d, 365 * d[0] + d[0] / 4 - d[0] / 100 + d[0] / 400 + (153 * d[1] + 2) / 5 + d[2] - 719469)[0] : 0) - 3) * 86400000",
+                "lapseAt": "((params.lapseDate.matches(\"^[0-9]{4}-[0-9]{2}-[0-9]{2}$\") ? [params.lapseDate].map(s, [int(s.split(\"-\")[0]), int(s.split(\"-\")[1]), int(s.split(\"-\")[2])]).map(d, [d[1] <= 2 ? d[0] - 1 : d[0], (d[1] + 9) % 12, d[2]]).map(d, 365 * d[0] + d[0] / 4 - d[0] / 100 + d[0] / 400 + (153 * d[1] + 2) / 5 + d[2] - 719469)[0] : 0) + 1) * 86400000"
+              }
+            },
+            {
+              "event": "headAnyTime",
+              "description": "The decision read no end date of a quote for a total that needs the head.",
+              "when": "true",
+              "example": {
+                "total": 250,
+                "isHead": false,
+                "lapseDate": ""
+              }
+            }
+          ],
+          "enters": {
+            "noHeadNeeded": "approval.headPassed",
+            "ownYes": "approval.headPassed"
+          }
+        },
+        {
+          "id": "HeadDecide",
+          "kind": "form",
+          "description": "Say yes or no to the request, whose quote has an end date.",
+          "outcome": "headVerdict holds what the department head decided.",
+          "src": "For 250 euros or more, the head of the requester's department says yes or no",
+          "reads": [
+            "question",
+            "lapseDate",
+            "remindAt"
+          ],
+          "writes": [
+            "headVerdict",
+            "headNote",
+            "why"
+          ],
+          "next": {
+            "headApproved": "FinanceNeeded",
+            "headRefused": "RecordNo",
+            "headReminded": "HeadReminded"
+          },
+          "acceptance": [
+            {
+              "says": "The department head said yes or no, or is reminded before the quote lapses.",
+              "by": "HeadDecide"
+            }
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "${params.question}\n\nThe quote holds until ${params.lapseDate}.",
+            "fields": [
+              {
+                "name": "verdict",
+                "type": "string",
+                "description": "Yes: it may be ordered. No: it may not.",
+                "enum": [
+                  "yes",
+                  "no"
+                ]
+              },
+              {
+                "name": "note",
+                "type": "string",
+                "description": "Anything to add.",
+                "required": false
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "headApproved",
+              "description": "The department head said yes.",
+              "when": "answer.verdict == \"yes\"",
+              "set": {
+                "headVerdict": "\"yes\"",
+                "headNote": "has(answer.note) ? trim(answer.note) : \"\""
+              }
+            },
+            {
+              "event": "headRefused",
+              "description": "The department head did not approve the purchase.",
+              "when": {
+                "verdict": "no"
+              },
+              "set": {
+                "headVerdict": "\"no\"",
+                "headNote": "has(answer.note) ? trim(answer.note) : \"\"",
+                "why": "\"The department head refused the request. \" + (has(answer.note) ? trim(answer.note) : \"\")"
+              }
+            },
+            {
+              "event": "headRefused",
+              "declined": true,
+              "description": "The department head did not approve the purchase.",
+              "set": {
+                "headVerdict": "\"unanswered\"",
+                "headNote": "\"\"",
+                "why": "\"The department head did not approve the request.\""
+              }
+            }
+          ],
+          "deadline": {
+            "at": "remindAt",
+            "event": "headReminded",
+            "description": "The time three days before the quote lapses came without an answer.",
+            "set": {
+              "headVerdict": "\"unanswered\"",
+              "headNote": "\"\""
+            }
+          },
+          "enters": {
+            "headApproved": "approval.headPassed",
+            "headRefused": "approval.refused"
+          },
+          "role": "department head",
+          "goal": "The buyer knows whether the purchase may go ahead."
+        },
+        {
+          "id": "HeadReminded",
+          "kind": "form",
+          "description": "Say yes or no to the request before its quote lapses.",
+          "outcome": "headVerdict holds what the department head decided, or unanswered when the quote lapsed.",
+          "src": "the buyer reminds the approver about 3 days before; if it lapses, the request is dropped",
+          "reads": [
+            "question",
+            "lapseDate",
+            "lapseAt"
+          ],
+          "writes": [
+            "headVerdict",
+            "headNote",
+            "why"
+          ],
+          "next": {
+            "headApproved": "FinanceNeeded",
+            "headRefused": "RecordNo",
+            "headLapsed": "RecordLapse"
+          },
+          "acceptance": [
+            {
+              "says": "The department head said yes or no before the quote lapsed, or the request is dropped.",
+              "by": "HeadReminded"
+            }
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "A reminder from the buyer: the quote lapses after ${params.lapseDate}, and the request is dropped then.\n\n${params.question}",
+            "fields": [
+              {
+                "name": "verdict",
+                "type": "string",
+                "description": "Yes: it may be ordered. No: it may not.",
+                "enum": [
+                  "yes",
+                  "no"
+                ]
+              },
+              {
+                "name": "note",
+                "type": "string",
+                "description": "Anything to add.",
+                "required": false
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "headApproved",
+              "description": "The department head said yes.",
+              "when": "answer.verdict == \"yes\"",
+              "set": {
+                "headVerdict": "\"yes\"",
+                "headNote": "has(answer.note) ? trim(answer.note) : \"\""
+              }
+            },
+            {
+              "event": "headRefused",
+              "description": "The department head did not approve the purchase.",
+              "when": {
+                "verdict": "no"
+              },
+              "set": {
+                "headVerdict": "\"no\"",
+                "headNote": "has(answer.note) ? trim(answer.note) : \"\"",
+                "why": "\"The department head refused the request. \" + (has(answer.note) ? trim(answer.note) : \"\")"
+              }
+            },
+            {
+              "event": "headRefused",
+              "declined": true,
+              "description": "The department head did not approve the purchase.",
+              "set": {
+                "headVerdict": "\"unanswered\"",
+                "headNote": "\"\"",
+                "why": "\"The department head did not approve the request.\""
+              }
+            }
+          ],
+          "deadline": {
+            "at": "lapseAt",
+            "event": "headLapsed",
+            "description": "The quote lapsed without an answer.",
+            "set": {
+              "headVerdict": "\"unanswered\"",
+              "headNote": "\"\"",
+              "why": "\"The quote lapsed before the department head answered.\""
+            }
+          },
+          "enters": {
+            "headApproved": "approval.headPassed",
+            "headRefused": "approval.refused",
+            "headLapsed": "approval.lapsed"
+          },
+          "role": "department head",
+          "goal": "The buyer knows whether the purchase may go ahead."
+        },
+        {
+          "id": "HeadOpen",
+          "kind": "form",
+          "description": "Say yes or no to the request; the buyer chases until there is an answer.",
+          "outcome": "headVerdict holds what the department head decided.",
+          "src": "No yes: no order.",
+          "reads": [
+            "question"
+          ],
+          "writes": [
+            "headVerdict",
+            "headNote",
+            "why"
+          ],
+          "next": {
+            "headApproved": "FinanceNeeded",
+            "headRefused": "RecordNo",
+            "headChased": "HeadOpen"
+          },
+          "acceptance": [
+            {
+              "says": "Nothing is ordered until the department head said yes.",
+              "by": "HeadOpen"
+            }
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "${params.question}\n\nThe buyer asks again every three days until you answer; nothing is ordered before.",
+            "fields": [
+              {
+                "name": "verdict",
+                "type": "string",
+                "description": "Yes: it may be ordered. No: it may not.",
+                "enum": [
+                  "yes",
+                  "no"
+                ]
+              },
+              {
+                "name": "note",
+                "type": "string",
+                "description": "Anything to add.",
+                "required": false
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "headApproved",
+              "description": "The department head said yes.",
+              "when": "answer.verdict == \"yes\"",
+              "set": {
+                "headVerdict": "\"yes\"",
+                "headNote": "has(answer.note) ? trim(answer.note) : \"\""
+              }
+            },
+            {
+              "event": "headRefused",
+              "description": "The department head did not approve the purchase.",
+              "when": {
+                "verdict": "no"
+              },
+              "set": {
+                "headVerdict": "\"no\"",
+                "headNote": "has(answer.note) ? trim(answer.note) : \"\"",
+                "why": "\"The department head refused the request. \" + (has(answer.note) ? trim(answer.note) : \"\")"
+              }
+            },
+            {
+              "event": "headRefused",
+              "declined": true,
+              "description": "The department head did not approve the purchase.",
+              "set": {
+                "headVerdict": "\"unanswered\"",
+                "headNote": "\"\"",
+                "why": "\"The department head did not approve the request.\""
+              }
+            }
+          ],
+          "deadline": {
+            "after": "3d",
+            "event": "headChased",
+            "description": "Three days passed without an answer.",
+            "set": {
+              "headVerdict": "\"unanswered\"",
+              "headNote": "\"\""
+            }
+          },
+          "enters": {
+            "headApproved": "approval.headPassed",
+            "headRefused": "approval.refused"
+          },
+          "role": "department head",
+          "goal": "The buyer knows whether the purchase may go ahead."
+        },
+        {
+          "id": "FinanceNeeded",
+          "kind": "decision",
+          "description": "Find out whether the Finance Director's answer is needed, and by when.",
+          "outcome": "The total is not above financeApprovalAbove on `noFinanceNeeded`; above it, the quote has an end date on `financeByDate` and none on `financeAnyTime`.",
+          "src": "Above 5,000 euros, the Finance Director must also approve before the order.",
+          "reads": [
+            "total",
+            "lapseDate",
+            "financeApprovalAbove"
+          ],
+          "writes": [
+            "financeNote",
+            "remindAt",
+            "lapseAt"
+          ],
+          "next": {
+            "noFinanceNeeded": "RecordYes",
+            "financeByDate": "FinanceDecide",
+            "financeAnyTime": "FinanceOpen"
+          },
+          "branches": [
+            {
+              "event": "noFinanceNeeded",
+              "description": "The decision read a total not above financeApprovalAbove.",
+              "when": "double(params.total) <= double(params.financeApprovalAbove)",
+              "example": {
+                "total": 5000
+              },
+              "set": {
+                "financeNote": "\"not needed\""
+              }
+            },
+            {
+              "event": "financeByDate",
+              "description": "The decision read an end date of the quote for a total above financeApprovalAbove.",
+              "when": "params.lapseDate != \"\"",
+              "example": {
+                "total": 8000,
+                "lapseDate": "2027-01-31"
+              },
+              "set": {
+                "remindAt": "((params.lapseDate.matches(\"^[0-9]{4}-[0-9]{2}-[0-9]{2}$\") ? [params.lapseDate].map(s, [int(s.split(\"-\")[0]), int(s.split(\"-\")[1]), int(s.split(\"-\")[2])]).map(d, [d[1] <= 2 ? d[0] - 1 : d[0], (d[1] + 9) % 12, d[2]]).map(d, 365 * d[0] + d[0] / 4 - d[0] / 100 + d[0] / 400 + (153 * d[1] + 2) / 5 + d[2] - 719469)[0] : 0) - 3) * 86400000",
+                "lapseAt": "((params.lapseDate.matches(\"^[0-9]{4}-[0-9]{2}-[0-9]{2}$\") ? [params.lapseDate].map(s, [int(s.split(\"-\")[0]), int(s.split(\"-\")[1]), int(s.split(\"-\")[2])]).map(d, [d[1] <= 2 ? d[0] - 1 : d[0], (d[1] + 9) % 12, d[2]]).map(d, 365 * d[0] + d[0] / 4 - d[0] / 100 + d[0] / 400 + (153 * d[1] + 2) / 5 + d[2] - 719469)[0] : 0) + 1) * 86400000"
+              }
+            },
+            {
+              "event": "financeAnyTime",
+              "description": "The decision read no end date of a quote for a total above financeApprovalAbove.",
+              "when": "true",
+              "example": {
+                "total": 5001,
+                "lapseDate": ""
+              }
+            }
+          ]
+        },
+        {
+          "id": "FinanceDecide",
+          "kind": "form",
+          "description": "Say yes or no to the request, whose quote has an end date.",
+          "outcome": "financeVerdict holds what the Finance Director decided.",
+          "src": "Above 5,000 euros, the Finance Director must also approve before the order.",
+          "reads": [
+            "question",
+            "lapseDate",
+            "remindAt"
+          ],
+          "writes": [
+            "financeVerdict",
+            "financeNote",
+            "why"
+          ],
+          "next": {
+            "financeApproved": "RecordYes",
+            "financeRefused": "RecordNo",
+            "financeReminded": "FinanceReminded"
+          },
+          "acceptance": [
+            {
+              "says": "The Finance Director said yes or no, or is reminded before the quote lapses.",
+              "by": "FinanceDecide"
+            }
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "${params.question}\n\nThe quote holds until ${params.lapseDate}.",
+            "fields": [
+              {
+                "name": "verdict",
+                "type": "string",
+                "description": "Yes: it may be ordered. No: it may not.",
+                "enum": [
+                  "yes",
+                  "no"
+                ]
+              },
+              {
+                "name": "byPhone",
+                "type": "boolean",
+                "description": "Tick it when the buyer writes down a yes given by phone.",
+                "example": false
+              },
+              {
+                "name": "note",
+                "type": "string",
+                "description": "Anything to add; for a phone yes, who said it and when.",
+                "required": false
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "financeApproved",
+              "description": "The Finance Director said yes.",
+              "when": "answer.verdict == \"yes\" && (!answer.byPhone || (has(answer.note) && trim(answer.note) != \"\"))",
+              "set": {
+                "financeVerdict": "\"yes\"",
+                "financeNote": "(answer.byPhone ? \"By phone, written down by the buyer: \" : \"\") + (has(answer.note) ? trim(answer.note) : \"\")"
+              },
+              "message": "Write down who gave the phone yes and when."
+            },
+            {
+              "event": "financeRefused",
+              "description": "The Finance Director did not approve the purchase.",
+              "when": {
+                "verdict": "no"
+              },
+              "set": {
+                "financeVerdict": "\"no\"",
+                "financeNote": "(answer.byPhone ? \"By phone, written down by the buyer: \" : \"\") + (has(answer.note) ? trim(answer.note) : \"\")",
+                "why": "\"The Finance Director refused the request. \" + (has(answer.note) ? trim(answer.note) : \"\")"
+              }
+            },
+            {
+              "event": "financeRefused",
+              "declined": true,
+              "description": "The Finance Director did not approve the purchase.",
+              "set": {
+                "financeVerdict": "\"unanswered\"",
+                "financeNote": "\"\"",
+                "why": "\"The Finance Director did not approve the request.\""
+              }
+            }
+          ],
+          "deadline": {
+            "at": "remindAt",
+            "event": "financeReminded",
+            "description": "The time three days before the quote lapses came without an answer.",
+            "set": {
+              "financeVerdict": "\"unanswered\"",
+              "financeNote": "\"\""
+            }
+          },
+          "enters": {
+            "financeRefused": "approval.refused"
+          },
+          "role": "finance director",
+          "goal": "The buyer knows whether the purchase may go ahead.",
+          "also": [
+            "buyer"
+          ]
+        },
+        {
+          "id": "FinanceReminded",
+          "kind": "form",
+          "description": "Say yes or no to the request before its quote lapses.",
+          "outcome": "financeVerdict holds what the Finance Director decided, or unanswered when the quote lapsed.",
+          "src": "the buyer reminds the approver about 3 days before; if it lapses, the request is dropped",
+          "reads": [
+            "question",
+            "lapseDate",
+            "lapseAt"
+          ],
+          "writes": [
+            "financeVerdict",
+            "financeNote",
+            "why"
+          ],
+          "next": {
+            "financeApproved": "RecordYes",
+            "financeRefused": "RecordNo",
+            "financeLapsed": "RecordLapse"
+          },
+          "acceptance": [
+            {
+              "says": "The Finance Director said yes or no before the quote lapsed, or the request is dropped.",
+              "by": "FinanceReminded"
+            }
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "A reminder from the buyer: the quote lapses after ${params.lapseDate}, and the request is dropped then.\n\n${params.question}",
+            "fields": [
+              {
+                "name": "verdict",
+                "type": "string",
+                "description": "Yes: it may be ordered. No: it may not.",
+                "enum": [
+                  "yes",
+                  "no"
+                ]
+              },
+              {
+                "name": "byPhone",
+                "type": "boolean",
+                "description": "Tick it when the buyer writes down a yes given by phone.",
+                "example": false
+              },
+              {
+                "name": "note",
+                "type": "string",
+                "description": "Anything to add; for a phone yes, who said it and when.",
+                "required": false
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "financeApproved",
+              "description": "The Finance Director said yes.",
+              "when": "answer.verdict == \"yes\" && (!answer.byPhone || (has(answer.note) && trim(answer.note) != \"\"))",
+              "set": {
+                "financeVerdict": "\"yes\"",
+                "financeNote": "(answer.byPhone ? \"By phone, written down by the buyer: \" : \"\") + (has(answer.note) ? trim(answer.note) : \"\")"
+              },
+              "message": "Write down who gave the phone yes and when."
+            },
+            {
+              "event": "financeRefused",
+              "description": "The Finance Director did not approve the purchase.",
+              "when": {
+                "verdict": "no"
+              },
+              "set": {
+                "financeVerdict": "\"no\"",
+                "financeNote": "(answer.byPhone ? \"By phone, written down by the buyer: \" : \"\") + (has(answer.note) ? trim(answer.note) : \"\")",
+                "why": "\"The Finance Director refused the request. \" + (has(answer.note) ? trim(answer.note) : \"\")"
+              }
+            },
+            {
+              "event": "financeRefused",
+              "declined": true,
+              "description": "The Finance Director did not approve the purchase.",
+              "set": {
+                "financeVerdict": "\"unanswered\"",
+                "financeNote": "\"\"",
+                "why": "\"The Finance Director did not approve the request.\""
+              }
+            }
+          ],
+          "deadline": {
+            "at": "lapseAt",
+            "event": "financeLapsed",
+            "description": "The quote lapsed without an answer.",
+            "set": {
+              "financeVerdict": "\"unanswered\"",
+              "financeNote": "\"\"",
+              "why": "\"The quote lapsed before the Finance Director answered.\""
+            }
+          },
+          "enters": {
+            "financeRefused": "approval.refused",
+            "financeLapsed": "approval.lapsed"
+          },
+          "role": "finance director",
+          "goal": "The buyer knows whether the purchase may go ahead.",
+          "also": [
+            "buyer"
+          ]
+        },
+        {
+          "id": "FinanceOpen",
+          "kind": "form",
+          "description": "Say yes or no to the request; the buyer chases until there is an answer.",
+          "outcome": "financeVerdict holds what the Finance Director decided.",
+          "src": "Without an answer, the buyer chases and does not order.",
+          "reads": [
+            "question"
+          ],
+          "writes": [
+            "financeVerdict",
+            "financeNote",
+            "why"
+          ],
+          "next": {
+            "financeApproved": "RecordYes",
+            "financeRefused": "RecordNo",
+            "financeChased": "FinanceOpen"
+          },
+          "acceptance": [
+            {
+              "says": "Nothing is ordered until the Finance Director said yes.",
+              "by": "FinanceOpen"
+            }
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "${params.question}\n\nThe buyer asks again every three days until you answer; nothing is ordered before.",
+            "fields": [
+              {
+                "name": "verdict",
+                "type": "string",
+                "description": "Yes: it may be ordered. No: it may not.",
+                "enum": [
+                  "yes",
+                  "no"
+                ]
+              },
+              {
+                "name": "byPhone",
+                "type": "boolean",
+                "description": "Tick it when the buyer writes down a yes given by phone.",
+                "example": false
+              },
+              {
+                "name": "note",
+                "type": "string",
+                "description": "Anything to add; for a phone yes, who said it and when.",
+                "required": false
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "financeApproved",
+              "description": "The Finance Director said yes.",
+              "when": "answer.verdict == \"yes\" && (!answer.byPhone || (has(answer.note) && trim(answer.note) != \"\"))",
+              "set": {
+                "financeVerdict": "\"yes\"",
+                "financeNote": "(answer.byPhone ? \"By phone, written down by the buyer: \" : \"\") + (has(answer.note) ? trim(answer.note) : \"\")"
+              },
+              "message": "Write down who gave the phone yes and when."
+            },
+            {
+              "event": "financeRefused",
+              "description": "The Finance Director did not approve the purchase.",
+              "when": {
+                "verdict": "no"
+              },
+              "set": {
+                "financeVerdict": "\"no\"",
+                "financeNote": "(answer.byPhone ? \"By phone, written down by the buyer: \" : \"\") + (has(answer.note) ? trim(answer.note) : \"\")",
+                "why": "\"The Finance Director refused the request. \" + (has(answer.note) ? trim(answer.note) : \"\")"
+              }
+            },
+            {
+              "event": "financeRefused",
+              "declined": true,
+              "description": "The Finance Director did not approve the purchase.",
+              "set": {
+                "financeVerdict": "\"unanswered\"",
+                "financeNote": "\"\"",
+                "why": "\"The Finance Director did not approve the request.\""
+              }
+            }
+          ],
+          "deadline": {
+            "after": "3d",
+            "event": "financeChased",
+            "description": "Three days passed without an answer.",
+            "set": {
+              "financeVerdict": "\"unanswered\"",
+              "financeNote": "\"\""
+            }
+          },
+          "enters": {
+            "financeRefused": "approval.refused"
+          },
+          "role": "finance director",
+          "goal": "The buyer knows whether the purchase may go ahead.",
+          "also": [
+            "buyer"
+          ]
+        },
+        {
+          "id": "RecordYes",
+          "kind": "write",
+          "description": "Hand back that every needed yes is there, with the approvers' notes.",
+          "outcome": "The shared approval file says that every needed yes is there, with the approvers' notes.",
+          "src": "Once the needed approvals are in",
+          "reads": [
+            "about",
+            "headNote",
+            "financeNote"
+          ],
+          "next": {
+            "approved": "approved"
+          },
+          "files": [
+            {
+              "path": "approvals/${slug(params.about)}.md",
+              "content": "Department head: ${vars.headNote == \"\" ? \"yes\" : vars.headNote}. Finance Director: ${vars.financeNote == \"\" ? \"yes\" : vars.financeNote}.",
+              "shared": true,
+              "description": "Whether every needed approval was given, and why not."
+            }
+          ],
+          "event": "approved",
+          "eventDescription": "The handler wrote the answer to the shared data.",
+          "enters": {
+            "approved": "approval.given"
+          }
+        },
+        {
+          "id": "RecordNo",
+          "kind": "write",
+          "description": "Hand back that an approver did not approve, and why.",
+          "outcome": "The shared approval file says that an approver did not approve, and why.",
+          "src": "A refusal means no order.",
+          "reads": [
+            "about",
+            "why"
+          ],
+          "next": {
+            "refused": "refused"
+          },
+          "files": [
+            {
+              "path": "approvals/${slug(params.about)}.md",
+              "content": "Refused. ${vars.why}",
+              "shared": true,
+              "description": "Whether every needed approval was given, and why not."
+            }
+          ],
+          "event": "refused",
+          "eventDescription": "The handler wrote the answer to the shared data."
+        },
+        {
+          "id": "RecordLapse",
+          "kind": "write",
+          "description": "Hand back that the quote lapsed before the answer.",
+          "outcome": "The shared approval file says that the quote lapsed before the answer.",
+          "src": "if it lapses, the request is dropped",
+          "reads": [
+            "about",
+            "why"
+          ],
+          "next": {
+            "lapsed": "lapsed"
+          },
+          "files": [
+            {
+              "path": "approvals/${slug(params.about)}.md",
+              "content": "Lapsed. ${vars.why}",
+              "shared": true,
+              "description": "Whether every needed approval was given, and why not."
+            }
+          ],
+          "event": "lapsed",
+          "eventDescription": "The handler wrote the answer to the shared data."
+        }
+      ],
+      "phases": [
+        {
+          "id": "HeadApproval",
+          "description": "Get the department head's yes or no where the total needs it.",
+          "outcome": "headNote holds the head's word, or why the refusal or lapse.",
+          "goal": "The purchase has its department behind it.",
+          "acceptance": [
+            {
+              "says": "A total from headApprovalFrom up goes on only with the head's yes.",
+              "by": "HeadNeeded"
+            }
+          ],
+          "steps": [
+            "HeadNeeded",
+            "HeadDecide",
+            "HeadReminded",
+            "HeadOpen"
+          ],
+          "src": "Department head's approval."
+        },
+        {
+          "id": "FinanceApproval",
+          "description": "Get the Finance Director's yes or no where the total needs it.",
+          "outcome": "financeNote holds the Finance Director's word, or why the refusal or lapse.",
+          "goal": "A large purchase has the Finance Director behind it.",
+          "acceptance": [
+            {
+              "says": "A total above financeApprovalAbove goes on only with the Finance Director's yes.",
+              "by": "FinanceNeeded"
+            }
+          ],
+          "steps": [
+            "FinanceNeeded",
+            "FinanceDecide",
+            "FinanceReminded",
+            "FinanceOpen"
+          ],
+          "src": "Finance Director's approval."
+        }
+      ],
+      "ends": [
+        {
+          "event": "approved",
+          "description": "Every needed approval was given.",
+          "success": true,
+          "src": "Once the needed approvals are in"
+        },
+        {
+          "event": "refused",
+          "description": "An approver did not approve.",
+          "success": false,
+          "src": "A refusal means no order."
+        },
+        {
+          "event": "lapsed",
+          "description": "The quote lapsed before an approver answered.",
+          "success": false,
+          "src": "if it lapses, the request is dropped"
+        }
+      ],
+      "entities": [
+        {
+          "id": "approval",
+          "description": "The approval of one total.",
+          "src": "the needed approvals",
+          "states": [
+            {
+              "id": "asked",
+              "fact": "The total waits for its approvals.",
+              "src": "says yes or no"
+            },
+            {
+              "id": "headPassed",
+              "fact": "The head's yes is there where it is needed.",
+              "src": "Department head's approval."
+            },
+            {
+              "id": "given",
+              "fact": "Every needed yes is there.",
+              "src": "Once the needed approvals are in"
+            },
+            {
+              "id": "refused",
+              "fact": "An approver did not approve.",
+              "src": "A refusal means no order."
+            },
+            {
+              "id": "lapsed",
+              "fact": "The quote lapsed before the answer.",
+              "src": "if it lapses"
+            }
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "name": "approvals/${slug(params.about)}.md",
+          "src": "the needed approvals"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "i1",
+      "question": "Many steps are marked \"seen, not settled\", for example that a refused request ends there, or that Accounts Payable asks the buyer about differences above 20 euros. Should the workflow follow these steps as rules, just as they are written?",
+      "default": "Yes. Every step marked \"seen, not settled\" is followed as written, unless another answer here changes it.",
+      "src": "Refused: the buyer tells the requester, and it ends there (seen, not settled)."
+    },
+    {
+      "id": "i2",
+      "question": "Someone requests 30 chairs at 200 euros each. Is it the unit price (200, no approval) or the total of the request (6,000, both approvals) that is compared with the 250 and 5,000 euro limits?",
+      "default": "The total of the request: quantity times unit price, summed over all its items. 250 euros exactly needs the department head; 5,000 euros exactly does not need the Finance Director.",
+      "src": "For 250 euros or more, the head of the requester's department says yes or no before the order goes out."
+    },
+    {
+      "id": "i3",
+      "question": "A department head needs 400 euros of goods for their own department and sends the request themselves. Who approves it?",
+      "default": "Their own request counts as the department head's yes; nobody else is asked. Above 5,000 euros the Finance Director still has to approve.",
+      "src": "the head of the requester's department says yes or no before the order goes out"
+    },
+    {
+      "id": "i4",
+      "question": "A 900 euro request has waited two weeks for the department head, and there is no quote with an end date. Does the buyer keep chasing, or is the request dropped at some point?",
+      "default": "The buyer keeps chasing and does not order. The request stays open until the department head answers or the requester withdraws it; if withdrawn, it ends as dropped.",
+      "src": "No yes: no order."
+    },
+    {
+      "id": "i5",
+      "question": "The department head has approved an 8,000 euro request, but the Finance Director has not answered and the supplier's quote lapses. Is the request dropped, as it is when the department head is late?",
+      "default": "Yes. The buyer reminds the Finance Director about 3 days before the quote lapses; if it lapses without an answer, the request is dropped and the requester is told. Without a quote end date, the buyer keeps chasing.",
+      "src": "Without an answer, the buyer chases and does not order."
+    },
+    {
+      "id": "i6",
+      "question": "The order is sent, and the supplier replies that they cannot deliver, or still gives no date after being chased. What does the buyer do?",
+      "default": "If the supplier cannot deliver, the buyer cancels the order, tells the requester and Accounts Payable, and closes it; buying elsewhere is a new request. If the supplier stays silent, the buyer chases again every 4 working days and may cancel alone at any of those points.",
+      "src": "If there is no answer within about 4 working days, the buyer chases (seen, not settled)."
+    },
+    {
+      "id": "i7",
+      "question": "An order was approved at 4,800 euros, and the supplier answers that the price is now 5,300 euros. May the buyer accept, or does it need approval again?",
+      "default": "The buyer either cancels or has the new total approved by everyone its amount requires, here the department head and the Finance Director, before accepting it. If refused, the order is cancelled.",
+      "src": "Once the needed approvals are in, the buyer sends the supplier the order with order number, quantity and price"
+    },
+    {
+      "id": "i8",
+      "question": "Ten pieces are more than 10 working days late and the buyer decides to wait. When is the decision taken again if they still do not come?",
+      "default": "The buyer agrees a new promised date with the supplier. If the pieces are more than 10 working days past that date, the buyer decides again to wait or cancel, as often as needed.",
+      "src": "Once the rest is more than 10 working days past its promised date, the buyer decides to wait or cancel."
+    },
+    {
+      "id": "i9",
+      "question": "An invoice is 80 euros higher than the order, and Accounts Payable asks the buyer. What can the buyer decide, and what happens to the invoice until then?",
+      "default": "The invoice stays on hold until the buyer answers. The buyer alone either accepts the difference, and it is paid, or rejects it, and it stays on hold until the supplier sends a corrected invoice or a credit, which is checked again.",
+      "src": "Above 20 euros, Accounts Payable asks the buyer (seen, not settled)."
+    },
+    {
+      "id": "i10",
+      "question": "All pieces have arrived, but the supplier has not sent an invoice for some of them. May the buyer close the order?",
+      "default": "No. The order stays open until invoices cover every piece received and not credited, and all of them are paid. An order cancelled in full with nothing invoiced can be closed at once.",
+      "src": "every ordered piece has been received, cancelled or credited **and** every invoice is paid"
+    }
+  ],
+  "answers": [
+    {
+      "id": "i1",
+      "question": "Many steps are marked \"seen, not settled\", for example that a refused request ends there, or that Accounts Payable asks the buyer about differences above 20 euros. Should the workflow follow these steps as rules, just as they are written?",
+      "answer": "A refusal by the head or the Finance Director ending the purchase is a rule, and differences up to 20 euros are paid without asking. I wouldn't make everything marked \"seen, not settled\" a rule wholesale: follow it as written for now, unless I tell you otherwise on a particular step.",
+      "kind": "owner",
+      "applied": "Every marked step is modelled as written (Refuse, GoodsIn, AskRest, AskBuyer, TellPaid and the others); this is provisional for each until the owner rules on it."
+    },
+    {
+      "id": "i2",
+      "question": "Someone requests 30 chairs at 200 euros each. Is it the unit price (200, no approval) or the total of the request (6,000, both approvals) that is compared with the 250 and 5,000 euro limits?",
+      "answer": "I do not know, but let us compare the total of the request (quantity times price, all items) with both limits, so those chairs need both approvals.",
+      "kind": "owner",
+      "applied": "AskGoods and AddItem sum total; Approvals/HeadNeeded and Approvals/FinanceNeeded compare it."
+    },
+    {
+      "id": "i3",
+      "question": "A department head needs 400 euros of goods for their own department and sends the request themselves. Who approves it?",
+      "answer": "I do not know, but let us count the head's own request as their yes, with the Finance Director still approving above 5,000 euros.",
+      "kind": "owner",
+      "applied": "Approvals/HeadNeeded.ownYes; Approvals/FinanceNeeded still applies."
+    },
+    {
+      "id": "i4",
+      "question": "A 900 euro request has waited two weeks for the department head, and there is no quote with an end date. Does the buyer keep chasing, or is the request dropped at some point?",
+      "answer": "I do not know, but let us keep chasing and not order until the head answers or the requester withdraws it.",
+      "kind": "owner",
+      "applied": "Approvals/HeadOpen asks again every three days; the process's cancel lets the requester withdraw."
+    },
+    {
+      "id": "i5",
+      "question": "The department head has approved an 8,000 euro request, but the Finance Director has not answered and the supplier's quote lapses. Is the request dropped, as it is when the department head is late?",
+      "answer": "I do not know, but let us remind the Finance Director before the quote lapses, and if it lapses anyway, drop the request and tell the requester.",
+      "kind": "owner",
+      "applied": "Approvals/FinanceDecide, Approvals/FinanceReminded, HowEnded and Drop."
+    },
+    {
+      "id": "i6",
+      "question": "The order is sent, and the supplier replies that they cannot deliver, or still gives no date after being chased. What does the buyer do?",
+      "answer": "The rule is that with no confirmation after 3 working days, not 4, the buyer asks the supplier again. For a supplier who can't deliver or stays silent I do not know, but let us have the buyer keep chasing a silent one, and cancel and tell the requester and Accounts Payable when needed.",
+      "kind": "owner",
+      "applied": "SupplierConfirms' three-day deadline, ChaseDate and CancelRest."
+    },
+    {
+      "id": "i7",
+      "question": "An order was approved at 4,800 euros, and the supplier answers that the price is now 5,300 euros. May the buyer accept, or does it need approval again?",
+      "answer": "I do not know, but let us get the new total approved by everyone it now requires before accepting, here including the Finance Director, and cancel if either says no.",
+      "kind": "owner",
+      "applied": "The phase NewPrice: AskPriceApprovals starts the same Approvals on the new total, and CancelRest follows a no."
+    },
+    {
+      "id": "i8",
+      "question": "Ten pieces are more than 10 working days late and the buyer decides to wait. When is the decision taken again if they still do not come?",
+      "answer": "I do not know, but let us get a new promised date from the supplier and have the buyer decide again once that is more than 10 working days overdue.",
+      "kind": "owner",
+      "applied": "LateRest.waited sets a new promised date; GoodsIn's deadline brings LateRest back."
+    },
+    {
+      "id": "i9",
+      "question": "An invoice is 80 euros higher than the order, and Accounts Payable asks the buyer. What can the buyer decide, and what happens to the invoice until then?",
+      "answer": "I do not know, but let us hold the invoice until the buyer either accepts the difference, so it gets paid, or rejects it and gets a corrected invoice or credit from the supplier.",
+      "kind": "owner",
+      "applied": "AskBuyer; a refused invoice waits in rejected until Invoice brings a corrected one or a credit."
+    },
+    {
+      "id": "i10",
+      "question": "All pieces have arrived, but the supplier has not sent an invoice for some of them. May the buyer close the order?",
+      "answer": "I do not know, but let us keep it open until every received piece that isn't credited has been invoiced and those invoices are paid.",
+      "kind": "owner",
+      "applied": "Open.invoiceOpen keeps the order open until received pieces are matched and paid."
+    }
+  ],
+  "departures": [
+    {
+      "what": "Working days are counted without holidays: the chase comes 3 calendar days after the order, and 10 working days are two weeks",
+      "why": "The model's timers know no working calendar; the buyer may decline a chase that falls on a weekend.",
+      "src": "within about 4 working days"
+    },
+    {
+      "what": "One invoice is checked at a time; a further one waits while one is on hold",
+      "why": "The model follows one invoice in hand; invoices already cleared for payment do not block it.",
+      "src": "sometimes one per delivery"
+    },
+    {
+      "what": "The two working days for the order and the next working day for asking the supplier are shown, not enforced",
+      "why": "The source names no consequence when they pass.",
+      "src": "the same day or within two working days"
+    },
+    {
+      "what": "Pieces are counted over all items together",
+      "why": "The model keeps one count; which item is short is for the buyer and Accounts Payable to see from the item list.",
+      "src": "every ordered piece"
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "The run writes the order sheet, the calendar and the notices in the buyer's and Accounts Payable's name",
+      "why": "They follow from what those people decided.",
+      "src": "the buyer tells the requester"
+    },
+    {
+      "what": "Approvers are asked again every three days where the source gives no interval",
+      "why": "The source says the buyer chases, not how often.",
+      "src": "the buyer chases and does not order"
+    },
+    {
+      "what": "The requester may withdraw until the order is being sent, also while the Finance Director decides",
+      "why": "The owner allows it while the head decides; before the order nothing outside has happened."
+    },
+    {
+      "what": "Missing pieces keep the promised date of the order until the buyer agrees a new one",
+      "why": "Otherwise a late rest would never reach the buyer's decision.",
+      "src": "past its promised date"
+    },
+    {
+      "what": "The copy to the head of the department is a line in the request form",
+      "why": "The head is asked to decide where the total needs it; otherwise the copy asks for nothing.",
+      "src": "copying the head of their department"
+    },
+    {
+      "what": "An invoice held beyond its planned run is paid in a later Thursday run with the hold as the reason",
+      "why": "A hold stays even if the due date passes.",
+      "src": "A hold under step 8 stays even if the due date passes."
+    }
+  ]
+}

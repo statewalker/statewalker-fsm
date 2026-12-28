@@ -43,9 +43,11 @@ export type Move = {
   instance: string;
   /** The fact it plays; none for one the driver assumed or a timer. */
   fact?: Fact;
-  kind: "fact" | "assumed" | "time";
+  kind: "fact" | "assumed" | "time" | "route";
   /** Played after a later fact had been: it came true in another order than the process has. */
   outOfOrder?: boolean;
+  /** A wait or deadline ended before its time, because a fact shows that people went on */
+  early?: string;
   /** Past the form's own deadline. */
   late?: string;
   /** Fields the form demands and no fact gives. */
@@ -66,15 +68,21 @@ export type Followed = {
 
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const actor = { kind: "person" as const, id: "follow" };
-const IDLE = 80;
+const IDLE = 20;
 
 /** The model as a graph: every step's ways on, with what each costs to assume. */
 type Way = { event: string; to: string; kind: "answer" | "decline" | "timer" | "auto"; answer?: Json };
 export class Graph {
   readonly steps = new Map<string, { process: string; step: Json; ways: Way[] }>();
   readonly processes: Json[];
+  /** Step → the steps that ask the same person for the same thing (a first asking, a reminder): a fact fits any of them */
+  readonly same = new Map<string, string[]>();
+  /** The variables that hold the day of a wait or a deadline */
+  readonly dayCells: string[];
   constructor(model: Json) {
     this.processes = model.processes;
+    this.dayCells = [...new Set<string>(model.processes.flatMap((p: Json) => p.steps.map((s: Json) => (s.wait ?? s.deadline)?.at).filter(Boolean)))];
+    for (const group of sameActs(model)) for (const s of group) this.same.set(s, group);
     for (const p of model.processes) {
       const phases = new Map<string, string>((p.phases ?? []).map((x: Json) => [x.id, x.steps[0]]));
       for (const s of p.steps) {
@@ -113,18 +121,42 @@ export class Graph {
   }
 }
 
+/** Steps of one process with the same role and the same answers are one act, whatever the clock made of them */
+export function sameActs(model: Json): string[][] {
+  const groups = new Map<string, string[]>();
+  for (const p of model.processes)
+    for (const s of p.steps.filter((x: Json) => x.kind === "form")) {
+      const answers = s.answers.filter((a: Json) => !a.declined).map((a: Json) => a.event).sort();
+      const key = JSON.stringify([p.name, s.role, answers]);
+      groups.set(key, [...(groups.get(key) ?? []), s.id]);
+    }
+  return [...groups.values()];
+}
+
 export async function library(dir: string) {
   const built = await buildLibrary(await readLibrary(dir), { bundler: nodeBundler() });
   if (!built.valid) throw new Error(built.issues.map((i) => i.message).join("\n"));
   return built.bundles;
 }
 
+/** What the driver writes into a form where no fact says it, from the case's own variables */
+export type Assume = (step: string, event: string, vars: Json, fact?: Fact) => Json;
+
+export type Hints = {
+  parameters?: Json;
+  /** Steps nobody would report: passed by themselves */
+  silent?: string[];
+  /** Answers that only lead on to another step: given on the way to a fact */
+  routes?: Record<string, string[]>;
+  assume?: Assume;
+};
+
 export async function follow(
   model: Json,
   bundles: Json,
   all: Fact[],
   until: string,
-  { parameters = {}, silent = [] }: { parameters?: Json; silent?: string[] } = {},
+  { parameters = {}, silent = [], routes = {}, assume = () => ({}) }: Hints = {},
 ): Promise<Followed> {
   const graph = new Graph(model);
   const root = model.processes[0];
@@ -134,7 +166,7 @@ export async function follow(
   try {
     await host.publish(bundles);
     const run = await host.start(root.name, { parameters });
-    return await play(host, run, clock, graph, silent, corrected(all), until);
+    return await play(host, run, clock, graph, { silent, routes, assume }, corrected(all), until);
   } finally {
     await host.close();
     rmSync(home, { recursive: true, force: true });
@@ -160,7 +192,7 @@ async function play(
   run: HostedRun,
   clock: ReturnType<typeof manualClock>,
   graph: Graph,
-  silent: string[],
+  { silent, routes, assume }: Required<Omit<Hints, "parameters">>,
   facts: Fact[],
   until: string,
 ): Promise<Followed> {
@@ -174,7 +206,23 @@ async function play(
   let end = "";
   let fault: string | undefined;
   const settle = async () => {
-    ended = (await run.settle({ idle: IDLE })) === "ended";
+    // the host calls a run quiet after a time without news. That is a guess under load, so the places are asked too:
+    // a run rests only when every living instance is at a form that is open, a wait, or children at work
+    for (let n = 0; n < 300; n++) {
+      ended = (await run.settle({ idle: IDLE })) === "ended";
+      if (ended) break;
+      const all = (await host.api.instances(actor, run.id)).filter((i) => i.status === "running");
+      const open = run.openRequests();
+      const rests = all.every((i) => {
+        const step = i.machine.path.at(-1) as string;
+        const kind = graph.steps.get(step)?.step.kind;
+        if (kind === "form") return open.some((o) => o.instance === i.instance && o.state.split("/").at(-1) === step);
+        if (kind === "spawn") return all.some((c) => c.instance.startsWith(`${i.instance}.`));
+        return kind === "wait";
+      });
+      if (all.length && rests) break;
+      await new Promise((r) => setTimeout(r, 10));
+    }
     if (ended) end = String((await run.handle.finished).event ?? "failed");
   };
   await settle();
@@ -204,8 +252,8 @@ async function play(
     return out;
   };
   /** The value of a form for one of its answers, from what is known; what is missing is filled and named. */
-  const valueOf = (step: Json, a: Json, f?: Fact) => {
-    const known: Json = { ...(f?.values ?? {}) };
+  const valueOf = (step: Json, a: Json, vars: Json, f?: Fact) => {
+    const known: Json = { ...assume(step.id, a.event, vars, f), ...(f?.values ?? {}) };
     const filled: string[] = [];
     const value: Json = {};
     const fixed: Json = {};
@@ -245,6 +293,7 @@ async function play(
       }
     else {
       Object.assign(value, fixed);
+      if (step.form.kind === "choice" && !value.choice) value.choice = step.form.options[0].value ?? step.form.options[0].name ?? step.form.options[0].id;
       value.comment = known.comment || f?.what || "assumed";
     }
     return { value, filled };
@@ -254,15 +303,17 @@ async function play(
     const g = graph.steps.get(step)!;
     const a = g.ways.find((w) => w.event === event && w.answer)?.answer;
     if (!a) return;
-    const { value, filled } = valueOf(g.step, a, f);
+    const { value, filled } = valueOf(g.step, a, (await instances()).find((i) => i.instance === r.instance)?.variables ?? {}, f);
     // an assumed answer may leave out words, never make up a day or a number others are worked out from
-    if (!f && filled.some((x) => g.step.form.fields.find((y: Json) => y.name === x && (y.format === "date" || y.type !== "string")))) return;
+    if (!f && filled.some((x) => g.step.form.fields.find((y: Json) => y.name === x && (y.format === "date" || ["number", "integer"].includes(y.type))))) return;
     if (f) {
-      // the clock follows the facts, and never into a timer
-      const t = Math.min(Date.parse(`${f.happened}T12:00:00Z`), (clock.alarm ?? Infinity) - 1);
+      // the clock follows the facts, but never past a day some step waits for, now or later: a step entered after its
+      // day is left at once, and the fact that answers it finds it closed
+      const days = (await instances()).flatMap((i) => (i.status === "running" ? graph.dayCells.map((c) => Number((i.variables as Json)[c])).filter((x) => x > 0) : []));
+      const t = Math.min(Date.parse(`${f.happened}T12:00:00Z`), (clock.alarm ?? Infinity) - 1, ...days.map((x) => x - 1));
       if (t > clock.now()) clock.set(t);
     }
-    const o = await run.answer(r.surface, (a.declined ? { action: "decline" } : { action: "accept", value }) as Json);
+    const o = await run.answer(r.surface, (a.declined ? { action: "decline", reason: f?.what ?? "nothing more to say" } : { action: "accept", value }) as Json);
     if (!o.accepted) return;
     await settle();
     // asked again: the form took it, the process did not
@@ -279,6 +330,24 @@ async function play(
     await settle();
     return ok !== false;
   };
+  /** One answer that leads from a shared step to the fact's own */
+  const route = async (f: Fact) => {
+    const targets = graph.same.get(f.step) ?? [];
+    if (forms().some((r) => targets.includes(stepOf(r)))) return false;
+    for (const r of forms())
+      for (const event of routes[stepOf(r)] ?? []) {
+        const way = graph.steps.get(stepOf(r))!.ways.find((w) => w.event === event);
+        const token = `${f.id}>${event}@${moves.length}`;
+        if (!way || !targets.includes(way.to) || refused.has(token)) continue;
+        refused.add(token);
+        const m = await answer(r, event);
+        if (m) {
+          moves.push({ ...m, kind: "route" });
+          return true;
+        }
+      }
+    return false;
+  };
   const refused = new Set<string>();
   let newest = "";
   /** Plays the earliest fact whose step is open */
@@ -294,13 +363,18 @@ async function play(
         return true;
       }
       const places0 = await places();
-      for (const r of forms().filter((x) => stepOf(x) === f.step)) {
+      if (await route(f)) return playOne();
+      for (const r of forms().filter((x) => (graph.same.get(f.step) ?? []).includes(stepOf(x)))) {
         const token = `${f.id}@${moves.length}`;
         if (refused.has(token)) continue;
         const due = places0.find((p) => p.instance === r.instance)?.at;
         const m = await answer(r, f.answer, f);
         if (!m) {
           refused.add(token);
+          // led here for nothing: back
+          const way = moves.at(-1)?.kind === "route" && graph.steps.get(stepOf(r))!.ways.find((w) => w.kind === "decline");
+          const back = way && (await answer(r, way.event));
+          if (back) moves.push({ ...back, kind: "route" });
           continue;
         }
         if (f.happened < newest) m.outOfOrder = true;
@@ -318,7 +392,12 @@ async function play(
   const goal = (p: { instance: string; step: string }, target: string, all: { instance: string; step: string }[]): [string, number] => {
     const here = graph.steps.get(p.step)!.process;
     const t = graph.steps.get(target)?.process;
-    if (here === t) return [target, graph.far(p.step, target)];
+    if (here === t)
+      return (graph.same.get(target) ?? [target]).map((s): [string, number] => [s, graph.far(p.step, s)]).sort((a, b) => a[1] - b[1])[0];
+    // in the parent, for a step of a child not started yet
+    const spawns = graph.processes.find((x) => x.name === here)!.steps.filter((s: Json) => s.spawn?.process === t);
+    const start = spawns.map((s: Json): [string, number] => [s.id, graph.far(p.step, s.id)]).sort((a: Json, b: Json) => a[1] - b[1])[0];
+    if (start) return start;
     // in a child, for a step of its parent: the end that lets the parent go on towards it
     const parent = all.find((x) => x.instance === parentOf(p.instance));
     if (!parent) return ["", Infinity];
@@ -350,24 +429,24 @@ async function play(
       for (const { p, to } of near) {
         const g = graph.steps.get(p.step)!;
         const passed = p.at !== undefined && day(p.at) <= f.happened;
-        const next = g.ways
-          .filter((w) => w.kind !== "auto" && (w.kind !== "timer" || g.step.kind === "wait" || passed))
-          .map((w) => ({ w, far: { answer: 1, decline: 6, timer: 0.1, auto: 0 }[w.kind] + graph.far(w.to, to[0]) }))
-          .sort((a, b) => a.far - b.far)[0];
-        if (!next || next.far === Infinity || next.far >= 4) continue;
-        if (next.w.kind === "timer") {
-          if (await fire(p)) {
+        const ways = g.ways
+          .filter((w) => w.kind !== "auto" && !routes[p.step]?.includes(w.event))
+          .map((w) => ({ w, far: { answer: 1, decline: 6, timer: g.step.kind === "wait" || passed ? 0.1 : p.at === undefined ? 6 : 3, auto: 0 }[w.kind] + graph.far(w.to, to[0]) }))
+          .filter((x) => x.far < 4)
+          .sort((a, b) => a.far - b.far);
+        for (const { w } of ways) {
+          if (w.kind === "timer") {
+            if (!(await fire(p))) continue;
             const late = p.at !== undefined && f.happened > day(p.at) ? day(p.at) : undefined;
-            moves.push({ step: p.step, event: next.w.event, instance: p.instance, kind: "time", ...(late ? { late } : {}) });
+            moves.push({ step: p.step, event: w.event, instance: p.instance, kind: "time", ...(late ? { late } : {}), ...(p.at !== undefined && !passed ? { early: day(p.at) } : {}) });
             return true;
           }
-          continue;
-        }
-        const r = forms().find((x) => x.instance === p.instance && stepOf(x) === p.step);
-        const m = r && (await answer(r, next.w.event));
-        if (m) {
-          moves.push(m);
-          return true;
+          const r = forms().find((x) => x.instance === p.instance && stepOf(x) === p.step);
+          const m = r && (await answer(r, w.event));
+          if (m) {
+            moves.push(m);
+            return true;
+          }
         }
       }
     }

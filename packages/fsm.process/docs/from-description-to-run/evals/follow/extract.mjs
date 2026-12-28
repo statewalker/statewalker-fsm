@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { arr, ask, obj, spent, text } from "../from-artefacts/ask.mjs";
 import { EVIDENCE, show } from "../from-artefacts/show.mjs";
-import { MODELS, vocabulary } from "./models.mjs";
+import { MODELS, ROUTES, vocabulary } from "./models.mjs";
 
 const here = import.meta.dirname;
 const run = process.argv[2];
@@ -39,7 +39,7 @@ ${EVIDENCE}
 
 The steps people take in the two processes, each with its answers and their fields. This is the vocabulary for \`step\`, \`answer\` and \`values\`:
 
-${Object.entries(MODELS).map(([kind, m]) => `## ${kind}\n${vocabulary(m)}`).join("\n\n")}
+${Object.entries(MODELS).map(([kind, m]) => `## ${kind}\n${vocabulary(m, ROUTES[kind])}`).join("\n\n")}
 
 Return:
 - \`newCases\`: cases that start today and are not in the record: \`id\` (o1, o2 … for onboardings, p1, p2 … for purchases, going on from the record), \`name\` (the new colleague, or what is bought), \`more\` (manager and start date, or requester, quantity, price, supplier, order number).
@@ -48,7 +48,7 @@ Return:
   - \`happened\`: the day it happened (YYYY-MM-DD), which may be before the mail; the mail's day when nothing says otherwise. 2027-01-04 was a Monday.
   - \`what\`: one short sentence that is clear without the mail (who, what, how many, which number, which date). \`quote\`: the words that show it, at most 25 of them.
   - \`standing\`: \`new\`; \`repeats\` (already in the record); \`corrects\` (the record was wrong, this is right); or \`contradicts, less believable\` (this says otherwise than the record, and the record is more trustworthy: the person who did the work knows better than a sheet kept by hand).
-  - \`step\`, \`answer\`: the step of that process this fact **completes**, exactly as written above, or "" for both when it completes none (a question, a reminder, a promise, small news). Never choose a step only because it comes next. \`values\`: the fields of that answer that are known, by their names; pieces and money as plain numbers; dates as YYYY-MM-DD.
+  - \`step\`, \`answer\`: the step of that process this fact **completes**, exactly as written above, or "" for both when it completes none (a question, a reminder, a promise, small news). Never choose a step only because it comes next. \`values\`: the fields of that answer that are known, by their names; pieces and money as plain numbers; dates as YYYY-MM-DD. For invoices, payments, deliveries and cancelled pieces give also `number` (of the invoice), `amount` and `pieces` where they are said, even when the step has no such field.
 - A **sheet** is kept by hand, late and with mistakes: give only what is new against the record or contradicts it. A blank cell says nothing. A **calendar** shows plans: nothing happened because it stands there.
 - What nobody says did not happen as far as the record goes: no fact without words that show it.`;
 
