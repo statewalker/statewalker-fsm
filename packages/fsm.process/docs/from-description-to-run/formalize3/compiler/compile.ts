@@ -54,6 +54,8 @@ import {
   durationMs,
   laterRoutes,
   mustWritten,
+  sameWay,
+  sentBackRoute,
   setChildCanFail,
   setDecides,
   strayRoute,
@@ -241,6 +243,12 @@ export async function compile(
     if (seen.has(wanted) || later.has(wanted) || later.size >= 8) continue;
     later.add(wanted);
     strays.push(...laterRoutes(root, r, x.at, x.event));
+  }
+  // where a form refuses what an earlier step left out, the person there sends it back, and it goes on once complete
+  for (const x of sim.refused) {
+    const r = proposed.routes.find((y) => y.name === x.path)!;
+    const back = r.patch ? sentBackRoute(root, r, x.at) : undefined;
+    if (back && !strays.some((y) => sameWay(y, back))) strays.push(back);
   }
   // a way followed may stray again at a later decision
   for (let round = 0, next = strays; next.length && round < 4; round++) {

@@ -212,7 +212,7 @@ export function simulate(
   m: Model,
   raw: Lib,
   gen: GenPath[],
-): { kept: GenPath[]; notes: string[]; findings: string[]; strayed: Stray[] } {
+): { kept: GenPath[]; notes: string[]; findings: string[]; strayed: Stray[]; refused: Stray[] } {
   const { evaluateTable, evaluateEntry, tableContext } = engine;
   const notes: string[] = [];
   const findings = new Set<string>();
@@ -228,6 +228,8 @@ export function simulate(
   );
   const kept: GenPath[] = [];
   const strayed: Stray[] = [];
+  // a form that takes no such answer for what the path had written before it
+  const refused: Stray[] = [];
   // the ways the children of the kept paths went
   const shown: Child[] = [];
   const isShown = ({ process, target }: NonNullable<GenPath["shows"]>) =>
@@ -448,6 +450,8 @@ export function simulate(
       if (expectNone ? got !== undefined && got !== ps.event : got !== ps.event) {
         if (step.kind === "decision" && got)
           strayed.push({ path: g.name, at: g.plan.indexOf(ps), step: ps.step, event: got });
+        if (step.kind === "form" && ps.how === "answer")
+          refused.push({ path: g.name, at: g.plan.indexOf(ps), step: ps.step, event: ps.event });
         broken = `${ps.step} sends ${got ?? "nothing"}, not ${ps.event}${out.failure ? ` (${String(out.failure).slice(0, 120)})` : ""}`;
         break;
       }
@@ -507,5 +511,5 @@ export function simulate(
     ];
     kept.push({ ...g, json, went, given });
   }
-  return { kept, notes, findings: [...findings], strayed };
+  return { kept, notes, findings: [...findings], strayed, refused };
 }

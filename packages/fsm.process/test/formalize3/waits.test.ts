@@ -238,16 +238,18 @@ describe("a test copy's timers", () => {
   });
 });
 
+/** The manager approves only where the days asked for allow it. */
+const refusing = (message?: string) => {
+  const m = leave();
+  const yes = m.processes[0].steps[1].answers!.find((a) => a.event === "approved")!;
+  yes.when = 'answer.verdict == "yes" && vars.days > 0';
+  delete yes.require;
+  if (message) yes.message = message;
+  else delete yes.message;
+  return m;
+};
+
 describe("an answer refused for what is known elsewhere", () => {
-  const refusing = (message?: string) => {
-    const m = leave();
-    const yes = m.processes[0].steps[1].answers!.find((a) => a.event === "approved")!;
-    yes.when = 'answer.decision == "approve" && vars.days > 0';
-    delete yes.require;
-    if (message) yes.message = message;
-    else delete yes.message;
-    return m;
-  };
   const about = (m: Model) => completeness(m).filter((i) => i.rule === "answer-message");
 
   it("is a finding until the answer says what is wrong", () => {
@@ -263,6 +265,47 @@ describe("an answer refused for what is known elsewhere", () => {
       (r: { event: string }) => r.event === "approved",
     );
     expect(rule.message).toMatch(/^This answer does not fit what is known so far: /);
+  });
+});
+
+describe("a form that refuses what an earlier step left out", () => {
+  it("has a path that leaves it out, is sent back, and goes on once it is there", async () => {
+    const m = refusing("Say why you ask.");
+    const [ask, approve] = m.processes[0].steps;
+    m.processes[0].cells?.push({
+      name: "why",
+      kind: "var",
+      schema: { type: "string" },
+      description: "Why the days are asked for.",
+    });
+    ask.writes = ["days", "why"];
+    ask.form!.fields!.push({
+      name: "why",
+      type: "string",
+      required: false,
+      description: "Why.",
+      example: "A wedding.",
+    });
+    ask.answers![0].set = { days: "answer.days", why: 'has(answer.why) ? answer.why : ""' };
+    approve.reads = ["days", "why"];
+    approve.answers!.find((a) => a.event === "approved")!.when =
+      'answer.verdict == "yes" && vars.why != ""';
+    delete approve.deadline;
+    // turning it down sends it back
+    const no = approve.answers!.find((a) => a.event === "refused" && !a.declined)!;
+    no.event = "returned";
+    approve.next = { ...approve.next, returned: "Ask" };
+    const o = await compiled(m);
+    expect(o.problems).toEqual([]);
+    const path = o.paths["ask-asked-sets-2-sent-back"] ?? o.paths["ask-asked-sets-sent-back"];
+    expect(path?.route.slice(0, 4)).toEqual([
+      "Ask:asked",
+      "Approve:returned",
+      "Ask:asked",
+      "Approve:approved",
+    ]);
+    const asked = path.answers.filter((a: { request: string }) => a.request === "ask");
+    expect(asked.map((a: { value: { why?: string } }) => !!a.value.why)).toEqual([false, true]);
   });
 });
 

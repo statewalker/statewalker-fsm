@@ -1219,6 +1219,46 @@ export function strayRoute(p: Process, r: Route, at: number, event: string): Rou
   };
 }
 
+/** Whether two routes take the same steps with the same values. */
+export const sameWay = (a: Route, b: Route): boolean => {
+  const way = (r: Route) =>
+    JSON.stringify([r.patch, r.hops.map((h) => `${h.e.step}:${h.e.event}`)]);
+  return way(a) === way(b);
+};
+
+/**
+ * The route of a form that refuses its answer for what an earlier step wrote: another of its answers sends the work
+ * back, the earlier step writes it anew (its patch holds for its first visit alone), and the form then takes it.
+ */
+export function sentBackRoute(p: Process, r: Route, at: number): Route | undefined {
+  const start: Node = { step: r.hops[0].e.step, counts: {}, visits: {} };
+  const before = r.hops.slice(0, at);
+  const n = replay(p, start, before);
+  const { step, event } = r.hops[at].e;
+  if (!n) return undefined;
+  const patched = Object.keys(r.patch ?? {});
+  for (const e of movesOf(p, stepOf(p, step)!)) {
+    if (e.how !== "answer" || e.event === event || !e.to) continue;
+    const after = stepNext(p, n, e);
+    const again = after && search(p, after, (x) => x.step === step && x.event === event, false);
+    // round by the step that left it out
+    if (!again?.hops.some((h) => patched.includes(h.e.step))) continue;
+    const rest = again.node.step ? search(p, again.node, (x) => !x.to, false)?.hops : [];
+    if (!rest) continue;
+    const hops = [...before, { e, visit: r.hops[at].visit }, ...again.hops, ...rest];
+    const last = hops[hops.length - 1].e;
+    return {
+      ...r,
+      name: `${r.name}-sent-back`,
+      why: `${r.why}; \`${step}\` sends it back (\`${e.event}\`), and takes it once it is complete`,
+      hops,
+      end: last.end ?? last.event,
+      insteadOf: [r.name],
+    };
+  }
+  return undefined;
+}
+
 /**
  * Routes to a decision's event the data did not lead to at once: back to the decision from where it went instead, or
  * by a step the route left out that writes what the decision reads (a count one more round raises).
