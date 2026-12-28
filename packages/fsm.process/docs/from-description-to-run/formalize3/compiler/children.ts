@@ -119,6 +119,8 @@ export function playChildren(
   first: number,
   parent = "root",
   depth = 0,
+  // what children were found to do on this path: a child's own children are asked for again on every way it tries
+  known: Map<string, Found | undefined> = new Map(),
 ): Played {
   const { evaluateTable, evaluateEntry } = engine;
   const wish = ps.child ?? { goal: "join", ends: [] };
@@ -380,6 +382,7 @@ export function playChildren(
           1 + st.kids.filter((k) => k.id.split(".").length === id.split(".").length + 1).length,
           id,
           depth + 1,
+          known,
         );
         if (got.stuck) say(got.stuck);
         else
@@ -408,6 +411,26 @@ export function playChildren(
 
   /** The cheapest way from the child's start to the goal: best first, by the steps taken and those still ahead. */
   function search(p: Process, start: Found, goal: Goal, id: string): Found | undefined {
+    const { target, failAgent, spendRounds } = goal;
+    // the rows of the path change only between the children of the root
+    const key = JSON.stringify([
+      p.name,
+      id,
+      start.vars,
+      start.shared,
+      p.ends.map((e) => goal.ends(e.event)),
+      ENGINE_EVENTS.map(goal.ends),
+      target,
+      failAgent,
+      spendRounds,
+    ]);
+    if (known.has(key)) return known.get(key);
+    const hit = searched(p, start, goal, id);
+    known.set(key, hit);
+    return hit;
+  }
+
+  function searched(p: Process, start: Found, goal: Goal, id: string): Found | undefined {
     const far = distances(m, p, goal);
     const ahead = (st: Found) =>
       st.end
@@ -417,6 +440,15 @@ export function playChildren(
           : far.end(st.step);
     const open = [{ st: start, cost: 0, rank: ahead(start), n: 0 }];
     const seen = new Set<string>();
+    // a way that comes to one step more often than any of its bounds asks for goes round for nothing
+    const most =
+      3 +
+      2 *
+        Math.max(
+          goal.target?.times ?? 0,
+          ...(p.loops ?? []).map((l) => l.bound),
+          ...p.steps.map((s) => s.rounds ?? 3),
+        );
     let n = 0;
     for (let i = 0; i < STEPS && open.length; i++) {
       let at = 0;
@@ -428,6 +460,7 @@ export function playChildren(
           at = k;
       const [{ st, cost }] = open.splice(at, 1);
       if (st.end) return st;
+      if ((st.visits[st.step] ?? 0) >= most) continue;
       const key = JSON.stringify([st.step, st.vars, st.files, st.shared, st.visits, st.taken]);
       if (seen.has(key)) continue;
       seen.add(key);
@@ -484,7 +517,9 @@ export function playChildren(
       g.rows[x.process] ??= {};
       g.rows[x.process][x.step] ??= [];
       const rows = g.rows[x.process][x.step];
-      if (!rows.some((r) => JSON.stringify(r) === JSON.stringify(x.row))) rows.push(x.row);
+      if (rows.some((r) => JSON.stringify(r) === JSON.stringify(x.row))) continue;
+      rows.push(x.row);
+      known.clear();
     }
     out[k] = {
       key: sp.key,

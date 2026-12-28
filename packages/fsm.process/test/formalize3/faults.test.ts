@@ -570,3 +570,72 @@ describe("a form that shows a document", () => {
     expect(path?.forms["read#2"].join()).toMatch(/Round 2/);
   });
 });
+
+describe("the compiler's own time", () => {
+  it("gives up a route no path reaches, where independent choices would make millions of states", async () => {
+    const { out } = await talkWith((m) => {
+      const p = m.processes[0];
+      const chair = stepIn(m, "Chair");
+      // twelve forms in a row, each setting a cell of its own, then a branch no value reaches: only the last choice counts there
+      const ids = Array.from({ length: 12 }, (_, i) => `Pick${i}`);
+      for (const [i, id] of ids.entries()) {
+        p.cells?.push({
+          name: `pick${i}`,
+          kind: "var",
+          description: `The choice ${i}.`,
+          schema: { type: "string", enum: ["left", "right"] },
+          example: "left",
+        });
+        p.phases?.[0].steps.push(id);
+        p.steps.push({
+          id,
+          kind: "form",
+          role: chair.role,
+          description: `Pick ${i}.`,
+          outcome: "The chair picked.",
+          src: "the blurb",
+          reads: ["title"],
+          form: { kind: "approval", message: "Pick for ${vars.title}." },
+          answers: [
+            {
+              event: "left",
+              description: "Left.",
+              when: { decision: "approve" },
+              set: { [`pick${i}`]: '"left"' },
+            },
+            {
+              event: "right",
+              description: "Right.",
+              when: { decision: "reject" },
+              set: { [`pick${i}`]: '"right"' },
+            },
+            { event: "declined", declined: true, description: "Turned down." },
+          ],
+          next: { left: ids[i + 1] ?? "Sort", right: ids[i + 1] ?? "Sort", declined: "declined" },
+        } as Step);
+      }
+      p.phases?.[0].steps.push("Sort");
+      p.steps.push({
+        id: "Sort",
+        kind: "decision",
+        description: "Where to.",
+        outcome: "Sorted.",
+        src: "the blurb",
+        reads: ["pick11"],
+        branches: [
+          {
+            event: "never",
+            when: 'vars.pick11 == "up"',
+            description: "Never.",
+            example: { pick11: "up" },
+          },
+          { event: "onward", when: "true", description: "Onward." },
+        ],
+        next: { never: "Review", onward: "Review" },
+      } as Step);
+      stepIn(m, "Draft").next.drafted = ids[0];
+    });
+    expect(Object.keys(out.paths).length).toBeGreaterThan(0);
+    // the suite's time budget for one test does the rest
+  });
+});

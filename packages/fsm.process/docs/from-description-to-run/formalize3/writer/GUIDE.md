@@ -80,7 +80,7 @@ Code cannot call an outside system: an agent does, with its CLI (`Bash`), on a r
 ## Your part
 
 1. Read the guide, the schema, the example, then the source, whole, once.
-2. Write `model.json`. Run `node kit/check.mjs` until it prints `model: ok`. It is the only command you run: it compiles the model and checks the library's structure, rules, routes and generated paths (a missing path says what stopped it); the driver then runs the paths.
+2. Write `model.json`. Run `node kit/check.mjs` until it prints `model: ok`. It is the only command you run (never read or run the compiler's own files; where the check says it is too slow, hand the model in as it is): it compiles the model and checks the library's structure, rules, routes and generated paths (a missing path says what stopped it); the driver then runs the paths.
 3. Later the driver may send you, in this order:
    - **answers** of the process's owner: record each in the model's `answers` (`applied`: where the model carries it) and change the model where it differs from what you built;
    - **findings**, one per line, `[id] what is wrong`: each is about the model. Fix the cause, not the wording that triggered it. One you judge wrong (the check misreads the source) goes in `departures` with `finding: "<id>"` and why: it is not sent again, and the owner sees it.

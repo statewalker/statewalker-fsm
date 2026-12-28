@@ -42,6 +42,7 @@ import {
   paramOf,
   placeCancel,
   type Step,
+  settle,
   settleChildren,
   settleDeadlines,
   settleFailures,
@@ -157,6 +158,7 @@ export async function compile(
       return placeCancel(keepSent(r.p));
     }),
   };
+  settle(m.processes);
   const files: Record<string, string> = {};
   const player = readFileSync(join(SKILL_SCRIPTS, "standins.ts"), "utf8");
   const root = m.processes[0];

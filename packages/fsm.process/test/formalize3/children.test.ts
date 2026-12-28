@@ -409,6 +409,61 @@ describe("a spawn's children", () => {
     expect(ways.some((x: string) => /^root\.\d+\/CheckAll:refused$/.test(x))).toBe(true);
   });
 
+  it("stop going round a loop with no bound that leads nowhere", async () => {
+    // the clerk may ask for the order again for ever, and nobody ever gives the answer the branch waits for
+    const m = orders();
+    const order = m.processes[1];
+    const start = order.start ?? order.steps[0].id;
+    order.cells?.push({
+      name: "stamp",
+      kind: "var",
+      description: "The stamp.",
+      schema: { type: "string", enum: ["blue", "red"] },
+      example: "blue",
+    });
+    const fact = (description: string) => ({ description, outcome: description, src: SRC });
+    order.steps.push(
+      {
+        id: "Stamp",
+        kind: "form",
+        role: "clerk",
+        ...fact("The clerk stamps the order."),
+        form: { kind: "approval", message: "Stamp ${params.name}?" },
+        answers: [
+          {
+            event: "stamped",
+            ...{ description: "Stamped." },
+            when: { decision: "approve" },
+            set: { stamp: '"blue"' },
+          },
+          { event: "stamped", declined: true, description: "Stamped later." },
+        ],
+        next: { stamped: "Sort" },
+      },
+      {
+        id: "Sort",
+        kind: "decision",
+        ...fact("Red stamps go on."),
+        reads: ["stamp"],
+        branches: [
+          {
+            event: "red",
+            when: 'vars.stamp == "red"',
+            description: "Red.",
+            example: { stamp: "red" },
+          },
+          { event: "other", when: "true", description: "Any other." },
+        ],
+        next: { red: start, other: "Stamp" },
+      },
+    );
+    order.start = "Stamp";
+    // the search of each child ends well before its step limit: under the time a test may take
+    const out = await compiled(m);
+    expect(out.problems).toEqual([]);
+    expect(Object.keys(out.paths).length).toBe(0);
+  });
+
   it("keep what a refused answer returned, as the engine does", async () => {
     const m = orders();
     const fix = m.processes[1].steps[0];

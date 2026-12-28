@@ -1009,8 +1009,15 @@ export function normalizeEvents(p0: Process): { p: Process; renamed: string[] } 
   return { p, renamed };
 }
 
+const settled = new WeakMap<Process, Set<string>>();
+/** No pass changes these processes any more: their cycles are worked out once (asked for each stand-in row tried). */
+export function settle(processes: Process[]) {
+  for (const p of processes) settled.set(p, cyclicOf(p));
+}
 /** The steps on a cycle: a path pins their visits, so a path without the loop is told from one with it. */
 export function cyclicOf(p: Process): Set<string> {
+  const known = settled.get(p);
+  if (known) return known;
   const succ = (id: string) =>
     edgesOf(p, stepOf(p, id)!)
       .filter((e) => e.to)

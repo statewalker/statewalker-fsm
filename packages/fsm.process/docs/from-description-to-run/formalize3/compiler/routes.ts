@@ -233,6 +233,55 @@ function literalSets(s: Step, e: Edge): Record<string, string> {
   return out;
 }
 
+/** What the search asks of a process at every move, worked out once (no pass changes it while paths are made). */
+type Facts = {
+  writes: Map<string, Set<string>>;
+  /** What each decision reads, and the cells its examples give. */
+  reads: Map<string, string[]>;
+  /** The decisions a step can still come to. */
+  ahead: Map<string, string[]>;
+};
+const facts = new WeakMap<Process, Facts>();
+function factsOf(p: Process): Facts {
+  const known = facts.get(p);
+  if (known) return known;
+  const decisions = p.steps.filter((s) => s.kind === "decision");
+  const ahead = new Map(
+    p.steps.map((s) => {
+      const seen = new Set([s.id]);
+      for (const id of seen)
+        for (const e of movesOf(p, stepOf(p, id)!)) if (e.to) seen.add(entryStep(p, e.to)!);
+      return [s.id, decisions.map((d) => d.id).filter((id) => seen.has(id))] as const;
+    }),
+  );
+  const f = {
+    writes: new Map(p.steps.map((s) => [s.id, new Set(writesOf(p, s))])),
+    reads: new Map(
+      decisions.map((s) => [
+        s.id,
+        [
+          ...allReads(p, s).map((r) => r.name),
+          ...(s.branches ?? []).flatMap((b) => Object.keys(b.example ?? {})),
+        ],
+      ]),
+    ),
+    ahead,
+  };
+  facts.set(p, f);
+  return f;
+}
+
+/** A node as the search tells it from others: two that differ in a value no decision made or ahead reads go on alike. */
+function sameAs(p: Process, n: Node): string {
+  const { reads, ahead } = factsOf(p);
+  const memo = n.memo ?? {};
+  const read = new Set(
+    [...(ahead.get(n.step) ?? []), ...Object.keys(memo)].flatMap((d) => reads.get(d) ?? []),
+  );
+  const of = (x: Record<string, unknown> = {}) => Object.entries(x).filter(([k]) => read.has(k));
+  return JSON.stringify([n.step, n.counts, memo, of(n.pins)]);
+}
+
 function stepNext(p: Process, n: Node, e: Edge): Node | undefined {
   const s = stepOf(p, e.step)!;
   const counts = { ...n.counts };
@@ -268,14 +317,10 @@ function stepNext(p: Process, n: Node, e: Edge): Node | undefined {
     if (!use) return undefined;
     for (const [k, v] of Object.entries(use)) pins[k] = JSON.stringify(v);
   } else {
-    const w = new Set(writesOf(p, s));
-    for (const d of p.steps)
-      if (
-        d.kind === "decision" &&
-        memo[d.id] !== undefined &&
-        allReads(p, d).some((r) => w.has(r.name))
-      )
-        delete memo[d.id];
+    const known = factsOf(p);
+    const w = known.writes.get(s.id)!;
+    for (const d of Object.keys(memo))
+      if (known.reads.get(d)?.some((r) => w.has(r))) delete memo[d];
     for (const k of Object.keys(pins)) if (w.has(k)) delete pins[k];
     fixed = fixed.filter((k) => !w.has(k));
     domain = {
@@ -405,6 +450,11 @@ function verdict(p: Process, s: Step, values: Record<string, Json>): string | un
   return known.get(key);
 }
 
+/**
+ * How many states a search looks at before it takes the goal for out of reach: the routes found so far took 11,000 at
+ * most, and one no route reaches would go through millions. What no path reaches is reported (COVER).
+ */
+const MOST_STATES = 60_000;
 /** The cheapest route from a node to an edge that `goal` accepts. */
 function search(
   p: Process,
@@ -445,10 +495,11 @@ function search(
   };
   push(from, [], 0);
   const best = new Map<string, number>();
-  while (heap.length) {
+  let tried = 0;
+  while (heap.length && tried++ < MOST_STATES) {
     const it = pop();
     if (it.hops.length > maxLen) continue;
-    const key = `${it.node.step}|${JSON.stringify(it.node.counts)}|${JSON.stringify(it.node.memo ?? {})}|${JSON.stringify(it.node.pins ?? {})}`;
+    const key = sameAs(p, it.node);
     if ((best.get(key) ?? Infinity) <= it.c && it.hops.length) continue;
     best.set(key, it.c);
     const s = stepOf(p, it.node.step);
