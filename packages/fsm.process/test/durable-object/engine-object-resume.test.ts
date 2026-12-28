@@ -114,9 +114,12 @@ describe("an engine object loaded again", () => {
     const many = await eventsOf(await storeWith(40), 40);
     expect(most(many, "opens")).toBeLessThanOrEqual(SMALL.commits);
     expect(most(many, "opens")).toBeLessThanOrEqual(most(few, "opens"));
-    // The first event lists the runs (a few statements a run, an open's are about a hundred): at
-    // these counts no event reads more than a slice of opens does.
-    expect(most(many, "statements")).toBeLessThanOrEqual(most(few, "statements") * 1.2);
+    // No event reads more than a slice of opens does, but for the first, which also lists the runs
+    // (about 4 statements a run, an open's are about 128).
+    const [first, ...rest] = many;
+    const slice = most(few, "statements") * 1.2;
+    expect(most(rest, "statements")).toBeLessThanOrEqual(slice);
+    expect(first?.statements).toBeLessThanOrEqual(slice + 5 * 40);
   });
 
   it("opens a run asked for before its turn, once, and the others in their turn", async () => {
