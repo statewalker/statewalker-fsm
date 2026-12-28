@@ -919,7 +919,15 @@ const factsSet = (set: Record<string, string> = {}): string =>
       if (/^(''|"")$/.test(v)) return `${cell} is empty`;
       if (/^(true|false|null|-?\d+(\.\d+)?|'[^']*'|"[^"]*"|\[\]|\{\})$/.test(v))
         return `${cell} is ${v}`;
-      return /\bstate\.reason\b/.test(v) ? `${cell} says why` : `${cell} holds ${v}`;
+      if (/\bstate\.reason\b/.test(v)) return `${cell} says why`;
+      // a value handed on, or a fallback where there is none: told in words, not as the rule computes it
+      const from = /^(?:has\(vars\.(\w+)\) \? vars\.\1 : [^?:]+|vars\.(\w+))$/.exec(v);
+      const other = from?.[1] ?? from?.[2];
+      const none = from?.[1] ? ", where there is one" : "";
+      if (!other) return `${cell} is set`;
+      return other === cell
+        ? `${cell} keeps its value${none}`
+        : `${cell} holds the value of ${other}${none}`;
     })
     .join("; ");
 

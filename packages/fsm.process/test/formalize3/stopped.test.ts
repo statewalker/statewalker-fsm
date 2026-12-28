@@ -79,6 +79,22 @@ describe("an agent step that stops", () => {
     );
   });
 
+  it("tells a value handed on in words, not as the rule computes it", async () => {
+    const { at } = await build(
+      stopping((m) => {
+        stepIn(m, "Draft").failures!.checkFailed.set = {
+          stopped: '"-"',
+          reviewNotes: 'has(vars.reviewNotes) ? vars.reviewNotes : ""',
+          level: 'has(vars.title) ? vars.title : "none"',
+          question: '"a" + "b"',
+        };
+      }),
+    );
+    expect(at("DraftCheckFailed").outcome).toMatch(
+      /^stopped is "-"; reviewNotes keeps its value, where there is one; level holds the value of title, where there is one; question is set: /,
+    );
+  });
+
   it("does not ask the agent for what only its stop sets", async () => {
     const { at } = await build(
       stopping((m) => {
