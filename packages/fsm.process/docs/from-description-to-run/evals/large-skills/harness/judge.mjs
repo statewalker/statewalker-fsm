@@ -51,7 +51,7 @@ for (const run of runs) {
   );
   guard(0.5);
   const events = jsonLines(readFileSync(join(W, "events.jsonl"), "utf8"));
-  const text = (m.side === "flat" ? flatText(events) : machineText(events))
+  const text = (m.side !== "machine" ? flatText(events) : machineText(events))
     .map((l, i) => `[${i + 1}] ${l}`)
     .join("\n")
     .replaceAll(join(W, "work"), "/work")
