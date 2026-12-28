@@ -8,6 +8,7 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { unprovenOf } from "./acceptance.ts";
 import {
   answerValue,
   askedAgain,
@@ -705,6 +706,15 @@ function report(m: Model, work: string) {
     "```",
     data || "ok",
     "```",
+    "",
+  );
+  const unproven = unprovenOf(m);
+  L.push(
+    "## Acceptance criteria nothing proves",
+    "",
+    ...(unproven.length
+      ? unproven.map((x) => `- ${x}`)
+      : ["None: each has a check, a judge or a person (MAPPING.md)."]),
     "",
   );
   L.push("## Findings", "");

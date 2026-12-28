@@ -1,5 +1,6 @@
 // Model → prompts, stand-in rows (default rows from the output schemas, plus one row per agent visit of each
 // generated path), the generated paths themselves, and the fixtures of outside systems.
+import { stageOf } from "./acceptance.ts";
 import {
   allReads,
   askIdOf,
@@ -104,6 +105,11 @@ export function promptOf(m: Model, p: Process, s: Step): string {
     lines.push(
       `  - \`${o.event}\`: ${o.description}${needs.length ? ` It needs ${needs.join(", ")}.` : ""}${o.check ? ` The run checks: \`${o.check}\`.` : ""}`,
     );
+  }
+  const { goal, acceptance } = stageOf(m, p, s);
+  if (s.goal || s.acceptance?.length) {
+    lines.push("", "## When it is done", "", ...(s.goal ? [`What it is for: ${goal}`, ""] : []));
+    for (const c of acceptance) lines.push(`- ${c.says}${c.when ? ` (when ${c.when})` : ""}`);
   }
   lines.push(
     "",
@@ -213,15 +219,13 @@ export function outcomeRow(
   if (Object.keys(files).length) row.files = files;
   return row;
 }
-/** A document's text with a line of its own, under its title or last (a check may test how it starts); data (JSON, a table) is left as it is. */
+/** A document's text with a line of its own, under its title or last (a check may test how a section starts); data (JSON, a table) is left as it is. */
 const marked = (text: string, line: string) =>
   /^# /.test(text)
     ? text.replace(/^(# [^\n]*\n)/, `$1\n${line}\n`)
-    : /^\n*## /.test(text)
-      ? text.replace(/^(\n*## [^\n]*\n)/, `$1\n${line}\n`)
-      : !isProse(text)
-        ? text
-        : `${text.replace(/\n*$/, "")}\n\n${line}\n`;
+    : !/^\n*## /.test(text) && !isProse(text)
+      ? text
+      : `${text.replace(/\n*$/, "")}\n\n${line}\n`;
 export function malformedRow(p: Process, s: Step, event: string, visit = 1): Row {
   const o = (s.outcomes ?? []).find((x) => x.event === event) ?? s.outcomes![0];
   if (o.check && o.counterExample)
@@ -848,7 +852,9 @@ export function generatePaths(
       if (patch) patched = true;
       if (h.e.how === "withdraw") {
         if (s.kind === "form") countAt(opened, askIdOf(s));
-        ps.answer = { request: withdrawIdOf(s), value: {} };
+        // the cancel is open on each visit: the player would give this one on the first
+        const id = withdrawIdOf(s);
+        ps.answer = { request: h.visit > 1 ? `root/${s.id}/${h.visit}/${id}` : id, value: {} };
         answers.push(ps.answer);
       } else if (s.kind === "form") {
         const id = askIdOf(s);
@@ -1276,9 +1282,14 @@ if (hit.keep) {
   let text = after("--body", "-b", "--message", "-m");
   if (text === undefined && file && file !== "-") { try { text = readFileSync(file, "utf8"); } catch {} }
   if (text === undefined && file === "-") text = readFileSync(0, "utf8");
-  // a label or a state set, as the read-back shows it
-  const value = after("--add-label", "--label", "-l", "--state");
-  kept[group(hit.keep)] = text ?? after("--title", "-t") ?? value ?? line;
+  // labels are a set: calls add to it and take from it, several at once
+  const all = (...names) => args.flatMap((a, i) => names.includes(a) ? (args[i + 1] ?? "").split(",") : names.some((n) => a.startsWith(n + "=")) ? a.slice(a.indexOf("=") + 1).split(",") : []).map((x) => x.trim()).filter(Boolean);
+  const added = all("--add-label", "--label", "-l"), gone = all("--remove-label");
+  const name = group(hit.keep), title = after("--title", "-t");
+  if (text === undefined && title === undefined && added.length + gone.length) {
+    const had = Array.isArray(kept[name]) ? kept[name] : [];
+    kept[name] = [...new Set([...had.filter((x) => !gone.includes(x)), ...added])];
+  } else kept[name] = text ?? title ?? after("--state") ?? line;
   writeFileSync(keptFile, JSON.stringify(kept));
 }
 // "add" puts an entry in a named list, which {{list.x}} shows, the entries separated by commas
@@ -1293,7 +1304,11 @@ if (hit.stdout) {
   const inJson = /^\\s*[[{]/.test(hit.stdout);
   // {{head.<folder>:<branch>}}: the commit last pushed to that branch of a fake repository, "" before any
   const head = (_, folder, branch) => { try { return execFileSync("git", ["-C", join(here, "../.origin", folder + ".git"), "rev-parse", "--verify", "-q", "refs/heads/" + branch], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
-  const text = group(hit.stdout).replace(/\\{\\{list\\.([^}]+)\\}\\}/g, (_, k) => (lists[k] ?? []).join(",")).replace(/\\{\\{head\\.([^:}]+):([^}]+)\\}\\}/g, head).replace(/\\{\\{kept\\.([^}]+)\\}\\}/g, (_, k) => inJson ? JSON.stringify(kept[k] ?? "").slice(1, -1) : kept[k] ?? "");
+  const shown = (k) => Array.isArray(kept[k]) ? kept[k].join(", ") : kept[k] ?? "";
+  // in JSON a set of labels is one entry each, {"name":"{{kept.x}}"} or "{{kept.x}}" standing for all of them
+  const each = (whole, before, k, end) => Array.isArray(kept[k]) ? kept[k].map((x) => before + JSON.stringify(x) + end).join(",") : whole;
+  const sets = (t) => inJson ? t.replace(/(\\{\\s*"name"\\s*:\\s*)"\\{\\{kept\\.([^}]+)\\}\\}"([^{}]*\\})/g, each).replace(/((?:\\[|,)\\s*)"\\{\\{kept\\.([^}]+)\\}\\}"(?=\\s*[\\],])()/g, (whole, before, k) => Array.isArray(kept[k]) ? before + kept[k].map((x) => JSON.stringify(x)).join(",") : whole) : t;
+  const text = sets(group(hit.stdout)).replace(/\\{\\{list\\.([^}]+)\\}\\}/g, (_, k) => (lists[k] ?? []).join(",")).replace(/\\{\\{head\\.([^:}]+):([^}]+)\\}\\}/g, head).replace(/\\{\\{kept\\.([^}]+)\\}\\}/g, (_, k) => inJson ? JSON.stringify(shown(k)).slice(1, -1) : shown(k));
   process.stdout.write(text.endsWith("\\n") ? text : text + "\\n");
 }
 process.exit(hit.exit ?? 0);

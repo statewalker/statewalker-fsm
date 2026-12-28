@@ -81,6 +81,8 @@ const BRANCH = 10; // inputs tried a step before the search backtracks past it
 const BUDGET = 4000; // steps of one search
 
 class SmokeError extends Error {}
+/** The work an exploration may do is spent: it ends with what it found. */
+class WorkSpent extends Error {}
 const FILES = Symbol("files"); // a sample's own files (a stand-in row's), carried beside its outputs
 const WAY = Symbol("way"); // on a form answer: `Leaf:event#declined|answered`, the way it took its step (no JSON key)
 // a decline: `status == "declined"`, or a list holding it (`status in ["declined", "expired"]`, B2/s4 and s6)
@@ -769,8 +771,13 @@ function Walker(
   };
   /** Steps `pairs` (`Stack/Leaf:event`) over `data`, each with the smallest input that takes its event. */
   // one step's options: each a way to take the pair's event (the inputs it needs), applied by `take()`
+  // the steps tried in the exploration under way, the children's own walks included, and how many it may try: a step
+  // that starts children walks each of them, so a limit on its own steps alone grows with every level of nesting
+  let spent = 0;
+  let workLimit = Number.POSITIVE_INFINITY;
   function* stepOptions(proc, pair, data, visits, depth, onEntry) {
     {
+      if (spent++ >= workLimit) throw new WorkSpent();
       const i = pair.lastIndexOf(":");
       const key = pair.slice(0, i).split("/").at(-1);
       const ev = pair.slice(i + 1);
@@ -1161,10 +1168,13 @@ function Walker(
     return data;
   };
   /** Whether some input the schemas allow makes `key` take `ev`, with the data a witness route leaves. */
-  const produce = (proc, pairs, key, ev, witnessOf) => {
+  const produce = (proc, pairs, key, ev, witnessOf, maxWork = Number.POSITIVE_INFINITY) => {
     // a root's parameters are free: the witness route and the step together, under each variant
     const variants = witnessOf(proc)?.spawner ? [undefined] : paramVariants(proc);
     let first;
+    spent = 0;
+    workLimit = maxWork;
+    const spentReason = `the search for its data stopped after ${maxWork} steps`;
     for (const v of variants) {
       try {
         const before = answers.length;
@@ -1180,8 +1190,13 @@ function Walker(
             0,
           );
         answers.length = before;
+        workLimit = Number.POSITIVE_INFINITY;
         return { ok: true };
       } catch (e) {
+        if (e instanceof WorkSpent) {
+          first = { ok: false, reason: spentReason };
+          break;
+        }
         if (!(e instanceof SmokeError)) throw e;
         // the defaults' reason, unless a variant got past it (another reason): then that variant's
         if (!first) first = { ok: false, reason: e.message, base: e.message };
@@ -1189,6 +1204,7 @@ function Walker(
         if (!paramsMatter(e.message)) break;
       }
     }
+    workLimit = Number.POSITIVE_INFINITY;
     return { ok: false, reason: first.reason };
   };
   /** Walks `pairs` from `params` and hands `sink(key, data)` the data at the entry of every leaf the search enters:
@@ -1214,13 +1230,21 @@ function Walker(
    * `options` inputs) that takes its event, each configuration expanded for at most `perNode` distinct sets of
    * variables, `maxSteps` steps in all; `sink(key, data)` gets the data at each leaf entry (each a feasible prefix).
    * Breadth first and in the graph's edge order, so the same library gives the same entries. */
-  const explore = (proc, g, params, sink, { perNode = 3, options = 2, maxSteps = 600 } = {}) => {
+  const explore = (
+    proc,
+    g,
+    params,
+    sink,
+    { perNode = 3, options = 2, maxSteps = 600, maxWork = Number.POSITIVE_INFINITY } = {},
+  ) => {
     const q = [{ node: g.init, data: { vars: { ...params }, files: {}, shared: {} }, visits: {} }];
     const expanded = new Map();
     const seenSig = new Set();
     let steps = 0;
     const before = answers.length;
-    while (q.length && steps < maxSteps) {
+    spent = 0;
+    workLimit = maxWork;
+    while (q.length && steps < maxSteps && spent < maxWork) {
       const { node, data, visits } = q.shift();
       if (node.startsWith("END:")) continue;
       const sig = `${node}|${Object.keys(data.vars).sort().join(",")}|${Object.keys(data.files).sort().join(",")}`;
@@ -1229,7 +1253,7 @@ function Walker(
       expanded.set(node, (expanded.get(node) ?? 0) + 1);
       let told = false;
       for (const e of g.edges.get(node) ?? []) {
-        if (steps >= maxSteps) break;
+        if (steps >= maxSteps || spent >= maxWork) break;
         steps++;
         const d = structuredClone({ vars: data.vars, files: data.files, shared: data.shared });
         const v = { ...visits };
@@ -1246,10 +1270,13 @@ function Walker(
             if (++n >= options) break;
           }
         } catch (err) {
-          if (!(err instanceof SmokeError)) throw err;
+          if (!(err instanceof SmokeError) && !(err instanceof WorkSpent)) throw err;
         }
       }
     }
+    if (process.env.CASES_DEBUG)
+      console.error(`explore ${proc}: ${steps} steps, ${spent} with the children's`);
+    workLimit = Number.POSITIVE_INFINITY;
     answers.length = before;
     for (const p of Object.keys(rows)) delete rows[p];
     return steps;

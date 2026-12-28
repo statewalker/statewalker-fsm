@@ -1,5 +1,7 @@
 // Model → process.json and process.fsm.json: composites from the phases, transitions routed through
 // them, every leaf's events table, and each cell declared at the nearest common parent of its users.
+
+import { stageOf } from "./acceptance.ts";
 import {
   alikeItems,
   bare,
@@ -1013,7 +1015,12 @@ export function compileProcess(
   const results = [...resultsOf(p)];
 
   const leafJson = (s: Step): Json => {
-    const j: Json = { key: s.id, description: s.description, outcome: s.outcome };
+    const j: Json = {
+      key: s.id,
+      description: s.description,
+      outcome: s.outcome,
+      ...stageOf(m, p, s),
+    };
     const who = [...new Set([s.role, ...(s.also ?? []), s.withdraw?.role].filter(Boolean))];
     if (who.length) j.roles = who;
     const reads = leafReads.get(s.id)!.filter((r) => cellOf(p, r.name));
@@ -1102,8 +1109,8 @@ export function compileProcess(
   const composite = (c: string): Json => {
     const ph = c ? phaseOf(p, c)! : undefined;
     const j: Json = ph
-      ? { key: ph.id, description: ph.description, outcome: ph.outcome }
-      : { key: p.name, description: p.description, outcome: p.outcome };
+      ? { key: ph.id, description: ph.description, outcome: ph.outcome, ...stageOf(m, p, ph) }
+      : { key: p.name, description: p.description, outcome: p.outcome, ...stageOf(m, p, p) };
     if (!ph)
       j.roles = [
         ...new Set(

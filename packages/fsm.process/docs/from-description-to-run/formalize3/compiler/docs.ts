@@ -1,5 +1,6 @@
 // Model → MAPPING.md (source rows, routes, Cast, Goals) and RESULT.md (after the checks ran).
 
+import { stageOf } from "./acceptance.ts";
 import type { GenPath } from "./artifacts.ts";
 import { exhaustive } from "./chart.ts";
 import {
@@ -166,6 +167,23 @@ export function mappingMd(m: Model, paths: GenPath[], source: string): string {
         `  - ${tick(e)} (the engine's end: the work failed, ran out of time or out of rounds): reached from ${reach(e).join(", ")}.`,
       );
   }
+  // Acceptance
+  L.push(
+    "",
+    "## Goals and acceptance criteria of each stage",
+    "",
+    "| stage | goal | must hold | proven by |",
+    "| --- | --- | --- | --- |",
+  );
+  for (const p of m.processes)
+    for (const x of [p, ...(p.phases ?? []), ...p.steps]) {
+      const at = x === p ? p.name : `${p.name}/${"id" in x ? x.id : ""}`;
+      const { goal, acceptance } = stageOf(m, p, x);
+      for (const [i, c] of acceptance.entries())
+        L.push(
+          `| ${i ? "" : tick(at)} | ${i ? "" : cellText(goal)} | ${cellText(c.says)}${c.when ? ` (when ${cellText(c.when)})` : ""} | ${cellText(c.how)} |`,
+        );
+    }
   if (paths.length) {
     L.push("", "## Generated paths", "", "| path | end | covers |", "| --- | --- | --- |");
     for (const g of paths)

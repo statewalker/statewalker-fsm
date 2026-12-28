@@ -36,6 +36,10 @@ const model = {
             stdout: "{}",
           },
           { match: "^blockers (\\d+)", stdout: "[{{list.blockers{{1}}}}]" },
+          {
+            match: "^labels (\\d+)",
+            stdout: '{"labels":[{"name":"{{kept.label{{1}}}}"}],"names":["{{kept.label{{1}}}}"]}',
+          },
           { match: "^label (\\d+)", stdout: "{{kept.label{{1}}}}" },
           { match: "^issue comment (\\d+)", keep: "comment{{1}}", stdout: "commented on #{{1}}" },
           { match: "^issue view (\\d+)", stdout: '{"number":{{1}},"last":"{{kept.comment12}}"}' },
@@ -90,6 +94,17 @@ describe("a fake command", () => {
   it("shows a label as it was set, not the whole call", () => {
     gh("issue", "edit", "12", "--add-label", "ready-for-human");
     expect(gh("label", "12")).toBe("ready-for-human");
+  });
+
+  it("keeps an item's labels as a set, one entry each in JSON", () => {
+    const names = () => JSON.parse(gh("labels", "14")) as { labels: object[]; names: string[] };
+    gh("issue", "edit", "14", "--add-label", "bug", "--add-label", "ready-for-agent");
+    expect(names().names).toEqual(["bug", "ready-for-agent"]);
+    expect(names().labels).toEqual([{ name: "bug" }, { name: "ready-for-agent" }]);
+    gh("issue", "edit", "14", "--remove-label", "ready-for-agent", "--add-label", "wontfix,late");
+    expect(names().names).toEqual(["bug", "wontfix", "late"]);
+    gh("issue", "edit", "14", "--remove-label", "bug,wontfix,late");
+    expect(names()).toEqual({ labels: [], names: [] });
   });
 });
 
@@ -195,7 +210,7 @@ describe("a fake that contradicts itself", () => {
   };
   it("is reported: a merge that moves nothing, a head no repository has", () => {
     expect(found(() => {})).toEqual([]);
-    expect(found((r) => delete r[7].merges)).toEqual(["fake-merge"]);
+    expect(found((r) => delete r[8].merges)).toEqual(["fake-merge"]);
     const edges = (link: string) =>
       found((r) =>
         r.push(

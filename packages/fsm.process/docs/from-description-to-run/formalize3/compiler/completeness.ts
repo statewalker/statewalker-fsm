@@ -3,6 +3,7 @@
 // Every item names the model field it concerns and the source words (`src`) it is about. Deterministic: the same
 // model gives the same list, in model order, ranked by the number of steps each item affects.
 import { readFileSync } from "node:fs";
+import { gapsOf } from "./acceptance.ts";
 import { evidenceOf, readersAfter } from "./chart.ts";
 import {
   alikeItems,
@@ -436,6 +437,8 @@ export function completeness(m0: Model): Item[] {
           lost.length,
         );
     }
+
+    for (const g of gapsOf(m, p)) add(g.rule, "fix", g.field, g.src ?? "", g.text);
 
     // a process that writes something down before it ends short of its goal hands its work on to somebody
     const handsOver =

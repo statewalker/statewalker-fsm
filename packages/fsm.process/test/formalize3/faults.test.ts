@@ -1,10 +1,12 @@
 // Faults the evaluations of compiled libraries found: what a chart did that its model did not say.
+import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   answerValue,
   defaultRow,
 } from "../../docs/from-description-to-run/formalize3/compiler/artifacts.ts";
 import { fill } from "../../docs/from-description-to-run/formalize3/compiler/children.ts";
+import { loadModel } from "../../docs/from-description-to-run/formalize3/compiler/compile.ts";
 import { completeness } from "../../docs/from-description-to-run/formalize3/compiler/completeness.ts";
 import type { Model, Step } from "../../docs/from-description-to-run/formalize3/compiler/model.ts";
 import { compiled, dropCache, leaf, talkModel } from "./helpers.ts";
@@ -215,6 +217,21 @@ describe("why a run was cancelled", () => {
     });
     const r = rules("Bios").find((x) => x.event === "withdrawn");
     expect(r?.reason).toContain("forms.withdrawBios.value.reason");
+  });
+
+  it("is given on the visit the path cancels, not on the first that offers it", async () => {
+    // the onboarding evaluation's model: its request is completed twice, and its e-mail written three times
+    const file = "docs/from-description-to-run/evals/runs/r3/s8-onboarding/model.json";
+    const { model } = loadModel(fileURLToPath(new URL(`../../${file}`, import.meta.url)));
+    const out = await compiled(model!);
+    const cancels = Object.values(out.paths).flatMap((p) =>
+      p.answers
+        .map((a: { request: string }) => a.request)
+        .filter((r: string) => /withdraw/.test(r)),
+    );
+    expect(cancels).toContain("withdrawFillRequest");
+    expect(cancels).toContain("root/WriteEmail/3/withdrawWriteEmail");
+    expect(cancels).toContain("root/ReturnRequest/2/withdrawReturnRequest");
   });
 });
 

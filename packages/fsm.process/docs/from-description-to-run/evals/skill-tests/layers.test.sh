@@ -392,5 +392,13 @@ if [ -d "$S2/processes" ]; then
   else echo "FAIL  s2 generated paths in check.sh"; grep -E "^(FAIL|NOT|REFUSED|AMBIGUOUS)" <<<"$out" | sed 's/^/        /' | head -8; fails=$((fails + 1)); fi
 fi
 
+# the search for the data a state starts from counts its children's own walks: a deeply nested library would never end
+n=$((n + 1)); mkdir -p "$tmp/nested/logs/check"
+node "$here/../../formalize3/compiler/compile.ts" "$here/../runs/r1/s5-report-generation/model.json" "$tmp/nested" source.md > /dev/null 2>&1
+out=$(CASES_WORK=20 CASES_DEBUG=1 timeout 60 node "$scripts/layers.mjs" "$tmp/nested" --cases 2>&1); st=$?
+most=$(grep -oE "[0-9]+ with the children's" <<<"$out" | cut -d' ' -f1 | sort -n | tail -1)
+if [ $st -ne 124 ] && [ "${most:-0}" -ge 20 ] && [ "$most" -le 21 ] && grep -q "^cases:" <<<"$out"; then echo "ok    --cases: the search stops at its work limit, children included"
+else echo "FAIL  --cases work limit (exit $st, most ${most:-none})"; fails=$((fails + 1)); fi
+
 echo "$((n - fails)) of $n passed"
 [ $fails -eq 0 ]

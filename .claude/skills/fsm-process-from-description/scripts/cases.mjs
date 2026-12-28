@@ -599,6 +599,7 @@ export function mustAssigned(lib, routes) {
 // cannot see: it also takes routes no input takes (a quick override's `reconsidered` that needs a triage). The
 // entries give the cases their values too (a grillLog a list, as CheckSetup set it).
 const SEED_STEPS = 800; // edges taken per process and start
+const SEED_WORK = Number(process.env.CASES_WORK) || 1000; // the same with every child's own walk counted: a plain library needs under 500
 export function routeSeeds(work, loaded, routes) {
   const seeds = {};
   if (!loaded.engine?.evaluateEntry) return seeds;
@@ -637,7 +638,7 @@ export function routeSeeds(work, loaded, routes) {
     };
     for (const st of starts) {
       try {
-        wk.explore(proc, g, st, sink, { maxSteps: SEED_STEPS });
+        wk.explore(proc, g, st, sink, { maxSteps: SEED_STEPS, maxWork: SEED_WORK });
       } catch (e) {
         if (process.env.CASES_DEBUG) console.error(e);
       }
@@ -689,6 +690,7 @@ export function rankCaseFindings(work, loaded, routes, cases, { witnesses, walke
           rest.at(-1),
           m[1],
           witnessOf,
+          SEED_WORK,
         );
         if (r.ok) {
           produced++;

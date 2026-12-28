@@ -60,10 +60,14 @@ export type Cell = {
   /** The compiler's own: no part of the model, and no path checks its value. */
   own?: boolean;
 };
+/** What must hold when a stage is done, and the step (or its event) that proves it. */
+export type Criterion = { says: string; by: string; when?: string; src?: string };
 export type Phase = {
   id: string;
   description: string;
   outcome: string;
+  goal?: string;
+  acceptance?: Criterion[];
   steps: string[];
   tier?: string;
   effort?: string;
@@ -137,6 +141,8 @@ export type Step = {
   kind: "form" | "agent" | "decision" | "spawn" | "write" | "wait";
   description: string;
   outcome: string;
+  goal?: string;
+  acceptance?: Criterion[];
   role?: string;
   /** The other roles that may answer a form as well. */
   also?: string[];
@@ -211,6 +217,8 @@ export type Process = {
   name: string;
   description: string;
   outcome: string;
+  goal?: string;
+  acceptance?: Criterion[];
   parameters?: Param[];
   cells?: Cell[];
   constants?: Json;

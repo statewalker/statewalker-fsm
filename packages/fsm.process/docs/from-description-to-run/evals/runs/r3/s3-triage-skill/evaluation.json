@@ -1,0 +1,72 @@
+{
+  "scenario": "s3-triage-skill",
+  "iteration": "r3",
+  "scores": {
+    "C1": 3,
+    "C2": 2,
+    "C3": 3,
+    "C4": 2,
+    "C5": 2,
+    "C6": 3,
+    "C7": 3,
+    "C8": 3
+  },
+  "total": 21,
+  "C9": "fail",
+  "findings": [
+    {
+      "target": "compiler",
+      "severity": "high",
+      "text": "C9 fails because of the generated fake, not the agents. In fixtures/.server/gh.mjs a `keep` response stores one value: the first --add-label argument, overwriting the last. The model's read-back shows {{kept.labels42}} as one label. `--add-label bug --add-label ready-for-agent` reads back as [bug]; `--add-label bug,ready-for-agent` as one label \"bug,ready-for-agent\". ApplyRoles needs category and state together, so no agent can pass it. Scripted paths never call the fake, so check.sh stays green.",
+      "fix": "formalize3/compiler/artifacts.ts (the fake template, about line 1280): keep labels as a set per item, splitting repeated and comma-separated --add-label and applying --remove-label; add a labels response field to model.schema.json (beside `keep`/`add`) and use it in the GUIDE's fake paragraph. Then replay each effect step's example against the fake: write, read back, compare with the outcome's check."
+    },
+    {
+      "target": "compiler",
+      "severity": "high",
+      "text": "56 generated routes are dropped, 40 of them with `ApplyRoles sends revise`. A trace of the compiler shows why: these routes give ApplyRoles an outcome that its state does not allow, mostly the first one, readyForAgent (e.g. verify-claim-failed: ...triageSettled > triageRoleDue > readyForAgent with state=needs-triage). The check rightly refuses it. Never tested as a result: prRead, claimFailed, detailMissing, shaped, roundAnswered, humanSettled, wontfixSettled, picked, three drafts' success. The writer is told to add examples, which cannot help.",
+      "fix": "formalize3/compiler/routes.ts and simulate.ts: when an agent outcome's check reads vars.*, choose the outcome whose check holds on the simulated data, and extend the route from there. When a replay breaks on such a step, retry with the sibling outcomes before dropping it. Report it as a compiler limit, not as a missing example."
+    },
+    {
+      "target": "compiler",
+      "severity": "high",
+      "text": "The default stand-in rows fail their own checks. defaultRow inserts `Round {{visit}} of ...` directly under the first `## ` heading, so Recommend's `## Recommendation\\s+Category:` and ListAttention's `## Unlabeled\\s+Count:` no longer match. Any path without its own rows ends in `stopped`. My four probe paths all did until I removed the line.",
+      "fix": "formalize3/compiler/artifacts.ts `marked` (line 217) / `defaultRow` (line 260): append the line at the end of the file, and run every default row through its outcome's check at compile time."
+    },
+    {
+      "target": "compiler",
+      "severity": "medium",
+      "text": "The phase DraftComment (source step 5, \"Apply the outcome\") was dissolved: `it shares 3 cell(s) inside while 11 cross it`. The root has 36 direct children: 22 working states or phases and 14 generated `*Stopped` leaves. The drafting agents see only the root in \"Where this state sits\", not their stage.",
+      "fix": "formalize3/compiler/chart.ts prunePhases: keep a phase that quotes a numbered stage of the source and whose alternatives all write one result cell (comment.md); do not count optional reads. Generate one Stopped leaf per composite instead of one per agent."
+    },
+    {
+      "target": "writer-guide",
+      "severity": "medium",
+      "text": "ApplyNeedsInfo is a copy of ApplyRoles for one value of state (same brief, reads, writes, tier), and NameRoles exists only to choose between them. ApplyRoles already sends one event per state.",
+      "fix": "formalize3/writer/GUIDE.md: one effect on one resource is one agent step with an outcome per result; do not split it by the value it writes. Add a check in compiler/completeness.ts for two agent steps whose briefs are the same."
+    },
+    {
+      "target": "writer-guide",
+      "severity": "low",
+      "text": "Two events join two facts (check.sh flags both): EnterTriage.notApplied \"found the item changed meanwhile and left it\", Settle.wontfixSettled \"settled on wontfix and said why\". The finding reaches RESULT.md but is not sent to the writer.",
+      "fix": "formalize3/compiler/findings.ts: send the \"joins two facts\" lines to the writer; GUIDE.md already states the rule."
+    },
+    {
+      "target": "compiler",
+      "severity": "low",
+      "text": "The real-agent path carries sampled filler: Direct's optional field is answered \"Direction 1\". The Verify agent commented on it (\"recorded only as 'Direction 1', which gives no specific instruction\"). The real path also pins only its end, and the override paths keep the request \"Let's look at #42\", which asks for no move.",
+      "fix": "formalize3/compiler/routes.ts: leave an optional text field without an example blank in the real path, and take an override route's request from the outcome that sends it."
+    },
+    {
+      "target": "compiler",
+      "severity": "low",
+      "text": "RESULT.md says of the reference docs \"No fake: the agents' outputs record what would be sent\", but fixtures/triage-docs/ holds fakes of both documents and the paths use them.",
+      "fix": "formalize3/compiler/compile.ts (about line 779): name the files of a role whose fake has `files` only."
+    },
+    {
+      "target": "scenario",
+      "severity": "low",
+      "text": "expectations.md lists ends but only hints at loops (\"needs-info loop\") and does not name the grilling loop, so C2's denominator is open to reading.",
+      "fix": "expectations.md: list the loops to be run (reporter replied and re-triaged; grilling of two rounds or more)."
+    }
+  ]
+}
