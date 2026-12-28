@@ -89,6 +89,8 @@ export type AskSpec = {
    */
   defaults?: Record<string, string>;
   addressee?: Addressee;
+  /** False for an offer that takes no decline: it stays open until it is used or its state ends. */
+  declinable?: false;
   /** A choice's options. */
   options?: ChoiceOption[];
   /** A choice that also takes free text: the value `other` with the text in `other`. */
@@ -390,6 +392,9 @@ export function normalizeAsk(raw: unknown): { ask?: AskSpec; problems: string[] 
       for (const p of checkSchema(partial, raw.default, "default")) problems.push(p);
     }
   }
+  if (raw.declinable !== undefined && typeof raw.declinable !== "boolean") {
+    problems.push("declinable is true (the default) or false");
+  }
   problems.push(...deadlineProblems(raw));
   if (
     raw.defaults !== undefined &&
@@ -407,6 +412,7 @@ export function normalizeAsk(raw: unknown): { ask?: AskSpec; problems: string[] 
       ? { defaults: { ...(raw.defaults as Record<string, string>) } }
       : {}),
     ...(raw.addressee !== undefined ? { addressee: raw.addressee as Addressee } : {}),
+    ...(raw.declinable === false ? { declinable: false as const } : {}),
     ...(options ? { options } : {}),
     ...(kind === "choice" && other ? { other: true } : {}),
     ...(raw.deadline !== undefined

@@ -23,7 +23,6 @@ import {
   compileProcess,
   keepAccepted,
   keepSent,
-  offeredAgain,
   prunePhases,
   treeOf,
 } from "./chart.ts";
@@ -549,18 +548,6 @@ export async function compile(
         `${p.name}: a cancel during ${agents.join(", ")} takes effect at the next step that waits`,
       );
   }
-  // what the engine cannot do, said where the model asks for it
-  const limits = m.processes.flatMap((p) => {
-    const once = p.steps.filter((s) => s.withdraw && !offeredAgain(s)).map((s) => s.id);
-    return once.length
-      ? [
-          {
-            what: `${p.name}: a cancel turned down in ${once.join(", ")} is not offered again there`,
-            why: "to offer it anew the step would start over: its children stopped, its timer from the beginning; the next step that waits offers it",
-          },
-        ]
-      : [];
-  });
   // the test copies check.sh makes (short.ts): whether a wait passes at once, and the paths a deadline ends
   const steps = m.processes.flatMap((p) => p.steps);
   const long = (s?: Step) => !!s?.deadline?.after && (durationMs(s.deadline.after) ?? 0) > 5000;
@@ -605,7 +592,6 @@ export async function compile(
       ...(g.speculative ? { speculative: true } : {}),
     })),
     short,
-    limits,
     timers: timersOf(m0),
     speculative: gen.paths.filter((g) => g.speculative).map((g) => g.name),
   });
@@ -764,10 +750,7 @@ function report(m: Model, work: string) {
     }
     for (const x of xs) L.push(`- ${x.what}: ${x.why}${x.src ? ` (source: "${x.src}")` : ""}`);
   };
-  notes("Departures (what the model cannot express)", [
-    ...(m.departures ?? []),
-    ...(c.limits ?? []),
-  ]);
+  notes("Departures (what the model cannot express)", m.departures);
   notes("Assumptions and ambiguities", m.assumptions);
   notes("Out of scope", m.outOfScope);
   L.push("", "## Agent states", "");

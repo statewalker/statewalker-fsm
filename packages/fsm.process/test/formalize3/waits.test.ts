@@ -328,14 +328,10 @@ describe("a cancel at any point", () => {
     expect(at("Log").asks).toBeUndefined();
   });
 
-  it("offers it again after the canceller declined, but where a timer would start anew", () => {
-    const again = (key: string) =>
-      at(key).events.some(
-        (r: { event: string; when: string }) =>
-          r.event === "reask" && r.when === `forms.withdraw${key}.status == "declined"`,
-      );
-    expect(again("Approve")).toBe(!at("Approve").after);
-    expect(again("Rest")).toBe(!at("Rest").after);
+  it("offers it as a form that takes no decline, so the offer stands while the step works", () => {
+    expect(at("Approve").asks.withdrawApprove.declinable).toBe(false);
+    expect(at("Rest").asks.withdrawRest.declinable).toBe(false);
+    expect(at("Approve").asks.approve.declinable).toBeUndefined();
   });
 
   it("still asks an unfinished answer again while the withdraw form stays open", () => {
@@ -347,23 +343,6 @@ describe("a cancel at any point", () => {
       reason: '"Say why not."',
     });
     expect(at("Rest").events.some((r: { event: string }) => r.event === "reask")).toBe(false);
-  });
-
-  it("lets the canceller decline, then cancel after all", async () => {
-    const m = withFile(leave());
-    m.processes[0].cancel = CANCEL;
-    for (const s of m.processes[0].steps) delete s.deadline;
-    const c = await compiled(m);
-    expect(c.problems).toEqual([]);
-    expect(c.validation.issues).toEqual([]);
-    const both = Object.values(c.paths).find((p) =>
-      p.answers.some((a: { decline?: string }) => a.decline === "Not for now."),
-    );
-    expect(both?.answers.slice(-2)).toEqual([
-      { request: "withdrawApprove", decline: "Not for now." },
-      { request: "withdrawApprove", value: {} },
-    ]);
-    expect(both?.route.slice(-2)).toEqual(["Approve:reask", "Approve:withdrawn"]);
   });
 
   it("generates a path withdrawing from each kind of leaf", () => {

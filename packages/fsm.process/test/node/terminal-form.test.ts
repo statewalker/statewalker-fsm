@@ -43,6 +43,13 @@ function fill(req: InputRequest, lines: string[]) {
 }
 
 describe("terminalForm", () => {
+  it("shows no way to decline an offer that takes none", () => {
+    const intro = (over: Partial<InputRequest>) =>
+      (terminalForm(request(over)) as { intro: string }).intro;
+    expect(intro({ declinable: false })).not.toContain(":decline");
+    expect(intro({})).toContain(":decline");
+  });
+
   it("introduces the request with its message and kind", () => {
     const form = terminalForm(
       request({ display: [{ kind: "markdown", text: "Taxi from the airport" }] }),

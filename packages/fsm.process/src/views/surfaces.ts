@@ -43,29 +43,34 @@ function requestComponents(request: InputRequest): A2uiComponent[] {
   const labels = Object.fromEntries((request.options ?? []).map((o) => [o.value, o.label]));
   const form = inputs(request, labels);
   const display = blockComponents(request.display ?? [], REQUEST_PATHS.display, "display");
+  const declinable = request.declinable !== false;
   return [
     ui.card(SURFACE_ROOT, "body"),
     ui.column("body", [
       "heading",
       ...display.ids,
       ...form.ids,
-      "reason",
+      ...(declinable ? ["reason"] : []),
       "buttons",
       "submitError",
-      "declineError",
+      ...(declinable ? ["declineError"] : []),
       "status",
     ]),
     ui.text("heading", `## ${request.message}`),
     ...display.components,
     ...form.components,
-    ui.textField("reason", REQUEST_PATHS.declineReason, "Reason (when declining)", {
-      type: "string",
-    }),
-    ui.row("buttons", ["submit", "decline"]),
+    ...(declinable
+      ? [
+          ui.textField("reason", REQUEST_PATHS.declineReason, "Reason (when declining)", {
+            type: "string",
+          }),
+          ...ui.button("decline", "Decline", "decline"),
+          ui.notice("declineError", "/meta/actions/decline/error"),
+        ]
+      : []),
+    ui.row("buttons", declinable ? ["submit", "decline"] : ["submit"]),
     ...ui.button("submit", "Submit", "submit", { primary: true }),
-    ...ui.button("decline", "Decline", "decline"),
     ui.notice("submitError", "/meta/actions/submit/error"),
-    ui.notice("declineError", "/meta/actions/decline/error"),
     ui.text(
       "status",
       {

@@ -105,7 +105,10 @@ export function terminalForm(request: InputRequest): TerminalForm | { unsupporte
     else if (block.kind === "citation") lines.push(`“${block.quote ?? ""}” ${block.title}`);
     else if (block.kind === "file") lines.push(`[${block.label ?? block.path ?? block.uri}]`);
   }
-  lines.push(`(an empty line takes the default; ${DECLINE} <reason> declines)`);
+  const declinable = request.declinable !== false;
+  lines.push(
+    `(an empty line takes the default${declinable ? `; ${DECLINE} <reason> declines` : ""})`,
+  );
 
   return {
     intro: lines.join("\n"),
@@ -127,7 +130,7 @@ export function terminalForm(request: InputRequest): TerminalForm | { unsupporte
     },
     input(raw) {
       const line = raw.trim();
-      if (line === DECLINE || line.startsWith(`${DECLINE} `)) {
+      if (declinable && (line === DECLINE || line.startsWith(`${DECLINE} `))) {
         const reason = line.slice(DECLINE.length).trim() || "declined in the terminal";
         return { done: { action: "decline", reason } };
       }

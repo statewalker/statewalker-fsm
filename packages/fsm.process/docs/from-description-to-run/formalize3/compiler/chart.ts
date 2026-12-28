@@ -686,22 +686,9 @@ function rulesOf(m: Model, p: Process, s: Step): Json[] {
         when: `forms.${id}.status == "answered"`,
         reason: q(rules.find((r) => r.message)?.message ?? "The answer was not accepted."),
       });
-    // declining it means going on: the leaf is entered again, so the offer stands until it is used or the step ends.
-    // Not where that would stop children at work or start a timer anew
-    if (offeredAgain(s))
-      rules.push({
-        event: "reask",
-        description: "The person who may cancel lets the work go on: the step stays as it was.",
-        when: `forms.${withdrawIdOf(s)}.status == "declined"`,
-        reason: q("Nothing was cancelled: the work goes on."),
-      });
   }
   return rules;
 }
-
-/** Whether a declined cancel is offered again: entering the leaf anew stops no child and starts no timer over. */
-export const offeredAgain = (s: Step): boolean =>
-  !!s.withdraw && ["form", "wait"].includes(s.kind) && !s.wait?.after && !s.deadline?.after;
 
 /** Whether every answer a form accepts satisfies one of its answers' rules. */
 export function exhaustive(s: Step): boolean {
@@ -793,9 +780,10 @@ function formAsk(m: Model, s: Step, why = false, before: string[] = []): Json {
   return ask;
 }
 
-/** The form that offers a cancel while a step waits: one optional reason. */
+/** The form that offers a cancel while a step waits: one optional reason, and no decline, so the offer stands. */
 const withdrawAsk = (c: Cancel): Json => ({
   kind: "questions",
+  declinable: false,
   addressee: { roles: [c.role] },
   message: c.message ?? `Answer this only to cancel: ${c.description}`,
   schema: {
@@ -1169,10 +1157,6 @@ export function compileProcess(
       if (p.constants) j.constants = p.constants;
     }
     j.transitions = trans.get(c) ?? [];
-    for (const x of t.items.get(c) ?? []) {
-      const s = stepOf(p, x);
-      if (s && offeredAgain(s)) j.transitions = [...j.transitions, [x, "reask", x]];
-    }
     j.states = (t.items.get(c) ?? []).map((x) =>
       stepOf(p, x) ? leafJson(stepOf(p, x)!) : composite(x),
     );

@@ -91,6 +91,9 @@ export function answerProblem(request: InputRequest, write: AnswerWrite): string
   if (!write || typeof write !== "object")
     return "an answer is { action, value } or { action, reason }";
   if (write.action === "decline") {
+    if (request.declinable === false) {
+      return "it takes no decline: it stands until it is used, so leave it open";
+    }
     return typeof write.reason === "string" ? undefined : "a decline gives its reason";
   }
   if (write.action !== "accept") return 'the action is "accept" or "decline"';
@@ -153,6 +156,7 @@ export function openRequestWith(
     message: o.message ?? spec.message,
     schema: structuredClone(spec.schema),
     ...(fallback !== undefined ? { default: structuredClone(fallback) } : {}),
+    ...(spec.declinable === false ? { declinable: false as const } : {}),
     ...(spec.options ? { options: structuredClone(spec.options) } : {}),
     ...(spec.other ? { other: true } : {}),
     ...(display ? { display } : {}),

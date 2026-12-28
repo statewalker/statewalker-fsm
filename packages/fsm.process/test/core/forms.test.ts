@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { decodeForms, encodeForms, Forms, openRequest } from "../../src/core/forms.ts";
 import type { Actor } from "../../src/core/index.ts";
-import type { AskSpec } from "../../src/definitions/index.ts";
+import { type AskSpec, normalizeAsk } from "../../src/definitions/index.ts";
 
 const bob: Actor = { kind: "person", id: "bob" };
 const details: AskSpec = {
@@ -20,6 +20,21 @@ const open = (forms: Forms, id = "details", visit = 1, deadline?: number) =>
   forms.open("Collect", visit, id, () => openRequest(id, details, {}, deadline));
 
 describe("form records", () => {
+  it("keeps an offer that takes no decline open until it is used", () => {
+    const { ask } = normalizeAsk({ ...details, declinable: false });
+    const forms = new Forms();
+    forms.open("Collect", 1, "offer", () => openRequest("offer", ask!));
+    const no = forms.answer("Collect", "offer", { action: "decline", reason: "no" }, bob, 5);
+    expect(no.outcome).toMatchObject({ accepted: false, refusal: "invalid" });
+    expect(no.change).toBeUndefined();
+    expect(forms.get("Collect", "offer")).toMatchObject({ request: { status: "open" } });
+    const yes = { action: "accept" as const, value: { title: "Taxi" } };
+    expect(forms.answer("Collect", "offer", yes, bob, 6).outcome).toEqual({ accepted: true });
+    expect(normalizeAsk({ ...details, declinable: "no" }).problems).toEqual([
+      "declinable is true (the default) or false",
+    ]);
+  });
+
   it("opens a declared form once: opening it again returns the same record, unchanged", () => {
     const forms = new Forms();
     const first = open(forms);

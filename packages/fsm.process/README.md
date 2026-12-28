@@ -339,7 +339,8 @@ answer is `{ files: [file reference…] }`) and `edit-document` (`path`, a file 
 data; it opens with that file's text, and its answer is `{ text }`).
 A request may have a `deadline` (a duration from when
 it is asked) and `onExpiry`: `expire` (the default) or `default` (answered with its default, which
-it then needs).
+it then needs). With `declinable: false` it is an offer that takes no decline (a cancel offered while
+children work): it stays open until it is used or its state ends.
 
 **Run commits a chart asks for** (statewalker-fsm#381, rule R1): a run commits only now and then
 (see **Run a process**, the history), so git holds the last version of a file per commit. A
@@ -905,7 +906,7 @@ dropped when the form closes. A **deadline** is a clock observation: when it pas
 expires, or is answered with its default (`onExpiry: "default"`, `answeredBy: "deadline"`), and
 its trigger observes that.
 
-The **envelope** of a request: `id, kind, message, schema, default?, options?, other?, display?,
+The **envelope** of a request: `id, kind, message, schema, default?, declinable?, options?, other?, display?,
 addressee?, deadline?, onExpiry?, status` (`open`, `answered`, `declined`, `expired`,
 `withdrawn`), `answer` (the accepted answer write), `answeredBy` (the actor, or `deadline`), `answeredAt` (the engine's clock).
 

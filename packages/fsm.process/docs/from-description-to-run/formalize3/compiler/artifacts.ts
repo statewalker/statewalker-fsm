@@ -4,7 +4,6 @@ import {
   allReads,
   askIdOf,
   listEvidenceOf,
-  offeredAgain,
   readersAfter,
   toolsOf,
   withdrawIdOf,
@@ -1066,14 +1065,11 @@ const ASKED_AGAIN = 3;
 
 /**
  * Kept paths taken once more, each person first leaving blank a text their answer needs (`require`): the form is
- * asked again and the same answer then goes on. Likewise a cancel is first declined, then taken. As few paths as hold every such form of the root.
+ * asked again and the same answer then goes on. As few paths as hold every such form of the root.
  */
 export function askedAgain(root: Process, kept: GenPath[]): GenPath[] {
   const blankOf = (ps: PlanStep) => {
     const s = stepOf(root, ps.step);
-    // who may cancel first lets the work go on
-    if (s && ps.how === "withdraw" && ps.visit === 1 && offeredAgain(s))
-      return { request: withdrawIdOf(s), decline: "Not for now." };
     if (s?.kind !== "form" || ps.how !== "answer" || ps.visit !== 1 || !ps.answer?.value) return;
     const a = (s.answers ?? []).find((x) => x.event === ps.event && !x.declined);
     const free = (f: string) =>
@@ -1139,7 +1135,7 @@ export function askedAgain(root: Process, kept: GenPath[]): GenPath[] {
     out.push({
       ...rest,
       name,
-      why: `${best.why}; asked again first (a needed answer left blank, a cancel declined): ${steps.map((x) => `\`${x}\``).join(", ")}`,
+      why: `${best.why}; asked again first (a needed answer left blank): ${steps.map((x) => `\`${x}\``).join(", ")}`,
       json,
       rows,
       speculative: true,

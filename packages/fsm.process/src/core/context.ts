@@ -213,6 +213,8 @@ export type InputRequest = {
   message: string;
   schema: AnswerSchema;
   default?: Record<string, unknown>;
+  /** False for an offer that takes no decline: it stays open until it is used or its state ends. */
+  declinable?: false;
   /** A choice's options. */
   options?: ChoiceOption[];
   /** A choice that also takes free text. */

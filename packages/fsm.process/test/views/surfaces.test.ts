@@ -35,6 +35,16 @@ describe("generated surfaces", () => {
     });
   });
 
+  it("an offer that takes no decline shows no way to decline", () => {
+    const shown = (over: Partial<InputRequest>) => [
+      ...byId(requestSurfaces.request({ ...filesRequest, ...over })).keys(),
+    ];
+    const asked = ["reason", "decline", "declineError"];
+    expect(shown({})).toEqual(expect.arrayContaining(asked));
+    expect(shown({ declinable: false }).filter((id) => asked.includes(id))).toEqual([]);
+    expect(shown({ declinable: false })).toContain("submit");
+  });
+
   it("a files draft holds the staged uploads; the answer names them", () => {
     const property = filesRequest.schema.properties.files;
     const staged = [{ upload: "u1", name: "a.pdf", size: 3, type: "application/pdf" }];
