@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { completeness } from "../../docs/from-description-to-run/formalize3/compiler/completeness.ts";
 import type { Json, Model } from "../../docs/from-description-to-run/formalize3/compiler/model.ts";
 import { compiled, dropCache, talkModel } from "./helpers.ts";
 
@@ -407,6 +408,69 @@ describe("a spawn's children", () => {
     // the order's loop spent, two levels down
     expect(ways.some((x: string) => /^root\.\d+\.\d+\/Look:thrown$/.test(x))).toBe(true);
     expect(ways.some((x: string) => /^root\.\d+\/CheckAll:refused$/.test(x))).toBe(true);
+  });
+
+  /** The orders come from whoever starts the run, two of them alike. */
+  const typed = (): Model => {
+    const m = orders();
+    const [all, order] = m.processes;
+    order.loops![0].src = SRC;
+    all.parameters = [
+      {
+        name: "wanted",
+        schema: { type: "array", items: { type: "string" } },
+        example: ["Pears!", "pears"],
+        description: "The orders, as written.",
+        src: SRC,
+      },
+    ] as never;
+    const sp = all.steps[0].spawn!;
+    Object.assign(sp, { forEach: "params.wanted", itemKey: "slug(item)" });
+    all.steps[1].files![0].content = "# Summary\n\nEvery order is checked.\n";
+    order.steps.find((s) => s.id === "Publish")!.files![0].path = "orders/${slug(params.name)}.md";
+    return m;
+  };
+  const alike = (m: Model) => completeness(m).filter((x) => x.rule === "items-alike");
+
+  it("that read alike and would write one file are a finding, unless the list refuses them", async () => {
+    const m = typed();
+    expect(alike(m).map((x) => x.id)).toEqual(["items-alike:Orders/CheckAll.spawn.itemKey"]);
+    // the run stops rather than lose a result
+    const key = async (x: Model) =>
+      JSON.parse((await compiled(x)).files["processes/Orders/process.fsm.json"]).states[0].spawn
+        .key;
+    expect(await key(m)).not.toContain("index");
+    m.processes[0].steps.unshift({
+      id: "Once",
+      kind: "decision",
+      description: "Each order is there once, or not.",
+      outcome: "Known: each is there once.",
+      src: SRC,
+      reads: ["wanted"],
+      branches: [
+        {
+          event: "once",
+          description: "Each once.",
+          when: "params.wanted.all(a, params.wanted.filter(b, slug(b) == slug(a)).size() == 1)",
+        },
+        { event: "twice", description: "One twice.", when: "true" },
+      ],
+      next: { once: "CheckAll", twice: "refused" },
+    } as never);
+    expect(alike(m)).toEqual([]);
+  });
+
+  it("that read alike each get a key, where each has a file of its own", async () => {
+    const m = typed();
+    const order = m.processes[1];
+    order.parameters!.push({ ...order.parameters![0], name: "place", example: "1" });
+    m.processes[0].steps[0].spawn!.parameters!.place = "string(index + 1)";
+    order.steps.find((s) => s.id === "Publish")!.files![0].path = "orders/${params.place}.md";
+    expect(alike(m)).toEqual([]);
+    const out = await compiled(m);
+    expect(out.problems).toEqual([]);
+    const joined = Object.values(out.paths).find((p) => p.route.includes("CheckAll:allAccepted"));
+    expect(joined?.children.Order).toBe(2);
   });
 
   it("stop going round a loop with no bound that leads nowhere", async () => {

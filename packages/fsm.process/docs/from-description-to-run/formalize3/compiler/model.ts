@@ -1040,5 +1040,68 @@ export function cyclicOf(p: Process): Set<string> {
   return out;
 }
 
+/** An expression without the conditions that choose between its lists of fixed words. */
+const literalOnly = (x: string) =>
+  /^\s*[^?[\]]*\?\s*\[["\w\s,-]*\]\s*:\s*\[["\w\s,-]*\]\s*$/.test(x) ? "" : x;
+
+/**
+ * Whether two items of a spawn may be one to it: its list comes from the run (a person's, an agent's), and nothing
+ * refuses two that read alike. `path` is a shared file both children would write; without one only the key repeats.
+ */
+export function alikeItems(m: Model, p: Process, s: Step): { path?: string } | undefined {
+  const sp = s.spawn;
+  if (!sp) return;
+  /** Whether a person, an agent or a caller gives the cell its value, not the process's own words. */
+  const given = (name: string) =>
+    p.steps.some((x) =>
+      [...(x.outcomes ?? []), ...(x.answers ?? []), ...(x.branches ?? []), x].some((o) => {
+        if ("requires" in o && o.requires?.includes(name)) return true;
+        const set = (o as { set?: Record<string, string> }).set?.[name];
+        return !!set && /\b(answer|outputs|vars|params|files|shared)\b/.test(literalOnly(set));
+      }),
+    );
+  const lists = [...sp.forEach.matchAll(/\b(vars|params)\.(\w+)/g)].filter(([, from, name]) => {
+    const schema = from === "vars" ? cellOf(p, name)?.schema : paramOf(p, name)?.schema;
+    if (schema?.type !== "array" || schema.items?.enum) return false;
+    return from === "params" || given(name);
+  });
+  if (!lists.length) return;
+  const child = m.processes.find((x) => x.name === sp.process);
+  /** What the items are told apart by, in an expression of the parent: its fields, and whether as a slug. */
+  const by = (x: string) => ({
+    fields: [...x.matchAll(/\bitem\.(\w+)/g)].map((y) => y[1]),
+    slug: /\bslug\(/.test(`${x} ${sp.forEach}`),
+  });
+  const rules = p.steps.flatMap((x) => [
+    ...(x.outcomes ?? []).map((o) => o.check ?? ""),
+    ...(x.answers ?? []).map((a) => (typeof a.when === "string" ? a.when : "")),
+    ...(x.branches ?? []).map((b) => b.when),
+  ]);
+  /** A rule counts the items that have this one's value, and wants one. */
+  const refused = (x: string, slug: boolean) => {
+    const { fields } = by(x);
+    return rules.some(
+      (r) =>
+        /\.filter\(/.test(r) &&
+        /\.size\(\)\s*(==\s*1|<=\s*1|<\s*2)|size\([\s\S]*\)\s*==\s*1/.test(r) &&
+        (!slug || /\b(slug|normalize)\(/.test(r)) &&
+        (fields.length
+          ? fields.some((f) => new RegExp(`\\.${f}\\b\\)*\\s*==`).test(r))
+          : lists.some(([, , name]) => new RegExp(`\\.${name}\\b`).test(r))),
+    );
+  };
+  for (const f of child?.steps.flatMap((x) => x.files ?? []) ?? []) {
+    if (!f.shared) continue;
+    const named = [...f.path.matchAll(/\bparams\.(\w+)/g)]
+      .map((x) => sp.parameters?.[x[1]] ?? "")
+      .filter((x) => /\bitem\b/.test(x));
+    // (a file of the group, no item's own, is written by all on purpose)
+    if (!named.length) continue;
+    const slug = /\bslug\(/.test(f.path) || named.some((x) => by(x).slug);
+    if (!named.some((x) => /\bindex\b/.test(x) || refused(x, slug))) return { path: f.path };
+  }
+  return refused(sp.itemKey, by(sp.itemKey).slug) ? undefined : {};
+}
+
 /** Whether a text is a document in words, no data (JSON, a table) and no single line. */
 export const isProse = (text: string) => text.includes("\n") && !/^\s*([[{|<]|---)/.test(text);

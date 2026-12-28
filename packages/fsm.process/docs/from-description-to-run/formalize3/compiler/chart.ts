@@ -1,6 +1,7 @@
 // Model → process.json and process.fsm.json: composites from the phases, transitions routed through
 // them, every leaf's events table, and each cell declared at the nearest common parent of its users.
 import {
+  alikeItems,
   bare,
   type Cancel,
   type Cell,
@@ -1048,10 +1049,17 @@ export function compileProcess(
     if (s.withdraw) j.asks = { ...(j.asks ?? {}), [withdrawIdOf(s)]: withdrawAsk(s.withdraw) };
     if (s.kind === "spawn") {
       const sp = s.spawn!;
+      const alike = alikeItems(m, p, s);
       j.spawns = [sp.process];
       j.spawn = {
         forEach: guardFiles(sp.forEach),
-        key: `${q(kebab(sp.process) + "-")} + string(${guardFiles(sp.itemKey)}) + "-v" + string(state.visit)`,
+        // items that read alike get keys of their own, unless one would then write over the other's result: that is
+        // a finding, and the run stops rather than lose it
+        key: [
+          `${q(kebab(sp.process) + "-")} + string(${guardFiles(sp.itemKey)})`,
+          ...(alike && !alike.path ? ['"-" + string(index + 1)'] : []),
+          '"-v" + string(state.visit)',
+        ].join(" + "),
         process: sp.process,
         parameters: Object.fromEntries(
           Object.entries(sp.parameters ?? {}).map(([k, v]) => [k, guardFiles(v)]),

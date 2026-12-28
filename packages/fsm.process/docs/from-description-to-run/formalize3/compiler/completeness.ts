@@ -5,6 +5,7 @@
 import { readFileSync } from "node:fs";
 import { evidenceOf, readersAfter } from "./chart.ts";
 import {
+  alikeItems,
   bare,
   cellOf,
   type Edge,
@@ -787,6 +788,19 @@ export function completeness(m0: Model): Item[] {
           `${field}.next.childFailed`,
           srcOf(s),
           `when one ${s.spawn.process} child fails, what happens to the others and to ${p.name}? Today the whole run fails`,
+        );
+    }
+
+    // two items that read alike: their children write one shared file
+    for (const s of p.steps) {
+      const path = alikeItems(m, p, s)?.path;
+      if (path)
+        add(
+          "items-alike",
+          "fix",
+          `${p.name}/${s.id}.spawn.itemKey`,
+          srcOf(s),
+          `two items of ${s.id} that read alike ("Scratched door!" and "scratched door", two people of one name) would both write ${path}, so the run stops there: refuse them where the list is made (a check that each item's name occurs once, \`vars.items.filter(x, slug(x.name) == slug(i.name)).size() == 1\`, with a message that asks to tell them apart), or give each child its place as a parameter (\`"id": "string(index + 1)"\`) and name the file by it`,
         );
     }
 
