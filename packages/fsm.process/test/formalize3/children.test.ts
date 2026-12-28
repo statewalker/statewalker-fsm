@@ -214,15 +214,41 @@ describe("what tells two states of a child apart", () => {
     ends: [{ event: "done" }],
   } as unknown as Process;
   const rules: Record<string, object[]> = {
-    First: [{ when: "vars.early == 'x'" }],
-    Copy: [{ when: "true", set: { copied: "vars.verdict", log: "vars.log + vars.note" } }],
-    Judge: [{ when: "vars.copied == 'ok'", reason: "vars.note" }],
+    First: [{ event: "go", when: "vars.early == 'x'" }],
+    Copy: [
+      { event: "copy", when: "true", set: { copied: "vars.verdict", log: "vars.log + vars.note" } },
+    ],
+    Judge: [{ event: "done", when: "vars.copied == 'ok'", reason: "vars.note" }],
   };
   const tables = (_: string, step: string) => ({ says: { rules: rules[step] } });
 
   it("is what a rule ahead decides on, or is set from, and no text passed on", () => {
-    expect([...readAhead(tables, p, "Copy").read].sort()).toEqual(["copied", "verdict"]);
-    expect([...readAhead(tables, p, "First").read].sort()).toEqual(["copied", "early", "verdict"]);
+    expect([...readAhead(tables, p, "Judge").read]).toEqual(["copied"]);
+    // what Copy sets anew does not matter before it
+    expect([...readAhead(tables, p, "Copy").read]).toEqual(["verdict"]);
+    expect([...readAhead(tables, p, "First").read].sort()).toEqual(["early", "verdict"]);
+  });
+
+  it("keeps a cell only some rules of an event set, and one a rule of no known move is set from", () => {
+    const some = (copy: object[]) => (_: string, step: string) => ({
+      says: { rules: step === "Copy" ? copy : rules[step] },
+    });
+    const partly = some([
+      { event: "copy", when: "vars.note == ''" },
+      { event: "copy", when: "true", set: { copied: "vars.verdict" } },
+    ]);
+    expect([...readAhead(partly, p, "Copy").read].sort()).toEqual(["copied", "note", "verdict"]);
+    const unknown = some([{ event: "renamed", when: "true", set: { copied: "vars.verdict" } }]);
+    expect([...readAhead(unknown, p, "Copy").read].sort()).toEqual(["copied", "verdict"]);
+  });
+
+  it("takes a list only its length is asked of by its length", () => {
+    const sized = (when: string) => (_: string, step: string) => ({
+      says: { rules: step === "Judge" ? [{ event: "done", when }] : rules[step] },
+    });
+    expect([...readAhead(sized("size(vars.copied) > 0"), p, "Judge").counted]).toEqual(["copied"]);
+    const both = sized("size(vars.copied) > 0 && vars.copied != 'no'");
+    expect([...readAhead(both, p, "Judge").counted]).toEqual([]);
   });
 
   it("is refused where the rules' text is missing: every value would count for nothing", () => {
@@ -230,6 +256,38 @@ describe("what tells two states of a child apart", () => {
     expect(() => readAhead(bare, p, "First")).toThrow(
       "Job/First: its rules came without their text",
     );
+  });
+});
+
+describe("an example that fits one child only", () => {
+  const strict = (text: string) => {
+    const m = orders();
+    const fix = m.processes[1].steps[0];
+    fix.outcomes![0] = {
+      ...fix.outcomes![0],
+      example: { state: "good", text },
+      check: "outputs.text.startsWith(params.name)",
+      message: "Return the order's own text.",
+    };
+    return compiled(m);
+  };
+  const cover = (out: { read: (f: string) => { data: string[] } }) =>
+    out.read("logs/compile.json").data.filter((d) => d.startsWith("COVER"));
+
+  it("is named with the check that refuses it and the child, once for all it stops", async () => {
+    const found = cover(await strict("pears: two boxes"));
+    expect(found.filter((x) => x.includes("a path made for it stops"))).toHaveLength(1);
+    expect(found[0]).toContain(
+      "Fix's example for fixed is refused there by its own check: Return the order's own text.",
+    );
+    expect(found[0]).toContain("this child has name 'plums'");
+    expect(found[0]).toContain("The same stops");
+  });
+
+  it("fits every child where it holds the parameter, on the rows made for one path too", async () => {
+    const out = await strict("{{inputs.name}}: two boxes");
+    expect(cover(out)).toEqual([]);
+    expect(out.problems).toEqual([]);
   });
 });
 

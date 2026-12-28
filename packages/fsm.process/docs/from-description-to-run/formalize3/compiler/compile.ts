@@ -46,7 +46,9 @@ import {
   settleChildren,
   settleDeadlines,
   settleFailures,
+  spreadStops,
   stepOf,
+  stopProblems,
 } from "./model.ts";
 import {
   asGivenRoute,
@@ -72,15 +74,18 @@ const json = (x: Json) => `${JSON.stringify(x, null, 2)}\n`;
 let simFindings: string[] = [];
 
 export function loadModel(file: string): { model?: Model; problems: string[] } {
-  let model: Model;
+  let written: Model;
   try {
-    model = JSON.parse(readFileSync(file, "utf8"));
+    written = JSON.parse(readFileSync(file, "utf8"));
   } catch (e) {
     return { problems: [`model.json does not parse: ${(e as Error).message}`] };
   }
   const schema = JSON.parse(readFileSync(join(here, "../model.schema.json"), "utf8"));
-  const sp = validateSchema(schema, model);
-  if (sp.length) return { model, problems: sp.map((x) => `schema: ${x}`) };
+  const sp = validateSchema(schema, written);
+  if (sp.length) return { model: written, problems: sp.map((x) => `schema: ${x}`) };
+  const stops = stopProblems(written);
+  if (stops.length) return { model: written, problems: stops };
+  const model = spreadStops(written);
   return { model, problems: modelProblems(model) };
 }
 
@@ -311,7 +316,7 @@ export async function compile(
   const blocked = (tried: typeof proposed.routes) => {
     const x = tried.map((r) => reasons.get(r.name)).find(Boolean);
     return x
-      ? `a path made for it stops: ${x.slice(0, 200)}`
+      ? `a path made for it stops: ${x.length > 600 ? `${x.slice(0, 600)}…` : x}`
       : "no way there whose decisions agree";
   };
   // every end of the root has a kept path, or the model is told which ends its examples leave unreached
@@ -364,6 +369,7 @@ export async function compile(
           );
         }
       }
+  simFindings.splice(0, simFindings.length, ...byCause(simFindings));
   for (const p of m.processes) {
     const agents = p.steps.filter((s) => s.kind === "agent");
     if (agents.length) {
@@ -840,6 +846,30 @@ async function main() {
     );
     process.exit(2);
   }
+}
+
+/**
+ * What no path reaches, said once for each cause: a stand-in one step refuses stops every path behind it, and one
+ * finding for each step behind it reads as so many faults.
+ */
+export function byCause(findings: string[]): string[] {
+  const first = new Map<string, number>();
+  const out: string[] = [];
+  const also = new Map<number, string[]>();
+  for (const f of findings) {
+    const x = /^COVER {3}(\S+): (.*?) \((a path made for it stops: .*)\): give the /s.exec(f);
+    const at = x ? first.get(x[3]) : undefined;
+    if (x && at !== undefined) also.set(at, [...(also.get(at) ?? []), `${x[1]} (${x[2]})`]);
+    else {
+      if (x) first.set(x[3], out.length);
+      out.push(f);
+    }
+  }
+  return out.map((f, i) =>
+    also.has(i)
+      ? `${f}. The same stops ${also.get(i)!.length} more: ${also.get(i)!.join("; ")}`
+      : f,
+  );
 }
 
 // the command, when this file is the one run (a test imports the functions above)

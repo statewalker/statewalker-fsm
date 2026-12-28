@@ -25,7 +25,7 @@ import {
   readLibrary,
 } from "../../../src/node/index.ts";
 import { findingsOf, questionsOf, readLogs, writerText } from "./compiler/findings.ts";
-import type { Json, Model } from "./compiler/model.ts";
+import { type Json, type Model, spreadStops } from "./compiler/model.ts";
 
 /** This folder: formalize.mjs says where it is, as a bundle no longer knows. */
 const HERE = process.env.FORMALIZE3_DIR ?? fileURLToPath(new URL(".", import.meta.url));
@@ -140,7 +140,7 @@ function codeStates(opts: {
       if (code) return refused(out.split("\n").filter((l) => l.trim() && !/^model: \d+/.test(l)));
       // the checks have not run yet: only the questions are taken from what is found so far
       const compile = await readFile(at("logs/compile.json"), "utf8");
-      const found = findingsOf(m, { compile, strict: "", setup: "", summary: "" });
+      const found = findingsOf(spreadStops(m), { compile, strict: "", setup: "", summary: "" });
       const { questions } = questionsOf(m, found);
       await write(call, "questions.json", `${JSON.stringify(questions, null, 2)}\n`);
       return { outputs: { problems: 0, questions: questions.length } };
@@ -154,7 +154,7 @@ function codeStates(opts: {
         signal,
       );
       await writeFile(at("logs/check-sh.txt"), out);
-      const found = findingsOf(m, readLogs(target));
+      const found = findingsOf(spreadStops(m), readLogs(target));
       await write(call, "findings.txt", writerText(found));
       const count = (to: string) => found.filter((f) => f.to === to).length;
       return { outputs: { findings: count("writer"), broken: count("compiler") } };

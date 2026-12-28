@@ -200,6 +200,12 @@ export type Cancel = {
   message?: string;
   src: string;
 };
+export type Stop = {
+  steps?: string[];
+  next: string;
+  set?: Record<string, string>;
+  reason?: string;
+};
 export type Process = {
   name: string;
   description: string;
@@ -213,6 +219,8 @@ export type Process = {
   trial?: Record<string, string>;
   steps: Step[];
   ends: End[];
+  /** Where agent steps go that give no result and say nothing of it themselves (`spreadStops`). */
+  stops?: Stop[];
   loops?: Loop[];
   cancel?: Cancel;
   tier?: string;
@@ -907,6 +915,69 @@ const factsSet = (set: Record<string, string> = {}): string =>
     })
     .join("; ");
 
+/** The two ways an agent step ends with no result. */
+const NO_RESULT = ["failed", "checkFailed"];
+const stopFor = (p: Process, s: Step): Stop | undefined =>
+  s.kind === "agent"
+    ? ((p.stops ?? []).find((x) => x.steps?.includes(s.id)) ??
+      // the step that hands the stopped work over does not hand over itself
+      (p.stops ?? []).find((x) => !x.steps && x.next !== s.id))
+    : undefined;
+
+/** What is wrong with a process's `stops`, in its own words: spread, one mistake would read as one for each step. */
+export function stopProblems(m: Model): string[] {
+  return m.processes.flatMap((p) => {
+    const at = (i: number) => `${p.name}.stops[${i}]`;
+    const targets = new Set([...p.steps, ...(p.phases ?? [])].map((x) => x.id));
+    for (const e of p.ends) targets.add(e.event);
+    const out: string[] = [];
+    (p.stops ?? []).forEach((x, i) => {
+      if (!targets.has(x.next)) out.push(`${at(i)}.next: ${x.next} is no step, phase or end`);
+      for (const id of x.steps ?? []) {
+        const s = stepOf(p, id);
+        if (s?.kind !== "agent") out.push(`${at(i)}.steps: ${id} is no agent step of ${p.name}`);
+        else if (id === x.next) out.push(`${at(i)}: ${id} would go to itself`);
+      }
+      const texts = [...Object.values(x.set ?? {}), x.reason ?? ""];
+      if (texts.some((t) => /\boutputs\./.test(t)))
+        out.push(`${at(i)} reads outputs: no answer was accepted; read vars or state.reason`);
+      if (!x.steps && (p.stops ?? []).findIndex((y) => !y.steps) !== i)
+        out.push(`${at(i)}: a second rule for every step is never used; name its steps`);
+    });
+    return out;
+  });
+}
+
+/** `stops` written out on the steps it is for, where the step does not say itself where `failed` or `checkFailed` goes. */
+export function spreadStops(m0: Model): Model {
+  if (!m0.processes.some((p) => p.stops)) return m0;
+  const m: Model = structuredClone(m0);
+  for (const p of m.processes) {
+    for (const s of p.steps) {
+      const x = stopFor(p, s);
+      if (!x) continue;
+      const said = (t: string) => t.replaceAll("{{step}}", s.id);
+      for (const ev of NO_RESULT) {
+        if (s.next[ev]) continue;
+        s.next[ev] = x.next;
+        const own = s.failures?.[ev];
+        const reason = own?.reason ?? (x.reason === undefined ? undefined : said(x.reason));
+        const set = {
+          ...Object.fromEntries(Object.entries(x.set ?? {}).map(([c, t]) => [c, said(t)])),
+          ...own?.set,
+        };
+        if (reason !== undefined || Object.keys(set).length)
+          s.failures = {
+            ...s.failures,
+            [ev]: { set, ...(reason === undefined ? {} : { reason }) },
+          };
+      }
+    }
+    delete p.stops;
+  }
+  return m;
+}
+
 /**
  * What holds where an agent or a child stopped (`failures`): the engine sends such an event through no rule, so it
  * leads to a step that sets the cells and sends the run on, in the phase of the step that stopped. Events that set
@@ -929,7 +1000,7 @@ export function settleFailures(p0: Process): Process {
       for (let i = 2; stepOf(p, id) || phaseOf(p, id); i++) id = `${own}${i}`;
       const event = camel(id);
       const text = [...Object.values(set ?? {}), reason ?? ""].join(" ");
-      const how = `${s.id} ${evs.map((ev) => STOPPED[ev] ?? `ended with ${ev}`).join(", or ")}`;
+      const how = `${s.id} ${evs.length > 1 ? "gave no result" : (STOPPED[evs[0]] ?? `ended with ${evs[0]}`)}`;
       const facts = factsSet(set);
       p.steps.push({
         id,

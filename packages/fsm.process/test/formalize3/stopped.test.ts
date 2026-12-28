@@ -5,6 +5,8 @@ import {
   type Model,
   modelProblems,
   type Step,
+  spreadStops,
+  stopProblems,
 } from "../../docs/from-description-to-run/formalize3/compiler/model.ts";
 import { compiled, dropCache, leaf, talkModel } from "./helpers.ts";
 
@@ -82,9 +84,7 @@ describe("an agent step that stops", () => {
     );
     expect(at("DraftFailed")).toBeUndefined();
     expect(at("DraftCheckFailed")).toBeUndefined();
-    expect(at("DraftStopped").outcome).toBe(
-      "stopped says why: Draft gave no answer its check accepts, or could not work.",
-    );
+    expect(at("DraftStopped").outcome).toBe("stopped says why: Draft gave no result.");
     // each way to stop still has its path
     const routes = Object.values(out.paths).map((p) => p.route?.join(" ") ?? "");
     for (const ev of ["failed", "checkFailed"])
@@ -392,5 +392,61 @@ describe("a list a person sent back", () => {
     expect(at("Plan").events[0].when).toContain("outputs.slots != vars.sentPlan");
     const twice = Object.values(out.paths).find((x) => x.route?.includes("Agree:changed"));
     expect(twice?.vars.slots[0].what).toMatch(/^Say why tables win \(round \d\)$/);
+  });
+});
+
+describe("a process's `stops`", () => {
+  const rule = { next: "Tell", set: { stopped: '"{{step}}: " + state.reason' } };
+  const once = (change: (p: Model["processes"][0]) => void = () => {}) =>
+    stopping((m) => {
+      const s = stepIn(m, "Draft");
+      delete s.next.checkFailed;
+      delete s.failures;
+      m.processes[0].stops = [rule];
+      change(m.processes[0]);
+    });
+
+  it("is the same as saying it on each step", async () => {
+    const said = { set: { stopped: '"Draft: " + state.reason' } };
+    const each = stopping((m) => {
+      for (const s of m.processes[0].steps)
+        if (s.kind === "agent") {
+          Object.assign(s.next, { failed: "Tell", checkFailed: "Tell" });
+          const own = { set: { stopped: said.set.stopped.replace("Draft", s.id) } };
+          s.failures = { failed: own, checkFailed: own };
+        }
+    });
+    const m = spreadStops(once());
+    expect(stopProblems(once())).toEqual([]);
+    const [a, b] = [await compiled(m), await compiled(each)];
+    expect(a.problems).toEqual([]);
+    expect(a.files["processes/Talk/process.fsm.json"]).toBe(
+      b.files["processes/Talk/process.fsm.json"],
+    );
+    expect(Object.keys(a.paths)).toEqual(Object.keys(b.paths));
+  });
+
+  it("leaves a step its own way, and takes the rule that names the step before the one for all", () => {
+    const m = spreadStops(
+      once((p) => {
+        p.stops = [rule, { steps: ["Draft"], next: "declined" }];
+        p.steps.find((s) => s.id === "Draft")!.next.failed = "Tell";
+      }),
+    );
+    expect(stepIn(m, "Draft").next).toMatchObject({ failed: "Tell", checkFailed: "declined" });
+    expect(stepIn(m, "Draft").failures).toBeUndefined();
+  });
+
+  it("says once what is wrong with it", () => {
+    const wrong = (stops: Model["processes"][0]["stops"]) =>
+      stopProblems(once((p) => Object.assign(p, { stops })));
+    expect(wrong([{ next: "Nowhere" }])).toEqual([
+      "Talk.stops[0].next: Nowhere is no step, phase or end",
+    ]);
+    expect(wrong([{ next: "Tell", steps: ["Tell"] }])).toEqual([
+      "Talk.stops[0].steps: Tell is no agent step of Talk",
+    ]);
+    expect(wrong([{ next: "Tell", set: { stopped: "outputs.x" } }])[0]).toContain("reads outputs");
+    expect(wrong([rule, rule])[0]).toContain("never used");
   });
 });

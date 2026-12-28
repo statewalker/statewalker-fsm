@@ -105,6 +105,16 @@ export const fill = (v: Json, visit: number, vars: Json = {}): Json =>
         ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, visit, vars)]))
         : v;
 
+/** The short parameters of a child, which its examples can follow. */
+const wordsOf = (p: Process, st: { vars: Json }) => {
+  const own = (p.parameters ?? [])
+    .filter((x) => typeof st.vars[x.name] === "string" && st.vars[x.name].length < 60)
+    .map((x) => `${x.name} '${st.vars[x.name]}'`);
+  return own.length
+    ? ` (this child has ${own.join(", ")}: an example can hold {{inputs.<parameter>}} to fit every child)`
+    : "";
+};
+
 /** How often a target's events are sent: its own, then one that leaves the loop. */
 const needed = (t: Target) => t.times + (t.leave ? 1 : 0);
 
@@ -125,6 +135,8 @@ export function playChildren(
   const { evaluateTable, evaluateEntry } = engine;
   const wish = ps.child ?? { goal: "join", ends: [] };
   let deepest: string[] = [];
+  /** The examples a step's own check refuses, by step and event: what such an example leads to is not reached. */
+  const refusals = new Map<string, string>();
 
   const rowOf = (p: Process, s: Step, st: State, emitted: Emitted[], id: string): Row => {
     const visit = st.visits[s.id];
@@ -188,9 +200,14 @@ export function playChildren(
       else if (nx.end && goal.target && nx.taken < needed(goal.target)) say(`ends ${nx.end}`);
       else out.push({ st: nx, cost: 1 + cost });
     };
-    const tried = (data: Json, over: Partial<Found>, cost = 0) => {
+    const tried = (data: Json, over: Partial<Found>, cost = 0, meant?: string) => {
       const res = evaluateTable(table, data);
       const ev = res.proposal?.event;
+      if (meant && ev === "revise" && s.outcomes?.some((o) => o.event === meant))
+        refusals.set(
+          `${s.id}'s example for ${meant}`,
+          `${String(res.proposal.facts?.reason ?? "").slice(0, 200)}${wordsOf(p, st)}`,
+        );
       if (ev === undefined) say(res.failure ? String(res.failure).slice(0, 120) : "sends nothing");
       else
         go(
@@ -270,9 +287,9 @@ export function playChildren(
         // for this child alone: its siblings, and one spawned for the same item later, play their own
         row: { when: { path: g.name, instance: id }, attempt, ...row },
       });
-      const play = (row: Row, emitted: Emitted[], cost: number) => {
+      const play = (row: Row, emitted: Emitted[], cost: number, made = true) => {
         const files = { ...st.files };
-        const r = fill(row, visit);
+        const r = fill(row, visit, st.vars);
         for (const [k, v] of Object.entries(r.files ?? {})) files[k] = String(v);
         const vars = { ...st.vars, ...(r.outputs ?? {}) };
         const now = givenTo(m, p, s, st);
@@ -280,6 +297,8 @@ export function playChildren(
           base({ vars, files }),
           { emitted, files, given: { ...st.given, [`${id}/${s.id}#${visit}`]: now } },
           cost,
+          // another answer than the model's own example may well be refused
+          made ? r.outputs?.event : undefined,
         );
       };
       if (goal.failAgent) {
@@ -351,7 +370,7 @@ export function playChildren(
           outputs: { ...made.outputs, ...v },
         }));
         if (o.event !== row.outputs?.event) rows.unshift(made);
-        for (const r of rows) play(r, [...st.emitted, emit(r)], WRITTEN_ROW);
+        for (const r of rows) play(r, [...st.emitted, emit(r)], WRITTEN_ROW, r === made);
       }
       return out;
     }
@@ -445,21 +464,27 @@ export function playChildren(
 
   /**
    * A state as the search tells it from others: by the values the rules of the steps ahead decide on, by which of the
-   * others are there at all, and by the steps still ahead that were visited. What no rule ahead reads only makes
+   * others are there at all, and by the visits of the steps ahead where a rule or a row of the path counts them. What no rule ahead reads only makes
    * more ways that end alike.
    */
   function sameAs(p: Process, st: Found): string {
-    const { read, ahead, shared } = readAhead(tables, p, st.step);
+    const { read, counted, ahead, shared, visit } = readAhead(tables, p, st.step);
     const cells = (x: Json) =>
       Object.keys(x)
         .sort()
-        .map((k) => (read.has(k) ? [k, x[k]] : k));
+        .map((k) =>
+          !read.has(k) ? k : [k, counted.has(k) && x[k]?.length !== undefined ? x[k].length : x[k]],
+        );
     return JSON.stringify([
       st.step,
       cells(st.vars),
       cells(st.files),
       shared ? st.shared : Object.keys(st.shared).sort(),
-      Object.entries(st.visits).filter(([k]) => ahead.has(k)),
+      Object.entries(st.visits).filter(
+        ([k]) =>
+          ahead.has(k) &&
+          (visit || (g.rows[p.name]?.[k] ?? []).some((x) => x.attempt !== undefined)),
+      ),
       st.taken,
     ]);
   }
@@ -570,13 +595,21 @@ export function playChildren(
     };
     return true;
   };
-  const stuck = (what: string): Played => ({
-    children: [],
-    shared: shared0,
-    emitted: [],
-    given: {},
-    stuck: `${spawns[0]?.process ?? "a child"} ${what}${deepest.length ? ` (${deepest.join(" > ").slice(-300)})` : ""}`,
-  });
+  const stuck = (what: string): Played => {
+    const [first] = refusals;
+    const why = first
+      ? `: ${first[0]} is refused there by its own check: ${first[1]}`
+      : deepest.length
+        ? ` (${deepest.join(" > ").slice(-300)})`
+        : "";
+    return {
+      children: [],
+      shared: shared0,
+      emitted: [],
+      given: {},
+      stuck: `${spawns[0]?.process ?? "a child"} ${what}${why}`,
+    };
+  };
 
   if (wish.goal === "childFailed") {
     for (let k = 0; k < spawns.length; k++)
@@ -614,57 +647,151 @@ export function playChildren(
   return { children: out as Child[], shared, emitted, given };
 }
 
-type Ahead = { read: Set<string>; ahead: Set<string>; shared: boolean };
+type Ahead = {
+  read: Set<string>;
+  counted: Set<string>;
+  ahead: Set<string>;
+  shared: boolean;
+  visit: boolean;
+};
 /** The default row of each agent step: `fill` copies it. */
 const plays = new WeakMap<Step, Row>();
-const aheadOf = new WeakMap<Tables, Map<string, Ahead>>();
+const aheadOf = new WeakMap<Tables, (p: Process, step: string) => Ahead>();
 /**
- * The steps from `step` on, and the cells whose values decide what they send: those a rule's condition or a spawn
- * reads, and those a cell so read is set from. What a rule only passes on as text (a report, a reason) decides nothing.
+ * The steps from `step` on, and the cells whose value there still decides what they send: a rule's condition or a
+ * spawn reads it, or a cell so read is set from it, before a step writes it anew. What a rule only passes on as text
+ * (a report, a reason) decides nothing, and neither does the text of a review the next review replaces.
  */
 export function readAhead(tables: Tables, p: Process, step: string): Ahead {
-  if (!aheadOf.has(tables)) aheadOf.set(tables, new Map());
-  const memo = aheadOf.get(tables)!;
-  const key = `${p.name}/${step}`;
-  const had = memo.get(key);
-  if (had) return had;
-  const ahead = new Set<string>([step]);
-  for (const id of ahead)
-    for (const e of movesOf(p, stepOf(p, id)!)) {
-      const to = e.to && entryStep(p, e.to);
-      if (to) ahead.add(to);
+  if (!aheadOf.has(tables)) aheadOf.set(tables, readsOf(tables));
+  return aheadOf.get(tables)!(p, step);
+}
+
+function readsOf(tables: Tables) {
+  const memo = new Map<string, Map<string, Ahead>>();
+  return (p: Process, step: string): Ahead => {
+    if (!memo.has(p.name)) memo.set(p.name, new Map(liveIn(tables, p)));
+    return memo.get(p.name)!.get(step)!;
+  };
+}
+
+type Use = { texts: string[]; read: Set<string>; edges: Way[]; shared: boolean; visit: boolean };
+type Way = { to?: string; sets: [string, string[]][] };
+
+/** What every step reads and writes, and from there, backwards along the edges, what is read from each step on. */
+function liveIn(tables: Tables, p: Process): [string, Ahead][] {
+  const names = [...(p.cells ?? []), ...(p.parameters ?? [])].map(
+    (c) =>
+      [
+        c.name,
+        new RegExp(
+          `(?<![\\w.-])(?:(?:vars|params|outputs)\\.)?${c.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`,
+        ),
+      ] as const,
+  );
+  const named = (text: string) => names.filter(([, re]) => re.test(text)).map(([n]) => n);
+  const uses = new Map<string, Use>();
+  for (const s of p.steps) {
+    const says = tables(p.name, s.id)?.says;
+    if (tables(p.name, s.id) && !says)
+      throw new Error(`${p.name}/${s.id}: its rules came without their text`);
+    const rules: Json[] = says?.rules ?? [];
+    const texts = [...rules.map((r) => String(r.when ?? "")), JSON.stringify(says?.spawn ?? "")];
+    // what each of an agent's answers brings: its rules read that, not what was there before
+    const rows = (s.outcomes ?? []).map((o) => outcomeRow(p, s, o.event, 1));
+    const brought = rows.map((r) => [
+      ...Object.keys(r.outputs ?? {}),
+      ...Object.keys(r.files ?? {}),
+    ]);
+    const always = (all: string[][]) =>
+      (all[0] ?? []).filter((c) => all.every((x) => x.includes(c)));
+    // a rule for one outcome reads what that outcome brings, whatever the others leave out
+    const every = always(brought);
+    const its = new Map((s.outcomes ?? []).map((o, i) => [o.event, brought[i]]));
+    const ownOf = (when: string) => {
+      const evs = [...when.matchAll(/outputs\.event == "(\w+)"/g)].map((x) => x[1]);
+      return (evs.length === 1 && its.get(evs[0])) || every;
+    };
+    const taken = (r: Json, text: string) => {
+      const own = ownOf(String(r.when ?? ""));
+      return named(text).filter((c) => !own.includes(c));
+    };
+    uses.set(s.id, {
+      texts,
+      read: new Set([
+        ...rules.flatMap((r) => taken(r, String(r.when ?? ""))),
+        ...named(texts.at(-1)!),
+        // a rule no move is known for may set its cells on any of them
+        ...rules
+          .filter((r) => !movesOf(p, s).some((e) => e.event === r.event))
+          .flatMap((r) => named(Object.values(r.set ?? {}).join(" "))),
+      ]),
+      edges: movesOf(p, s).map((e) => {
+        const mine = rules.filter((r) => r.event === e.event);
+        return {
+          to: e.to ? entryStep(p, e.to) : undefined,
+          // a cell only some of the rules set may also stay as it was
+          sets: [
+            ...new Set(
+              mine.length
+                ? [...mine.flatMap((r) => Object.keys(r.set ?? {})), ...brought.flat()]
+                : [],
+            ),
+          ].map((c) => [
+            c,
+            mine.flatMap((r) =>
+              r.set && c in r.set
+                ? taken(r, String(r.set[c]))
+                : ownOf(String(r.when ?? "")).includes(c)
+                  ? []
+                  : [c],
+            ),
+          ]),
+        };
+      }),
+      shared: /\bshared\b/.test(JSON.stringify(says ?? "")),
+      visit: texts.some((x) => /\bvisit\b/.test(x)),
+    });
+  }
+  // a list whose length alone is asked for, wherever it is read, is its length
+  const whens = [...uses.values()].flatMap((u) => u.texts);
+  const counted = new Set(
+    names
+      .filter(([n, re]) => {
+        const rest = whens.map((x) => x.replaceAll(`size(vars.${n})`, "0"));
+        return (
+          whens.some((x) => x.includes(`size(vars.${n})`)) &&
+          !rest.some((x) => re.test(x)) &&
+          ![...uses.values()].some((u) =>
+            u.edges.some((e) => e.sets.some(([c, from]) => c !== n && from.includes(n))),
+          )
+        );
+      })
+      .map(([n]) => n),
+  );
+  const live = new Map([...uses.keys()].map((id) => [id, new Set<string>()]));
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const [id, u] of uses) {
+      const now = new Set(u.read);
+      for (const e of u.edges) {
+        const after = (e.to && live.get(e.to)) || new Set<string>();
+        const set = new Map(e.sets);
+        for (const c of after) for (const n of set.get(c) ?? [c]) now.add(n);
+      }
+      const had = live.get(id)!;
+      for (const c of now) if (!had.has(c)) grew = !!had.add(c);
     }
-  const names = [...(p.cells ?? []), ...(p.parameters ?? [])].map((c) => c.name);
-  const named = (text: string) =>
-    names.filter((n) =>
-      new RegExp(
-        `(?<![\\w.-])(?:(?:vars|params|outputs)\\.)?${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`,
-      ).test(text),
-    );
-  const read = new Set<string>();
-  const sets: [string, string[]][] = [];
-  let shared = false;
-  for (const id of ahead) {
-    const table = tables(p.name, id);
-    if (!table) continue;
-    const says = table.says;
-    if (!says) throw new Error(`${p.name}/${id}: its rules came without their text`);
-    const texts = [
-      ...(says.rules ?? []).map((r: Json) => String(r.when ?? "")),
-      JSON.stringify(says.spawn ?? ""),
+  }
+  return [...uses.keys()].map((id) => {
+    const ahead = new Set([id]);
+    for (const x of ahead) for (const e of uses.get(x)!.edges) if (e.to) ahead.add(e.to);
+    const some = (f: "shared" | "visit") => [...ahead].some((x) => uses.get(x)![f]);
+    return [
+      id,
+      { read: live.get(id)!, counted, ahead, shared: some("shared"), visit: some("visit") },
     ];
-    for (const n of texts.flatMap(named)) read.add(n);
-    for (const r of says.rules ?? [])
-      for (const [cell, x] of Object.entries(r.set ?? {})) sets.push([cell, named(String(x))]);
-    if (/\bshared\b/.test(JSON.stringify(says))) shared = true;
-  }
-  for (let size = -1; size !== read.size; ) {
-    size = read.size;
-    for (const [cell, from] of sets) if (read.has(cell)) for (const n of from) read.add(n);
-  }
-  const out = { read, ahead, shared };
-  memo.set(key, out);
-  return out;
+  });
 }
 
 /** Every step a child and its own children took. */
