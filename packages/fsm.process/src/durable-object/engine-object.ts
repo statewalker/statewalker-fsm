@@ -149,6 +149,7 @@ export class EngineObject {
   private debuggers?: DebuggerViews;
   private lastEvent = 0;
   private later?: LaterResume;
+  private opening = false;
   private readonly ready: Promise<void>;
 
   constructor(ctx: DurableObjectStateLike, options: EngineObjectOptions) {
@@ -208,8 +209,9 @@ export class EngineObject {
       this.serveChannel(channel, route, actor as Actor),
     );
     // Before any event: publish, list the runs left running, and take over the WebSockets that
-    // outlived an earlier instance of the object. The runs are opened after (their due timers
-    // fire then): paced, an open waiting for the next event inside this block would never go on.
+    // outlived an earlier instance of the object. The runs are opened after, from the first event
+    // (`openLater`; their due timers fire then): paced, an open waiting for the next event inside
+    // this block would never go on.
     this.ready = ctx.blockConcurrencyWhile(async () => {
       const host = await hostEngine({
         engine: this.engine,
@@ -230,11 +232,18 @@ export class EngineObject {
       this.debuggers = createDebuggerViews(api, options.debugger);
       this.connections.resume(ctx.getWebSockets());
     });
-    // Its failure is each event's (they await `ready`), not this chain's.
-    this.ready.then(
-      () => this.later?.start().then(warnNotResumed),
-      () => {},
-    );
+    // Its failure is each event's: they await `ready`.
+    this.ready.catch(() => {});
+  }
+
+  /**
+   * Begins opening the runs left running, once. Each event calls it after it began its slice: an
+   * open admitted before that would come on top of the first event's slice (statewalker-fsm#533).
+   */
+  private openLater(): void {
+    if (this.opening) return;
+    this.opening = true;
+    this.later?.start().then(warnNotResumed);
   }
 
   /** Resolves once the engine has been quiet for `quietFor` ms (at most 10 s). */
@@ -247,6 +256,7 @@ export class EngineObject {
   async fetch(request: Request): Promise<Response> {
     await this.ready;
     this.pacer.begin();
+    this.openLater();
     const path = new URL(request.url).pathname;
     if (!path.endsWith("/connect")) return text("not found", 404);
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
@@ -297,6 +307,7 @@ export class EngineObject {
   async alarm(): Promise<void> {
     await this.ready;
     this.pacer.begin();
+    this.openLater();
     this.lastEvent = Date.now();
     this.clock.fire();
     await this.quiet();
@@ -306,6 +317,7 @@ export class EngineObject {
   async webSocketMessage(ws: HibernatableWebSocketLike, message: string | ArrayBuffer) {
     await this.ready;
     this.pacer.begin();
+    this.openLater();
     this.lastEvent = Date.now();
     this.connections.message(ws, message);
     await this.quiet();
@@ -314,6 +326,7 @@ export class EngineObject {
   /** The object's `webSocketClose()` and `webSocketError()`. */
   async webSocketClose(ws: HibernatableWebSocketLike) {
     await this.ready;
+    this.openLater();
     this.connections.closed(ws);
   }
 }
