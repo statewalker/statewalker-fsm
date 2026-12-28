@@ -114,7 +114,7 @@ process.stdout.write(r.stdout + r.stderr); process.exit(r.status ?? 1);
   if (v.layers) {
     const kit = Object.entries({ ...files, ...next }).filter(([, t]) => t !== null);
     const asked = Object.fromEntries(kit) as Record<string, string>;
-    for (const x of ["seams.mjs", "cast.mjs", "plots.mjs", "grown.mjs"])
+    for (const x of ["seams.mjs", "cast.mjs", "plots.mjs", "grown.mjs", "held.mjs"])
       asked[`kit/${x}`] = readFileSync(join(process.env.MUTATIONS_DIR!, x), "utf8");
     const work = join(out, "work");
     const t = Date.now();

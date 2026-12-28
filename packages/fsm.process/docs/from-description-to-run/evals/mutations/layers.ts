@@ -5,6 +5,7 @@
 //   plots        a storyline for each aspect with its own lifecycle, then the scenes that move several at once
 //   staged       storylines and scenes with contracts in one session, then each scene's inside by a fork of it, side by side
 //   stage        the same, and the storylines too are each written by a fork, before one session aligns them
+//   held         scenes, and code holds the model to them: none lost, none merged, a big one split inside
 //   zoom         each block one step held to its contract, opened only where one step cannot keep it
 //   layers       one session does both
 //   layers-fork  each block is written by its own fork of the session that wrote the contract; code merges them
@@ -140,6 +141,17 @@ const SCENES = [
   ],
 ].reduce((t, [a, b]) => put(t, a, b), PLOTS);
 
+/** The same, and code holds the model to its scenes: none lost, none merged, a big one split inside. */
+const HELD = put(
+  put(
+    SCENES,
+    "one that needs more than about seven steps is split first into inner scenes with contracts of their own (nested phases);",
+    "every step plays in a scene, under the scene's own id; one that needs more than seven parts is split into scenes inside, nested phases with a goal and acceptance of their own;",
+  ),
+  "Work quickly, from these files only.",
+  "Then run `node kit/held.mjs`, which holds the model to its scenes (each there under its id, left only where its outcomes lead, reading of the others only what it needs), and fix the model, or the scenes where they were wrong, until `node kit/plots.mjs contracts`, `node kit/held.mjs` and `node kit/check.mjs` are all ok.\n\nWork quickly, from these files only.",
+);
+
 const FIRST = `${READ}
 
 ${CONTRACTS}
@@ -200,7 +212,8 @@ export async function layered(
       | "scenes"
       | "staged"
       | "stage"
-      | "zoom" /** What another guide changes in the prompt. */;
+      | "zoom"
+      | "held" /** What another guide changes in the prompt. */;
     say?: (t: string) => string;
     model: string;
     effort: string;
@@ -254,9 +267,15 @@ export async function layered(
     await ask(
       "all",
       say(
-        { one: ONE, roles: ROLES, grow: GROW, plots: PLOTS, scenes: SCENES, zoom: ZOOM }[
-          options.way
-        ],
+        {
+          one: ONE,
+          roles: ROLES,
+          grow: GROW,
+          plots: PLOTS,
+          scenes: SCENES,
+          zoom: ZOOM,
+          held: HELD,
+        }[options.way],
       ),
     );
   else {
