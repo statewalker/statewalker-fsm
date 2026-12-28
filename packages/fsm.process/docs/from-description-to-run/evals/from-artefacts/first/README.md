@@ -15,7 +15,7 @@ Both times the reader found that the welcome email went out though IT had never 
 
 ## How
 
-The mails are those of the [people test](../people/README.md), skill side: onboarding (`o1` run 1, `o2` run 2) and incidents (`i1` run 1, `i2` run 2, `i3` run 1), with the assistant's own notes, the lost sessions and the ends taken out. The reader (normal tier, no tools) got the mixed mailbox alone, or the written process and one case's mails up to a moment. `expected.json` was written before the first run, by the one who knew the process. A judge of the big tier compared. Two runs each. The readers cost $0.85 in all, the judges $1.30.
+The mails are those of the [people test](../../people/README.md), skill side: onboarding (`o1` run 1, `o2` run 2) and incidents (`i1` run 1, `i2` run 2, `i3` run 1), with the assistant's own notes, the lost sessions and the ends taken out. The reader (normal tier, no tools) got the mixed mailbox alone, or the written process and one case's mails up to a moment. `expected.json` was written before the first run, by the one who knew the process. A judge of the big tier compared. Two runs each. The readers cost $0.85 in all, the judges $1.30.
 
 ## Why it says little yet
 
