@@ -22,6 +22,7 @@ export type Variant = {
     | "plots"
     | "scenes"
     | "staged"
+    | "stitch"
     | "stage"
     | "zoom"
     | "held";
@@ -273,6 +274,11 @@ if (!existsSync("kit/told")) { writeFileSync("kit/told", ""); const left = Objec
     aspect: "unit of work",
     says: "A very simple version first, modelled and run; each next version adds a ring of detail and loses nothing.",
     layers: "grow",
+  },
+  stitch: {
+    aspect: "unit of work",
+    says: "Scenes first; a session for each finds the storylines in it, code joins their pieces, one session stitches them; then the insides side by side.",
+    layers: "stitch",
   },
   staged: {
     aspect: "unit of work",

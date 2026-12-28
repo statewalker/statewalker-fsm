@@ -7,12 +7,16 @@
 //   stage        the same, and the storylines too are each written by a fork, before one session aligns them
 //   held         scenes, and code holds the model to them: none lost, none merged, a big one split inside
 //   zoom         each block one step held to its contract, opened only where one step cannot keep it
+//   stitch       the scenes first, each then written by a fork; code joins the pieces of each storyline, one session stitches them,
+//                then each scene's inside by a fork
 //   layers       one session does both
 //   layers-fork  each block is written by its own fork of the session that wrote the contract; code merges them
+
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { stitched } from "./stitch.mjs";
 
 // biome-ignore lint/suspicious/noExplicitAny: JSON
 type Json = any;
@@ -187,6 +191,23 @@ const DIRECT = `The storylines were written, each by itself, in \`plots/\`. Read
 
 ${ALIGN}`;
 
+/** Scenes first: who is on stage when, and how the scenes follow one another. */
+const SCENARIO = `${how("You write it scene by scene, as a play is staged: first which scenes there are and who is on stage, then each scene by itself, then the storylines are stitched through them.")}
+
+**The scenario.** Two files, both short:
+- \`plots.json\`: \`{ roles, plots, scenes, start, ends }\`. \`roles\`: the main ones, each \`{ id, kind, goal, behaviour }\` (what they want, decide and by what rule, and never do). \`scenes\`: three to eight, each \`{ id, on, says, src, outcomes: [{ event, says, then }] }\`: the roles on stage together at one time, what they are there for, the sentences of the source it answers for (each sentence that says what is done belongs to one scene), and each way it can end: a fact, and the scene or end that follows. Seven steps or fewer play a scene. \`plots\`: only the names that run through several scenes: \`{ id, about, starts, rests }\`, a thing handled, an approval, a promise, a clock, with its first state and those it may be left in when the process ends; the moves come from the scenes. \`ends\`: \`[{ event, description }]\`.
+- \`contracts.json\`: \`{ title, roles, questions, assumptions, outOfScope, processes }\` as in the model. The main process comes first, with \`name\`, \`description\`, \`outcome\`, \`goal\`, \`acceptance\`, \`parameters\`, \`entities\`, \`ends\`, \`exports\`, \`cancel\`, \`src\` and no \`steps\`, \`phases\` or \`blocks\`: its blocks are the scenes; \`cells\` names those an end hands back. What the source leaves open and a route depends on goes in \`questions\` (at most 8), with the \`default\` you build on. Something done once for each item of a list is a process of its own, whole but for its insides: \`cells\` (those that pass between its blocks) and \`blocks\`: \`[{ id, description, outcome, goal, acceptance, src, needs, exits: [{ event, description, to, gives }] }]\`.
+
+Stop there: each scene is written next, by itself. Work quickly, from these files only.`;
+const scene = (id: string) =>
+  `**The scene \`${id}\`**, and no other. The others are black boxes: you know who is on stage in them and how they end. Write \`scenes/${id}.json\`: \`{ block, outcomes, cells, roles?, plots? }\`.
+- \`outcomes\`: every way this scene can end, refusals, limits and silences included: \`[{ event, says, then, moves, gives }]\`. Keep the events and \`then\` the scenario gave; add one it forgot, leading to a scene or end there is. \`moves\`: what happened here to each storyline: \`[{ plot, event, from, to, by }]\`: the state it was in when the scene met it, the one it is left in, and the role that did it. \`gives\`: the cells written by then that others need.
+- \`block\`: \`{ description, outcome, goal, acceptance, src, needs, starts? }\`: its contract; \`needs\` the cells and parameters it must be given (\`"notes?"\` when some way in has none); \`acceptance\`: \`[{ says, by }]\`, \`by\` being this scene's id; \`starts\` the processes it starts.
+- \`cells\`: what it gives, declared as in the model. \`plots\`: a storyline it found that the scenario does not name: \`{ id, about, starts, rests }\`.
+Say nothing of how its steps work: that comes after. Edit no other file.`;
+const STITCH = (notes: string[]) =>
+  `The scenes were written, each by itself, and joined by code into \`plots.json\` and \`contracts.json\`: each storyline now has its pieces from all the scenes that move it. **Stitch them:** run \`node kit/plots.mjs blocks\` and \`node kit/seams.mjs contracts\`, and change the two files until both are ok. A storyline that a scene finds in a state no scene before has left it in, a cell one scene needs and none gives, one thing under two names: settle which scene is right by the source, and change the other. Rewrite nothing that already meets; make small edits.${notes.length ? `\n\nSeen while joining:\n${notes.map((n) => `- ${n}`).join("\n")}` : ""}\n\nStop there: the insides are written next, scene by scene.`;
+
 const inside = (
   id: string,
   scene?: Json,
@@ -211,6 +232,7 @@ export async function layered(
       | "plots"
       | "scenes"
       | "staged"
+      | "stitch"
       | "stage"
       | "zoom"
       | "held" /** What another guide changes in the prompt. */;
@@ -262,7 +284,7 @@ export async function layered(
     });
   const json = (p: string) => JSON.parse(readFileSync(join(dir, p), "utf8"));
 
-  const STAGE = options.way === "stage" || options.way === "staged";
+  const STAGE = ["stage", "staged", "stitch"].includes(options.way);
   if (options.way !== "fork" && !STAGE)
     await ask(
       "all",
@@ -281,7 +303,15 @@ export async function layered(
   else {
     let first = await ask(
       "contracts",
-      say(options.way === "stage" ? PLAYBILL : STAGE ? STAGED : FIRST),
+      say(
+        options.way === "stage"
+          ? PLAYBILL
+          : options.way === "stitch"
+            ? SCENARIO
+            : STAGE
+              ? STAGED
+              : FIRST,
+      ),
     );
     // forks at a time
     let busy = 0;
@@ -305,6 +335,26 @@ export async function layered(
         ),
       );
       first = await ask("scenes", DIRECT, { id: bill, fork: false });
+    }
+    if (options.way === "stitch") {
+      mkdirSync(join(dir, "scenes"), { recursive: true });
+      const bill = json("plots.json");
+      const from = first;
+      await Promise.all(
+        bill.scenes.map((s: Json) =>
+          slot(() => ask(`scene ${s.id}`, scene(s.id), { id: from, fork: true })),
+        ),
+      );
+      const parts = Object.fromEntries(
+        bill.scenes
+          .filter((s: Json) => existsSync(join(dir, `scenes/${s.id}.json`)))
+          .map((s: Json) => [s.id, json(`scenes/${s.id}.json`)]),
+      );
+      const s = stitched(bill, json("contracts.json"), parts);
+      for (const [f, x] of Object.entries({ plots: s.plots, contracts: s.contracts }))
+        writeFileSync(join(dir, `${f}.json`), `${JSON.stringify(x, null, 1)}\n`);
+      writeFileSync(join(dir, "stitch-notes.txt"), s.notes.join("\n"));
+      first = await ask("stitch", STITCH(s.notes), { id: from, fork: false });
     }
     const contracts = json("contracts.json");
     const scenes = new Map<string, Json>(
