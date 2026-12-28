@@ -29,6 +29,8 @@ const model = {
         ],
         responses: [
           { match: "^pr view (\\S+)", stdout: '{"head":"{{head.repo:{{1}}}}"}' },
+          { match: "^issue edit (\\d+)", keep: "label{{1}}", stdout: "edited" },
+          { match: "^label (\\d+)", stdout: "{{kept.label{{1}}}}" },
           { match: "^issue comment (\\d+)", keep: "comment{{1}}", stdout: "commented on #{{1}}" },
           { match: "^issue view (\\d+)", stdout: '{"number":{{1}},"last":"{{kept.comment12}}"}' },
           { match: "^pr merge (\\S+)", merges: "repo:{{1}}", sets: "released", stdout: "Merged" },
@@ -70,6 +72,11 @@ describe("a fake command", () => {
     expect(JSON.parse(gh("issue", "view", "12"))).toEqual({ number: 12, last: "" });
     expect(gh("issue", "comment", "12", "--body", 'Ready.\n"Yes"')).toBe("commented on #12");
     expect(JSON.parse(gh("issue", "view", "12")).last).toBe('Ready.\n"Yes"');
+  });
+
+  it("shows a label as it was set, not the whole call", () => {
+    gh("issue", "edit", "12", "--add-label", "ready-for-human");
+    expect(gh("label", "12")).toBe("ready-for-human");
   });
 });
 
@@ -114,6 +121,33 @@ describe("a fake repository", () => {
   });
 });
 
+describe("a release bot's branch", () => {
+  const release = mkdtempSync(join(tmpdir(), "fakes-bot-"));
+  afterAll(() => rmSync(release, { recursive: true, force: true }));
+  it("is on the new main after a merge, and nobody's working copy starts on it", () => {
+    const m = structuredClone(model);
+    const fake = m.roles[0].fake as { git: string[]; files: object; commits: object[] };
+    fake.git = ["repo"];
+    fake.commits = [
+      { branch: "feature", message: "Add a price", files: { "price.js": "1\n" } },
+      { branch: "changeset-release/main", message: "version", files: { "CHANGELOG.md": "1\n" } },
+    ];
+    for (const [path, text] of Object.entries(fixtures(m))) {
+      mkdirSync(dirname(join(release, path)), { recursive: true });
+      writeFileSync(join(release, path), text);
+    }
+    chmodSync(join(release, "bin/gh"), 0o755);
+    execFileSync("sh", ["setup.sh"], { cwd: release });
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: join(release, "repo"), encoding: "utf8" }).trim();
+    expect(git("branch", "--show-current")).toBe("main");
+    execFileSync(join(release, "bin/gh"), ["pr", "merge", "feature"]);
+    git("fetch", "-q", "origin");
+    expect(git("show", "origin/changeset-release/main:price.js")).toBe("1");
+    expect(git("log", "--format=%s", "origin/changeset-release/main..origin/main")).toBe("");
+  });
+});
+
 describe("a merge", () => {
   it("moves the fake repository's main, and what every other fake says after it", () => {
     const git = (...args: string[]) =>
@@ -148,7 +182,7 @@ describe("a fake that contradicts itself", () => {
   };
   it("is reported: a merge that moves nothing, a head no repository has", () => {
     expect(found(() => {})).toEqual([]);
-    expect(found((r) => delete r[3].merges)).toEqual(["fake-merge"]);
+    expect(found((r) => delete r[5].merges)).toEqual(["fake-merge"]);
     expect(
       found((r) => r.push({ match: "^pr list", stdout: '[{"headRefOid":"c0de23c0de23c0de"}]' })),
     ).toEqual(["fake-head"]);

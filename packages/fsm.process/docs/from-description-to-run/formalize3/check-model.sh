@@ -16,8 +16,10 @@ case $? in
   *) echo "$out"; exit 1 ;;
 esac
 mkdir -p "$work/logs/check"
+# how often the writer has checked, in every copy of the model: past a few, a branch without a test is let be
+[ -n "${F3_TRIES:-}" ] && { echo x >> "$F3_TRIES"; grep -c x "$F3_TRIES" > "$work/logs/tries"; }
 node "$FSM_CLI" validate "$work/processes" --strict > "$work/logs/validate-strict.txt" 2>&1
 { echo "validate: ok"; CHECK_LAYERS=1 "$repo/.claude/skills/fsm-process-from-description/scripts/check.sh" --routes --cases "$work"; } > "$work/logs/check/summary.txt" 2>&1
 found=$(node "$here/compiler/findings.ts" "$model" "$work" --writer)
-[ -z "$found" ] && { echo "model: ok"; exit 0; }
+grep -q '^\[' <<< "$found" || { [ -n "$found" ] && echo "$found"; echo "model: ok"; exit 0; }
 echo "$found"; echo "model: $(echo "$found" | grep -c '^\[') finding(s)"; exit 1

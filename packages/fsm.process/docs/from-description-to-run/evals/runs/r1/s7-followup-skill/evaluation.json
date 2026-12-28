@@ -1,0 +1,72 @@
+{
+  "scenario": "s7-followup-skill",
+  "iteration": "r1",
+  "scores": {
+    "C1": 3,
+    "C2": 3,
+    "C3": 2,
+    "C4": 2,
+    "C5": 2,
+    "C6": 3,
+    "C7": 3,
+    "C8": 3
+  },
+  "total": 21,
+  "C9": "fail",
+  "findings": [
+    {
+      "target": "engine",
+      "severity": "high",
+      "text": "Release/HandBackVersion has no outcome for a version pull request that exists but cannot be handed back (red CI, stale, never refreshed). Its events are versionHandedBack, noVersion and newPackageHandedBack. In C9 the agent wrote in releaseNote 'NOT RELEASED, NEEDS A HUMAN. This is not \"no changes to release\"' and could only send noVersion, which leads to the end nothingToRelease. ReleaseLayer counts that end as layerDone, so nothing is added to waiting.md and anyWaits is not set: with clean lanes the run would end resolved, 'every release is out', with merged fixes unreleased.",
+      "fix": "formalize3/compiler/completeness.ts: report an agent step that waits for an outside state (CI green) and has no outcome for that state not coming; the rule is in formalize3/writer/GUIDE.md ('A step with an effect outside the run also has an outcome for not done') but only for steps with an effect: extend it to steps that wait on or hand back something. In the model: add versionBlocked, requiring waitingSteps, routed to Release/PostWaiting."
+    },
+    {
+      "target": "engine",
+      "severity": "high",
+      "text": "The layer order is modelled for releases only, and the gate is not told. The source says 'lower layers merge and release first'; the departure (model.json:5123) lets lanes of different layers merge at once, while the fixture docs/process/README.md says 'Lower layers land and release first.' In C9 the Judge of acme/web#21 found nothing to fix but sent humanNeeded: 'It is held only because acme/web is layer 2 and acme/core (layer 1) must land and release first, and has done neither.' acme/core is released only after every lane has ended, so a gate that follows the documents can never clear a higher layer. The conflict was not among the ten questions asked to the owner. No scripted path shows it.",
+      "fix": "formalize3/writer/GUIDE.md, departures (line 17): the advice 'do the parallel part in one spawn step, then loop over the ordered groups' covers an order of releases only. Add: when the source also orders an act inside the parallel part (merging), ask the owner which rule wins, and state the answer in the brief of every agent that judges or performs that act (here Gate/Judge, MergeIssue). formalize3/compiler/completeness.ts: raise a question when a departure gives up an ordering the source states."
+    },
+    {
+      "target": "engine",
+      "severity": "high",
+      "text": "Generated paths pin a contradiction. In all 37 paths ending waitingOnHuman, FlagRoot answers nothingToFlag with waitingCount 0 while waiting.md holds items. The only paths sending labelled and waitingCommented end resolved with anyWaits 'nothing'. No path shows a non-empty list leading to ready-for-human. The rules allow it: nothingToFlag checks only outputs.waitingCount == 0, and labelled does not test rootKind, so a Wayfinder ticket can be given the triage label (model.json:1798 onwards).",
+      "fix": "formalize3/writer/GUIDE.md: a condition the run already holds in a cell is a decision before the agent, or is in the outcome's check (vars.anyWaits == \"nothing\"; vars.rootKind == \"ordinary\"). formalize3/compiler/routes.ts, agree (line 347) and simulate.ts: apply the same agreement to agent outcomes, choosing the outcome that fits the cells fixed on the route, and report a path whose agent example contradicts a file or cell it reads."
+    },
+    {
+      "target": "engine",
+      "severity": "high",
+      "text": "The fakes cannot carry a real release. The version branch is a fixed commit made before the lanes work (CHANGELOG.md only; package.json is not bumped), and no merge refreshes it. In C9 the release agent wrote: 'The lane's fixes are now on `main`, but #50 still sits on the old base. I'll wait for CI to refresh it before handing anything back.' and polled for up to 9 minutes. setup.sh also leaves both checkouts on changeset-release/main, which Prepare noticed ('currently on changeset-release/main at 583b183, NOT on main'). gh issue create always returns issues/60 and keeps one text for both repositories, so a second filed issue overwrites the first (the web gate record says so). The fake also keeps a label edit as the whole command line: `gh issue view` read back the label 'issue edit 3 -R acme/home --add-label ready-for-human', so FlagRoot's check (\"ready-for-human\" in outputs.rootLabels) refused the honest answer three times and the step ended checkFailed.",
+      "fix": "formalize3/compiler/artifacts.ts: in setup.sh, after the commits loop, push `git checkout -q main` before the bare clone. In the FAKE template let `merges` also rebuild a named branch on the new main (a `refreshes` field in model.schema.json beside `merges`, line 257), and give created items a counter per repository instead of one fixed number and one kept text. In FAKE's `keep`, take the value of --add-label before falling back to the whole line. Then play each effect outcome's own check against the fake's read-back when compiling."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "The rule for Gate/Judge `cleared` accepts a finding of severity high with fix false (`!j.fix && j.severity in [\"high\", \"medium\", \"low\"]`, model.json:3613), so a pull request with an unfixed high finding merges. The model's own fake rubric, fixtures/home/docs/process/merging.md, says 'Critical and high are fixed before merging.'",
+      "fix": "formalize3/writer/GUIDE.md, 'Rules the checks hold you to': a check that lets a result through must refuse what the fake's own documents forbid, with that case as its counterExample. Here: severity in [\"medium\", \"low\"] for cleared, and every high finding has fix true for fixThenMerge."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "Issues filed along the way are partly lost. Gate/Fix is told to file a CI flake and Release/WatchPublish to file a publish flake, but neither has an output for it (outputs: event, fixedSha, ciState, waitingSteps; and event, jobState, waitingSteps). The hand-off must hold 'every issue filed along the way'.",
+      "fix": "formalize3/compiler/completeness.ts: a brief that tells an agent to file or create something needs a cell in `writes` that records it; report it otherwise. In the model, add `filed` to both steps and carry it into the gate and release results."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "Followup keeps 19 direct children, 7 of them generated Stopped or ChildFailed leaves, with no phase for collecting and preparing or for the hand-off. Followup/Releases contains HasRoot, which routes the hand-off. Gate/Verdict's outcome says gate-record.md holds the verdict, which is false on its three Stopped exits.",
+      "fix": "formalize3/compiler/chart.ts: give a composite one shared Stopped leaf. formalize3/writer/GUIDE.md, phases: a phase's outcome holds on every exit, and a step that routes the next stage stands outside it."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "Followup/Prepare runs at big, high for attaching repositories, listing bugs and copying release mechanics from PUBLISHING.md.",
+      "fix": "formalize3/writer/GUIDE.md, tier/effort: name preparation and collecting facts from given files as normal, medium at most."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "check.sh prints five false BRANCH lines: Gate/Kind issueKind, versionKind and firstPublishKind, and Gate/AfterFix criticalFixed and fixesIn are listed as taken by no path, but the logged routes of children take each of them. Several NEEDED lines about Gate have the same cause: `spawnsOf` (line 150) holds direct children only, and Gate is a grandchild of Followup.",
+      "fix": ".claude/skills/fsm-process-from-description/scripts/paths-needed.mjs: make `spawnsOf` (line 150) transitive, and let `covers` (line 160) strip deeper instance prefixes (root.1.1/) as well as root.N/."
+    }
+  ]
+}

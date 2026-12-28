@@ -167,6 +167,35 @@ describe("scope rules", () => {
     );
   });
 
+  it("D5: a group whose own states go round is a stage, whatever crosses it", () => {
+    const group = (back: string[][]) => ({
+      "P/process.json": json({ name: "P", version: 1, description: "A test." }),
+      "P/process.fsm.json": json({
+        key: "P",
+        cells: { variables: [{ name: "x" }] },
+        transitions: [
+          ["", "*", "G"],
+          ["G", "done", "B"],
+          ["B", "done", ""],
+        ],
+        states: [
+          {
+            key: "G",
+            transitions: [["", "*", "A"], ["A", "done", "C"], ["C", "done", ""], ...back],
+            states: [writer, { ...writer, key: "C", events: { done: "Done.", again: "Again." } }],
+            events: { done: "Done." },
+          },
+          reader,
+        ],
+      }),
+    });
+    const d5 = (back: string[][]) => issues(group(back)).filter((x) => x.includes(" D5 "));
+    expect(d5([])).toHaveLength(1);
+    expect(d5([["C", "again", "A"]])).toEqual([]);
+    // a state sent back to itself is no stage
+    expect(d5([["C", "again", "C"]])).toHaveLength(1);
+  });
+
   it("D5: a phase composite that declares the outputs its leaves write hides them; one declaring nothing does not", () => {
     const phase = (declared: Record<string, unknown>) => ({
       "P/process.json": json({ name: "P", version: 1, description: "A test." }),

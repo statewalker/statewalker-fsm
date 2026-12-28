@@ -138,6 +138,19 @@ describe("a date a person types", () => {
           if (is.test(day) !== real) expect.fail(`${day}: ${is.test(day)}`);
         }
   });
+
+  it("is known by its example, where the model does not say it is one", async () => {
+    const { rules } = await talkWith((m) => {
+      m.processes[0].cells?.push(text("day"));
+      const s = stepIn(m, "Propose");
+      const field = { name: "day", type: "string", description: "The day.", example: "2030-03-04" };
+      s.form?.fields?.push(field as never);
+      const a = s.answers?.[0];
+      if (a) a.set = { ...a.set, day: "answer.day" };
+    });
+    const sent = rules("Propose").find((r) => r.event === "proposed");
+    expect(sent?.when).toContain("forms.propose.value.day.matches(");
+  });
 });
 
 describe("a child that fails", () => {

@@ -114,6 +114,8 @@ export type CompositeContract = {
   outputs: CellId[];
   /** Cells scoped above it that one of its leaves writes and another of them reads: they work on them together. */
   handedOn?: CellId[];
+  /** Its own states go round (draft, review, draft again): a stage of the process, whatever crosses it. */
+  loops?: boolean;
 };
 
 export type ProcessScopes = {
@@ -129,6 +131,24 @@ export type ProcessScopes = {
 
 /** A data-flow edge: a cell written by one state and read by another. */
 export type DataFlow = { cell: CellId; from: string; to: string };
+
+/** Whether a composite's own transitions lead from one of its states back to it, through another. */
+const goesRound = (transitions: ProcessState["transitions"]): boolean => {
+  const next = new Map<string, Set<string>>();
+  for (const [from, , to] of transitions ?? [])
+    if (from && to && from !== to) next.set(from, (next.get(from) ?? new Set()).add(to));
+  return [...next.keys()].some((start) => {
+    const seen = new Set<string>();
+    const todo = [...(next.get(start) ?? [])];
+    for (let x = todo.pop(); x !== undefined; x = todo.pop()) {
+      if (x === start) return true;
+      if (seen.has(x)) continue;
+      seen.add(x);
+      todo.push(...(next.get(x) ?? []));
+    }
+    return false;
+  });
+};
 
 const pathId = (path: readonly string[]) => path.join("/");
 // A cell's id is its data key (definitions/data-keys.ts): `var:<name>`, `file:/<path>`.
@@ -705,6 +725,7 @@ export function analyzeProcess(process: ParsedProcess): ProcessScopes {
       handedOn: [...writtenUp]
         .filter((c) => writtenBy.get(c)?.some((w) => readBy.get(c)?.some((r) => r !== w)))
         .sort(),
+      ...(goesRound(config.transitions) ? { loops: true } : {}),
     });
   }
 
@@ -894,8 +915,9 @@ export function scopeIssues(scopes: ProcessScopes): BuildIssue[] {
   // declares in its own `outputs` and its leaves write is data it hides too: its phase's result, produced inside
   // and handed on as one (a phase composite), so it counts with the cells it shares, not with those crossing it.
   // So does a cell one of its leaves writes and another reads, whoever else reads it.
+  // A composite whose own states go round is a stage of its own: ungrouped, its loop would be lost among the others.
   for (const contract of scopes.contracts) {
-    if (contract.path.length === 1) continue;
+    if (contract.path.length === 1 || contract.loops) continue;
     const name = contract.path[contract.path.length - 1];
     const handedOn = (contract.handedOn ?? []).filter((c) => !contract.outputs?.includes(c));
     const own = new Set([...(contract.outputs ?? []), ...handedOn]);

@@ -25,6 +25,8 @@ export type Finding = {
   affects?: number;
   /** Why the writer judges it wrong (its departure). */
   contested?: string;
+  /** A branch no generated path or case tests, given up after `TRIES` checks. */
+  untested?: boolean;
 };
 
 /** The texts check.sh leaves: logs/compile.json, validate-strict.txt, data.txt's fixture line, check/summary.txt. */
@@ -35,6 +37,8 @@ export type Logs = {
   summary: string;
   /** What a path's run said went wrong, by the path's name (check/<path>.trace.json `errors`). */
   causes?: Record<string, string>;
+  /** How many times the writer has checked its model, copies included. */
+  tries?: number;
 };
 
 export type Question = {
@@ -53,6 +57,15 @@ const ADVICE = /^(PHASE|EVENT)$/;
 const NOT_FIXABLE = new Set(["stale-evidence"]);
 /** What follows a failure: a question of its own, whatever words of the source stand by it. */
 const FAILURE = new Set(["agent-failure", "child-failure", "system-failure"]);
+/**
+ * How many checks tell the writer of a branch the generator finds no path or no case for. The model may be right and
+ * the generator too weak: past them the branch is listed as untested, or the writer would go on trying variants.
+ */
+export const TRIES = 3;
+const untestedRule = (f: Finding) =>
+  f.rule === "rule-no-case" ||
+  // an end of a process no path reaches is not given up: `Talk`, where a branch is `Talk/Review`
+  (f.rule === "cover" && f.where.includes("/"));
 const slug = (x: string) => x.trim().toLowerCase().replace(/\s+/g, "-");
 
 export function findingsOf(m: Model, logs: Logs, items: Item[] = completeness(m)): Finding[] {
@@ -135,6 +148,9 @@ export function findingsOf(m: Model, logs: Logs, items: Item[] = completeness(m)
     f.to = f.rule === "path" ? "compiler" : "note";
     f.contested = because;
   }
+  if ((logs.tries ?? 0) > TRIES)
+    for (const f of out)
+      if (f.to === "writer" && untestedRule(f)) Object.assign(f, { to: "note", untested: true });
   return out;
 }
 
@@ -194,7 +210,9 @@ export function listedOf(m: Model, fs: Finding[]): Finding[] {
   const { questions, left } = questionsOf(m, fs);
   const asked = new Set([...questions, ...left].map((x) => x.id));
   return fs.filter((f) =>
-    f.to === "owner" ? asked.has(f.id) : f.to !== "note" || !!f.contested || f.rule === "needed",
+    f.to === "owner"
+      ? asked.has(f.id)
+      : f.to !== "note" || !!f.contested || !!f.untested || f.rule === "needed",
   );
 }
 
@@ -219,6 +237,7 @@ export function readLogs(work: string): Logs {
     strict: read("validate-strict.txt"),
     setup: read("data.txt"),
     summary,
+    tries: Number(read("tries")) || 0,
   };
 }
 
@@ -234,8 +253,14 @@ function main() {
   else if (flag === "--questions") {
     const { questions, left } = questionsOf(m, fs);
     console.log(JSON.stringify({ questions, left: left.map((q) => q.id) }, null, 2));
-  } else if (flag === "--writer") process.stdout.write(writerText(fs));
-  else for (const f of fs) console.log(`${f.to.padEnd(8)} [${f.id}] ${f.text}`);
+  } else if (flag === "--writer") {
+    process.stdout.write(writerText(fs));
+    const left = fs.filter((f) => f.untested).length;
+    if (left)
+      console.log(
+        `note: ${left} branch(es) have no generated test, which the report lists: leave them`,
+      );
+  } else for (const f of fs) console.log(`${f.to.padEnd(8)} [${f.id}] ${f.text}`);
   process.exit(fs.some((f) => f.to === "writer" || f.to === "compiler") ? 1 : 0);
 }
 

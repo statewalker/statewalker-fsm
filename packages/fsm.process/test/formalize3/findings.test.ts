@@ -11,6 +11,7 @@ import {
   type Logs,
   listedOf,
   questionsOf,
+  TRIES,
   writerText,
 } from "../../docs/from-description-to-run/formalize3/compiler/findings.ts";
 import { talkModel } from "./helpers.ts";
@@ -41,6 +42,22 @@ const to = (fs: Finding[], who: Finding["to"]) => fs.filter((f) => f.to === who)
 describe("the findings", () => {
   it("are none on a clean run", () => {
     expect(findingsOf(talkModel(), CLEAN, [])).toEqual([]);
+  });
+
+  it("give up a branch without a test after a few checks, and list it, but never an end", () => {
+    const compile = JSON.stringify({
+      data: [
+        "COVER   Talk/Review: no generated path sends declined (no way there)",
+        "COVER   Talk: the end declined has no generated path",
+      ],
+    });
+    const summary = "RULE  NO CASE     Talk/Draft: drafted: no case makes its rule hold";
+    const at = (tries: number) =>
+      findingsOf(talkModel(), { ...CLEAN, compile, summary, tries }, []);
+    const all = ["cover:Talk/Review", "cover:Talk", "rule-no-case:Talk/Draft"];
+    expect(to(at(TRIES), "writer")).toEqual(all);
+    expect(to(at(TRIES + 1), "writer")).toEqual(["cover:Talk"]);
+    expect(listedOf(talkModel(), at(TRIES + 1)).map((f) => f.id)).toEqual(all);
   });
 
   it("do not ask again what follows an agent's failure, whatever its steps are called since", () => {

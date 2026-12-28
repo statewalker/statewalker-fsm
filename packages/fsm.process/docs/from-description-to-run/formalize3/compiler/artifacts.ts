@@ -1204,6 +1204,12 @@ export function fixtures(m: Model): Record<string, string> {
           `GIT_AUTHOR_DATE=${date} GIT_COMMITTER_DATE=${date} $G commit -q --allow-empty -m ${shq(c.message)}`,
         );
       });
+      // nobody works on a release bot's branch
+      const last = (commits[g] ?? [])
+        .map((c) => c.branch)
+        .filter(Boolean)
+        .at(-1);
+      if (last && BOT.test(last)) L.push("git checkout -q main");
       // where a push goes: a bare repository beside the fixtures' own files
       L.push(
         `git clone -q --bare . "$OLDPWD_ROOT/.origin/${g}.git"`,
@@ -1218,6 +1224,7 @@ export function fixtures(m: Model): Record<string, string> {
   return out;
 }
 
+const BOT = /^(changeset-release|release-please)\b/;
 const shq = (t: string) => `'${t.replace(/'/g, "'\\''")}'`;
 
 const FAKE = `// A fake of an outside system's CLI: answers each call from <tool>.json (the first response whose
@@ -1252,6 +1259,11 @@ if (hit.merges) {
   try {
     const tree = git("merge-tree", "--write-tree", "main", branch).split("\\n")[0];
     git("update-ref", "refs/heads/main", git("commit-tree", tree, "-p", "main", "-p", branch, "-m", "Merge " + branch));
+    // a release bot keeps its pull request's branch on the new main
+    for (const bot of git("for-each-ref", "--format=%(refname:short)", "refs/heads").split("\\n").filter((b) => b !== branch && /^(changeset-release|release-please)\\b/.test(b))) {
+      const both = git("merge-tree", "--write-tree", bot, "main").split("\\n")[0];
+      git("update-ref", "refs/heads/" + bot, git("commit-tree", both, "-p", bot, "-p", "main", "-m", "Refresh " + bot));
+    }
   } catch { process.stderr.write(tool + ": the branch " + branch + " cannot be merged into main: it is not there, or it conflicts\\n"); process.exit(1); }
 }
 // a response marked "once" answers one call: the next call with the same arguments takes the next response
@@ -1264,7 +1276,9 @@ if (hit.keep) {
   let text = after("--body", "-b", "--message", "-m");
   if (text === undefined && file && file !== "-") { try { text = readFileSync(file, "utf8"); } catch {} }
   if (text === undefined && file === "-") text = readFileSync(0, "utf8");
-  kept[group(hit.keep)] = text ?? after("--title", "-t") ?? line;
+  // a label or a state set, as the read-back shows it
+  const value = after("--add-label", "--label", "-l", "--state");
+  kept[group(hit.keep)] = text ?? after("--title", "-t") ?? value ?? line;
   writeFileSync(keptFile, JSON.stringify(kept));
 }
 if (hit.stdout) {

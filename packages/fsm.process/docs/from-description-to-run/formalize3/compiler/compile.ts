@@ -216,6 +216,25 @@ export function realPath(m: Model, paths: GenPath[], asGiven?: string): GenPath 
   );
 }
 
+/** A text field whose example is a day is a date, though the model does not say so: a later round gives a later one. */
+function datedFields(p: Process): Process {
+  const day = (x: unknown) => typeof x === "string" && /^\d{4}-\d\d-\d\d$/.test(x);
+  const steps = p.steps.map((s) =>
+    s.form?.fields?.some((f) => !f.format && !f.enum && day(f.example))
+      ? {
+          ...s,
+          form: {
+            ...s.form,
+            fields: s.form.fields.map((f) =>
+              !f.format && !f.enum && day(f.example) ? { ...f, format: "date" as const } : f,
+            ),
+          },
+        }
+      : s,
+  );
+  return { ...p, steps };
+}
+
 export async function compile(
   m0: Model,
   work: string,
@@ -225,7 +244,8 @@ export async function compile(
   const pruned: string[] = [];
   const m: Model = {
     ...m0,
-    processes: settleChildren(m0).processes.map((p, i) => {
+    processes: settleChildren(m0).processes.map((p0, i) => {
+      const p = datedFields(p0);
       const own = keepAccepted(ownOutputs(settleDeadlines(i ? p : giveExports(mayBeLeftOut(p)))));
       const n = normalizeEvents(settleFailures(own));
       const r = prunePhases(n.p);
@@ -696,7 +716,7 @@ function report(m: Model, work: string) {
     );
   for (const f of open)
     L.push(
-      `- ${f.contested ? "contested" : f.rule === "needed" ? "unchecked" : f.to} \`${f.id}\`: ${f.text}${f.contested ? ` The writer's reason: ${f.contested}` : ""}`,
+      `- ${f.contested ? "contested" : f.untested ? "untested" : f.rule === "needed" ? "unchecked" : f.to} \`${f.id}\`: ${f.text}${f.contested ? ` The writer's reason: ${f.contested}` : ""}`,
     );
   L.push("");
   L.push(

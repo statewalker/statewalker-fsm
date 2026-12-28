@@ -118,7 +118,7 @@ function codeStates(opts: {
       await write(
         call,
         "kit/check.mjs",
-        `// Checks model.json, in the folder it is run from: the model, the library compiled from it, its routes and rules.\nimport { spawnSync } from "node:child_process";\nimport { createHash } from "node:crypto";\nconst draft = ${JSON.stringify(drafts)} + createHash("sha256").update(process.cwd()).digest("hex").slice(0, 8);\nprocess.exit(spawnSync("bash", [...${JSON.stringify(args)}, draft], { stdio: "inherit" }).status ?? 1);\n`,
+        `// Checks model.json, in the folder it is run from: the model, the library compiled from it, its routes and rules.\nimport { spawnSync } from "node:child_process";\nimport { createHash } from "node:crypto";\nconst draft = ${JSON.stringify(drafts)} + createHash("sha256").update(process.cwd()).digest("hex").slice(0, 8);\nprocess.exit(spawnSync("bash", [...${JSON.stringify(args)}, draft], { stdio: "inherit", env: { ...process.env, F3_TRIES: ${JSON.stringify(`${drafts}tries`)} } }).status ?? 1);\n`,
       );
       return { outputs: { event: "ready" } };
     },
@@ -156,6 +156,12 @@ function codeStates(opts: {
         signal,
       );
       await writeFile(at("logs/check-sh.txt"), out);
+      const tries = at(".home/draft-tries");
+      if (existsSync(tries))
+        await writeFile(
+          at("logs/tries"),
+          `${(await readFile(tries, "utf8")).split("x").length - 1}\n`,
+        );
       const found = findingsOf(spreadStops(m), readLogs(target));
       await write(call, "findings.txt", writerText(found));
       const count = (to: string) => found.filter((f) => f.to === to).length;
