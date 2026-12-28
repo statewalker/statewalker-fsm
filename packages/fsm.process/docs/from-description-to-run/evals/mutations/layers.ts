@@ -5,6 +5,7 @@
 //   plots        a storyline for each aspect with its own lifecycle, then the scenes that move several at once
 //   staged       storylines and scenes with contracts in one session, then each scene's inside by a fork of it, side by side
 //   stage        the same, and the storylines too are each written by a fork, before one session aligns them
+//   zoom         each block one step held to its contract, opened only where one step cannot keep it
 //   layers       one session does both
 //   layers-fork  each block is written by its own fork of the session that wrote the contract; code merges them
 import { spawn } from "node:child_process";
@@ -98,6 +99,25 @@ ${CHECK}
 
 Work quickly, from these files only.`;
 
+/** Every block starts closed, as one step held to its contract; it is opened only where one step cannot do it. */
+const ZOOM = `${how("You write it coarse first: each big block is one step held to its contract, and is opened only where one step cannot keep that contract.")}
+
+${CONTRACTS}
+
+**Closed or open.** Decide for each block and write it in \`zoom.json\`: \`[{ block, open, why, openWhen? }]\`. A block is **open** (a phase or a process with steps of its own) only when something outside one agent's or one person's head happens inside it:
+- a person decides, or somebody else takes over;
+- it waits, or a deadline runs;
+- it repeats under a limit the source sets, or once for each item of a list;
+- it changes something outside that cannot be taken back, so a check must stand before it;
+- its parts must be told apart later: one can fail, be redone or be reported by itself.
+Otherwise it is **closed**: one agent step, or one step of code or of a person. The size of its text is no reason to open it: what the source says of how the work is done goes, all of it, in the step's \`brief\`, and what must be true afterwards in its \`acceptance\`, with a \`check\` by code wherever code can tell. \`openWhen\` says which of its criteria, failing again and again, would show that one step is too little, and into what parts it would then fall.
+
+An open block is written the same way: its parts are closed steps unless one of the reasons holds inside them too.
+
+**The model.** Then write \`model.json\`. ${CHECK}
+
+Work quickly, from these files only.`;
+
 const put = (t: string, a: string, b: string) => {
   if (!t.includes(a)) throw new Error(`the prompt no longer says: ${a}`);
   return t.replace(a, () => b);
@@ -179,7 +199,8 @@ export async function layered(
       | "plots"
       | "scenes"
       | "staged"
-      | "stage" /** What another guide changes in the prompt. */;
+      | "stage"
+      | "zoom" /** What another guide changes in the prompt. */;
     say?: (t: string) => string;
     model: string;
     effort: string;
@@ -232,7 +253,11 @@ export async function layered(
   if (options.way !== "fork" && !STAGE)
     await ask(
       "all",
-      say({ one: ONE, roles: ROLES, grow: GROW, plots: PLOTS, scenes: SCENES }[options.way]),
+      say(
+        { one: ONE, roles: ROLES, grow: GROW, plots: PLOTS, scenes: SCENES, zoom: ZOOM }[
+          options.way
+        ],
+      ),
     );
   else {
     let first = await ask(
