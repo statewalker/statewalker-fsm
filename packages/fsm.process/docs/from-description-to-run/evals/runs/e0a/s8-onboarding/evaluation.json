@@ -1,0 +1,72 @@
+{
+  "scenario": "s8-onboarding",
+  "iteration": "e0a",
+  "scores": {
+    "C1": 3,
+    "C2": 2,
+    "C3": 2,
+    "C4": 2,
+    "C5": 2,
+    "C6": 3,
+    "C7": 3,
+    "C8": 2
+  },
+  "total": 19,
+  "C9": "n/a (no agent states)",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Formalize3 path generator: the expected child count leaves out grandchildren. 13 of 52 generated paths fail only on `children TeamSetup: 5, expected 4` (or 4, expected 3); all 13 end as expected. They include every escalation path, so the run ended `unverified` and the writer spent a Fix visit contesting it.",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/compiler/simulate.ts:376 adds only `plan.spawns.length` for the direct spawn: also add 1 per process for every entry of each played child's `kids` (children.ts:43 already collects them)."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The Head of People's decision has no effect until the late teams stop. `Escalation` runs `work` and `decision` as two children of one join, and `dateMoved`/`notMoved` need every child done. Probe: the Head cancels (or moves the date) and the late team stays silent; root stays at Onboarding/Preparation/WorkAndDecision with root.4 completed and root.5 at Escalation/LateTeams, on a form whose deadline is the old day one. MAPPING.md assumes this for a moved date, but not for a cancel.",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/model.schema.json and compiler/chart.ts: let a join fire on the first child reaching a named end, withdrawing the others; until then, packages/fsm.process/docs/from-description-to-run/formalize3/writer/GUIDE.md (**spawn**): never put a decision that ends or redirects the work in the same join as that work."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "Withdrawal during the parallel work, a minimum path, is not in paths/. The generated `teams-cancel-asked` was dropped as speculative: its undo answers are numbered root.1 to root.3, although three TeamSetup children were already spawned. The same answers as root.4 to root.6 end `cancelled`, so the chart is right and the path wrong. The drop is only recorded in logs/speculative.txt.",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/compiler/simulate.ts, the `withdraw` branch: advance `spawned` by the spawn's planned children before numbering later ones. packages/fsm.process/docs/from-description-to-run/formalize3/check.sh: report a dropped path as a finding in RESULT.md."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "One child process stands for three different teams: TeamSetup routes on `owner` (WhichTeam) to three unrelated branches and carries `laptop` and `contractFile` for every team; Escalation is likewise a switch on `part`. The expectations ask for three child types.",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/model.schema.json (spawn) and writer/GUIDE.md: allow a spawn of several fixed processes with one join, and prefer it when the items are different work."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The Head of People is not told which teams are late: Escalate writes escalation.md with their names, but HeadDecides says only `not every team has confirmed` and shows no file.",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/compiler/completeness.ts: warn when a written file is read or displayed by no later step; pass the late teams as a parameter of the escalation."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "`next working day` became `after 1d` (declared as a departure): after a Friday, IT is asked on Saturday. The model already computes working days for sendAt and confirmBy, so a wait on a computed `at` could be explored.",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/writer/GUIDE.md (**wait**): show `at` a cell computed from the current time for a next-working-day wait, or say that rules have no clock."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "`complete` is AMBIGUOUS: its checks also pass on team-setup-attach-contract-contract-given.",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/compiler/simulate.ts: give paths with children a visits check of 0 on the optional steps of each child, as the team-setup paths have."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "The writer's model checks share one draft folder: Answer 1 in LOG.md says `simultaneous runs overwrote each other`, and the variants were rerun one at a time.",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/check-model.sh: compile into a fresh temporary folder per call."
+    },
+    {
+      "target": "scenario",
+      "severity": "low",
+      "text": "The real timers are absolute dates in 2027, so check.sh on the folder as delivered cannot end any path that reaches a wait; it needs the short.ts copies.",
+      "fix": "evals/criteria.md C2: name the timer-shortened copies as the way to rerun Formalize3 folders."
+    }
+  ]
+}

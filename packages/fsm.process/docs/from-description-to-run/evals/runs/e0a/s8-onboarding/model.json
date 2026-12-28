@@ -1,0 +1,4068 @@
+{
+  "title": "New hire onboarding",
+  "roles": [
+    {
+      "id": "manager",
+      "kind": "person",
+      "starts": true,
+      "description": "The hiring manager of the new employee.",
+      "src": "The hiring manager fills in the onboarding request"
+    },
+    {
+      "id": "people-ops",
+      "kind": "person",
+      "description": "People Operations, the owner of the onboarding.",
+      "src": "Owner: People Operations"
+    },
+    {
+      "id": "it",
+      "kind": "person",
+      "description": "The IT team: laptop and accounts.",
+      "src": "**IT** orders the laptop and creates the accounts"
+    },
+    {
+      "id": "facilities",
+      "kind": "person",
+      "description": "The Facilities team: badge and desk.",
+      "src": "**Facilities** prepares the badge and the desk"
+    },
+    {
+      "id": "payroll",
+      "kind": "person",
+      "description": "The Payroll team: the contract's registration.",
+      "src": "**Payroll** registers the contract"
+    },
+    {
+      "id": "head of people",
+      "kind": "person",
+      "description": "The Head of People, who decides on a late preparation.",
+      "src": "escalates to the Head of People"
+    },
+    {
+      "id": "buddy",
+      "kind": "person",
+      "description": "The new hire's buddy.",
+      "src": "the buddy (named by the manager in the request) meets the new hire"
+    },
+    {
+      "id": "new hire",
+      "kind": "person",
+      "description": "The new employee.",
+      "src": "the new hire answers a short survey"
+    }
+  ],
+  "processes": [
+    {
+      "name": "Onboarding",
+      "description": "Take a new employee from the signed offer to the end of their first week.",
+      "outcome": "The survey is in and any follow-up it called for is held when the onboarding is complete; else it is cancelled and what the teams did is undone.",
+      "src": "Use this checklist for every new employee from the signed offer to the end of their first week",
+      "parameters": [
+        {
+          "name": "confirmWorkingDays",
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "default": 5,
+          "description": "The teams must have confirmed this many working days before the start date.",
+          "src": "five working days before the start date"
+        },
+        {
+          "name": "emailWorkingDays",
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "default": 3,
+          "description": "The welcome email goes out this many working days before the start date.",
+          "src": "three working days before the start date"
+        },
+        {
+          "name": "lowRating",
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "default": 2,
+          "description": "A survey rating of this or below opens a follow-up conversation.",
+          "src": "A rating of 2 or below"
+        }
+      ],
+      "constants": {
+        "teams": [
+          "it",
+          "facilities",
+          "payroll"
+        ],
+        "daysBeforeMonth": [
+          0,
+          31,
+          59,
+          90,
+          120,
+          151,
+          181,
+          212,
+          243,
+          273,
+          304,
+          334
+        ],
+        "workdaysBefore": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          5
+        ],
+        "sundayExtra": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1
+        ],
+        "daysToFriday": [
+          4,
+          3,
+          2,
+          1,
+          0,
+          6,
+          5
+        ],
+        "escalationParts": [
+          "decision",
+          "work"
+        ]
+      },
+      "cells": [
+        {
+          "name": "hireName",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The new hire's name; empty when the manager left it out.",
+          "example": "Ada Moreau",
+          "src": "the new hire's name"
+        },
+        {
+          "name": "jobRole",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The new hire's role; empty when left out.",
+          "example": "Backend engineer",
+          "src": "role"
+        },
+        {
+          "name": "team",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The new hire's team; empty when left out.",
+          "example": "Billing",
+          "src": "team"
+        },
+        {
+          "name": "startDate",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The start date, YYYY-MM-DD; empty when left out.",
+          "example": "2027-03-01",
+          "src": "start date"
+        },
+        {
+          "name": "laptop",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Mac",
+              "Linux",
+              ""
+            ]
+          },
+          "description": "The laptop choice; empty when left out.",
+          "example": "Mac",
+          "src": "laptop choice (Mac or Linux)"
+        },
+        {
+          "name": "buddy",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The buddy's name; empty while nobody is named.",
+          "example": "Sam Okoro",
+          "src": "the buddy (named by the manager in the request)"
+        },
+        {
+          "name": "contractFile",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Where the signed contract file is; empty while it is not attached.",
+          "example": "contracts/ada-moreau-signed.pdf",
+          "src": "the signed contract file"
+        },
+        {
+          "name": "requestVerdict",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "return",
+              "declined"
+            ]
+          },
+          "description": "What People Ops found of the request.",
+          "src": "If any of these is missing, People Ops returns the request"
+        },
+        {
+          "name": "missingNote",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "People Ops' note saying what the request lacks.",
+          "example": "The start date is missing.",
+          "src": "a note saying what is missing"
+        },
+        {
+          "name": "startDay",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The start date as days since 1970-01-01.",
+          "example": 20878,
+          "src": "start date"
+        },
+        {
+          "name": "confirmBy",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "When the teams must have confirmed, in epoch ms.",
+          "src": "has not confirmed five working days before the start date"
+        },
+        {
+          "name": "sendAt",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "When the welcome email goes out, in epoch ms.",
+          "src": "three working days before the start date"
+        },
+        {
+          "name": "dayOneAt",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The morning of day one, in epoch ms.",
+          "src": "On day one"
+        },
+        {
+          "name": "weekEndAt",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The Friday afternoon of the first week, in epoch ms.",
+          "src": "At the end of the week"
+        },
+        {
+          "name": "schedule.md",
+          "kind": "file",
+          "description": "The request and the start date the onboarding is planned on.",
+          "src": "the process continues with the new date"
+        },
+        {
+          "name": "escalation.md",
+          "kind": "file",
+          "description": "What People Ops escalates: the teams that have not confirmed.",
+          "src": "People Ops escalates to the Head of People"
+        },
+        {
+          "name": "confirmations.md",
+          "kind": "file",
+          "description": "The three teams' confirmations: asset tag, desk number, contract.",
+          "src": "When all three have confirmed"
+        },
+        {
+          "name": "deskNumber",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The desk number Facilities confirmed.",
+          "example": "4-117",
+          "src": "desk number"
+        },
+        {
+          "name": "startTime",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The time the new hire starts on day one.",
+          "src": "start time"
+        },
+        {
+          "name": "receptionContact",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Who to ask for at reception.",
+          "src": "who to ask for at reception"
+        },
+        {
+          "name": "weekSchedule",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The first-week schedule.",
+          "src": "the first-week schedule"
+        },
+        {
+          "name": "welcome.md",
+          "kind": "file",
+          "description": "The welcome email.",
+          "result": true,
+          "src": "People Ops writes the welcome email"
+        },
+        {
+          "name": "reviewVerdict",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject",
+              "unanswered"
+            ]
+          },
+          "description": "The manager's verdict on the welcome email: reject asks for changes. Unanswered when the manager turned the review down, and when the sending time came first.",
+          "src": "either approves it or asks for changes"
+        },
+        {
+          "name": "reviewNotes",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The changes the manager asks for.",
+          "src": "asks for changes"
+        },
+        {
+          "name": "changeRounds",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The rounds of changes asked so far.",
+          "src": "at most two rounds"
+        },
+        {
+          "name": "managerTold",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether People Ops told the manager that the email went as it stood.",
+          "src": "tells the manager"
+        },
+        {
+          "name": "emailSent",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether the welcome email is sent.",
+          "src": "The welcome email goes out"
+        },
+        {
+          "name": "buddyMet",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether the buddy met the new hire.",
+          "src": "meets the new hire"
+        },
+        {
+          "name": "rating",
+          "kind": "var",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "description": "The new hire's rating of the first week.",
+          "result": true,
+          "src": "1–5 rating"
+        },
+        {
+          "name": "surveyComment",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The new hire's comment on the first week.",
+          "result": true,
+          "src": "a comment"
+        },
+        {
+          "name": "followUpHeld",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether the follow-up conversation was held.",
+          "src": "the follow-up is held"
+        },
+        {
+          "name": "teamsStarted",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether the three teams have been set to work.",
+          "src": "Three things then happen in parallel",
+          "example": true
+        },
+        {
+          "name": "decision.md",
+          "kind": "file",
+          "description": "What the Head of People decided on the escalation.",
+          "src": "who either moves the start date"
+        },
+        {
+          "name": "surveyChased",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether People Ops chased the survey.",
+          "src": "the survey is in"
+        },
+        {
+          "name": "followUpScheduled",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether a follow-up that was not held is scheduled.",
+          "src": "the follow-up is held"
+        },
+        {
+          "name": "surveyState",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "answered",
+              "refused",
+              "unanswered"
+            ]
+          },
+          "description": "What became of the survey: answered, refused by the new hire, or unanswered in time.",
+          "src": "the survey is in"
+        }
+      ],
+      "phases": [
+        {
+          "id": "Intake",
+          "description": "Get a complete onboarding request from the hiring manager.",
+          "outcome": "The request's name, role, team, start date and laptop choice are all given.",
+          "steps": [
+            "Request",
+            "ReturnRequest",
+            "CheckRequest",
+            "CompleteRequest"
+          ],
+          "src": "The hiring manager fills in the onboarding request"
+        },
+        {
+          "id": "Preparation",
+          "description": "Have IT, Facilities and Payroll confirm in time, moving the start date where the Head of People says so.",
+          "outcome": "confirmations.md holds the three teams' confirmations and deskNumber the desk.",
+          "steps": [
+            "Schedule",
+            "Teams",
+            "Escalate",
+            "WorkAndDecision",
+            "RecordDecision",
+            "Reschedule",
+            "TeamsAgain",
+            "Gather"
+          ],
+          "src": "Three things then happen in parallel"
+        },
+        {
+          "id": "Welcome",
+          "description": "Write the welcome email, have the manager review it for at most two rounds of changes, and send it on time.",
+          "outcome": "emailSent holds that welcome.md was sent; a manager who had not approved it is told.",
+          "steps": [
+            "WriteWelcome",
+            "ComposeWelcome",
+            "ReviewWelcome",
+            "ReviseWelcome",
+            "WaitToSend",
+            "SendWelcome",
+            "SentApproved",
+            "TellManager"
+          ],
+          "src": "People Ops writes the welcome email"
+        },
+        {
+          "id": "DayOne",
+          "description": "Have a buddy meet the new hire on day one.",
+          "outcome": "buddy names the buddy and buddyMet says whether they met the new hire.",
+          "steps": [
+            "BuddyNamed",
+            "AssignBuddy",
+            "WaitDayOne",
+            "MeetBuddy",
+            "ArrangeBuddy"
+          ],
+          "src": "On day one, the buddy"
+        },
+        {
+          "id": "Feedback",
+          "description": "Take the new hire's survey and hold the follow-up a low rating calls for.",
+          "outcome": "rating and surveyComment hold the survey; followUpHeld says whether a needed follow-up was held.",
+          "steps": [
+            "Survey",
+            "ChaseSurvey",
+            "RatingLow",
+            "FollowUp",
+            "ScheduleFollowUp"
+          ],
+          "src": "the new hire answers a short survey"
+        }
+      ],
+      "start": "Intake",
+      "steps": [
+        {
+          "id": "Request",
+          "kind": "form",
+          "role": "manager",
+          "src": "The hiring manager fills in the onboarding request: the new hire's name, role, team, start date and laptop choice (Mac or Linux)",
+          "description": "Fill in the onboarding request.",
+          "outcome": "hireName, jobRole, team, startDate, laptop, buddy and contractFile hold what the manager gave, empty where left out.",
+          "writes": [
+            "hireName",
+            "jobRole",
+            "team",
+            "startDate",
+            "laptop",
+            "buddy",
+            "contractFile"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Fill in the onboarding request for your new hire.",
+            "fields": [
+              {
+                "name": "hireName",
+                "type": "string",
+                "required": false,
+                "description": "The new hire's name.",
+                "example": "Ada Moreau"
+              },
+              {
+                "name": "jobRole",
+                "type": "string",
+                "required": false,
+                "description": "Their role.",
+                "example": "Backend engineer"
+              },
+              {
+                "name": "team",
+                "type": "string",
+                "required": false,
+                "description": "Their team.",
+                "example": "Billing"
+              },
+              {
+                "name": "startDate",
+                "type": "string",
+                "format": "date",
+                "required": false,
+                "description": "Their start date.",
+                "example": "2027-03-01"
+              },
+              {
+                "name": "laptop",
+                "type": "string",
+                "enum": [
+                  "Mac",
+                  "Linux"
+                ],
+                "required": false,
+                "description": "The laptop: Mac or Linux.",
+                "example": "Mac"
+              },
+              {
+                "name": "buddy",
+                "type": "string",
+                "required": false,
+                "description": "Their buddy, if you name one.",
+                "example": "Sam Okoro"
+              },
+              {
+                "name": "contractFile",
+                "type": "string",
+                "required": false,
+                "description": "The signed contract file, if you have it.",
+                "example": "contracts/ada-moreau-signed.pdf"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "requestedInFull",
+              "description": "The manager submitted a request with every required item.",
+              "set": {
+                "hireName": "has(answer.hireName) ? trim(answer.hireName) : \"\"",
+                "jobRole": "has(answer.jobRole) ? trim(answer.jobRole) : \"\"",
+                "team": "has(answer.team) ? trim(answer.team) : \"\"",
+                "startDate": "has(answer.startDate) ? answer.startDate : \"\"",
+                "laptop": "has(answer.laptop) ? answer.laptop : \"\"",
+                "buddy": "has(answer.buddy) ? trim(answer.buddy) : \"\"",
+                "contractFile": "has(answer.contractFile) ? trim(answer.contractFile) : \"\""
+              },
+              "when": "has(answer.hireName) && answer.hireName != \"\" && has(answer.jobRole) && answer.jobRole != \"\" && has(answer.team) && answer.team != \"\" && has(answer.startDate) && answer.startDate != \"\" && has(answer.laptop)"
+            },
+            {
+              "event": "requestedInPart",
+              "description": "The manager submitted a request lacking an item.",
+              "set": {
+                "hireName": "has(answer.hireName) ? trim(answer.hireName) : \"\"",
+                "jobRole": "has(answer.jobRole) ? trim(answer.jobRole) : \"\"",
+                "team": "has(answer.team) ? trim(answer.team) : \"\"",
+                "startDate": "has(answer.startDate) ? answer.startDate : \"\"",
+                "laptop": "has(answer.laptop) ? answer.laptop : \"\"",
+                "buddy": "has(answer.buddy) ? trim(answer.buddy) : \"\"",
+                "contractFile": "has(answer.contractFile) ? trim(answer.contractFile) : \"\""
+              },
+              "when": "!has(answer.hireName) || answer.hireName == \"\" || !has(answer.jobRole) || answer.jobRole == \"\" || !has(answer.team) || answer.team == \"\" || !has(answer.startDate) || answer.startDate == \"\" || !has(answer.laptop)"
+            },
+            {
+              "event": "requestDropped",
+              "declined": true,
+              "description": "The manager gave up the request."
+            }
+          ],
+          "next": {
+            "requestDropped": "cancelled",
+            "requestedInFull": "CheckRequest",
+            "requestedInPart": "ReturnRequest"
+          },
+          "enters": {
+            "requestDropped": "onboarding.cancelled"
+          }
+        },
+        {
+          "id": "ReturnRequest",
+          "kind": "form",
+          "role": "people-ops",
+          "src": "If any of these is missing, People Ops returns the request with a note saying what is missing",
+          "description": "Return the request that lacks an item, with a note saying what is missing.",
+          "outcome": "missingNote says what is missing; requestVerdict holds that the request is returned.",
+          "reads": [
+            "hireName",
+            "jobRole",
+            "team",
+            "startDate",
+            "laptop"
+          ],
+          "writes": [
+            "requestVerdict",
+            "missingNote"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Onboarding request:\n\n- Name: ${vars.hireName}\n- Role: ${vars.jobRole}\n- Team: ${vars.team}\n- Start date: ${vars.startDate}\n- Laptop: ${vars.laptop}\n\nAn item is missing. Return the request with a note saying what is missing.",
+            "fields": [
+              {
+                "name": "note",
+                "type": "string",
+                "description": "What is missing.",
+                "example": "The start date is missing."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "returned",
+              "description": "People Ops returned the request with a note.",
+              "require": [
+                "note"
+              ],
+              "message": "Say in the note what is missing.",
+              "set": {
+                "requestVerdict": "\"return\"",
+                "missingNote": "trim(answer.note)"
+              },
+              "reason": "answer.note"
+            },
+            {
+              "event": "cancelAsked",
+              "declined": true,
+              "description": "People Ops cancelled the onboarding.",
+              "set": {
+                "requestVerdict": "\"declined\""
+              }
+            }
+          ],
+          "next": {
+            "returned": "CompleteRequest",
+            "cancelAsked": "WorkStarted"
+          }
+        },
+        {
+          "id": "CheckRequest",
+          "kind": "form",
+          "role": "people-ops",
+          "src": "If any of these is missing, People Ops returns the request with a note saying what is missing",
+          "description": "Check that the request is complete, or return it with a note saying what is missing.",
+          "outcome": "requestVerdict holds what People Ops found; missingNote says what is missing when the request is returned; startDay holds the start date as a day number when it is complete.",
+          "reads": [
+            "hireName",
+            "jobRole",
+            "team",
+            "startDate",
+            "laptop",
+            "buddy",
+            "contractFile"
+          ],
+          "writes": [
+            "requestVerdict",
+            "missingNote",
+            "startDay"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Onboarding request:\n\n- Name: ${vars.hireName}\n- Role: ${vars.jobRole}\n- Team: ${vars.team}\n- Start date: ${vars.startDate}\n- Laptop: ${vars.laptop}\n- Buddy (optional): ${vars.buddy}\n- Signed contract file (optional here): ${vars.contractFile}\n\nIs the request complete?",
+            "fields": [
+              {
+                "name": "verdict",
+                "type": "string",
+                "enum": [
+                  "complete",
+                  "return"
+                ],
+                "description": "Complete, or return it to the manager."
+              },
+              {
+                "name": "note",
+                "type": "string",
+                "required": false,
+                "description": "What is missing, when you return it.",
+                "example": "The start date is missing."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "accepted",
+              "description": "People Ops found the request complete.",
+              "when": "answer.verdict == \"complete\" && vars.hireName != \"\" && vars.jobRole != \"\" && vars.team != \"\" && vars.startDate.matches(\"^[0-9]{4}-(0[1-9]|1[0-2])-[0-9]{2}$\") && vars.laptop != \"\"",
+              "message": "The name, role, team, start date and laptop choice must all be there: return the request with a note saying what is missing.",
+              "set": {
+                "requestVerdict": "answer.verdict",
+                "startDay": "365 * (int(vars.startDate.split(\"-\")[0]) - 1970) + int((int(vars.startDate.split(\"-\")[0]) - 1969) / 4) + int(constants.daysBeforeMonth[int(vars.startDate.split(\"-\")[1]) - 1]) + (int(vars.startDate.split(\"-\")[1]) > 2 && int(vars.startDate.split(\"-\")[0]) % 4 == 0 ? 1 : 0) + int(vars.startDate.split(\"-\")[2]) - 1"
+              }
+            },
+            {
+              "event": "returned",
+              "description": "People Ops returned the request with a note.",
+              "when": {
+                "verdict": "return"
+              },
+              "require": [
+                "note"
+              ],
+              "message": "Say in the note what is missing.",
+              "set": {
+                "requestVerdict": "answer.verdict",
+                "missingNote": "trim(answer.note)"
+              },
+              "reason": "answer.note"
+            },
+            {
+              "event": "cancelAsked",
+              "declined": true,
+              "description": "People Ops cancelled the onboarding.",
+              "set": {
+                "requestVerdict": "\"declined\""
+              }
+            }
+          ],
+          "next": {
+            "returned": "CompleteRequest",
+            "accepted": "Preparation",
+            "cancelAsked": "WorkStarted"
+          },
+          "enters": {
+            "accepted": "onboarding.accepted"
+          }
+        },
+        {
+          "id": "CompleteRequest",
+          "kind": "form",
+          "role": "manager",
+          "src": "the manager completes it",
+          "description": "Complete the returned request.",
+          "outcome": "hireName, jobRole, team, startDate, laptop, buddy and contractFile hold the completed request.",
+          "reads": [
+            "hireName",
+            "jobRole",
+            "team",
+            "startDate",
+            "laptop",
+            "buddy",
+            "contractFile",
+            "missingNote"
+          ],
+          "writes": [
+            "hireName",
+            "jobRole",
+            "team",
+            "startDate",
+            "laptop",
+            "buddy",
+            "contractFile"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "People Ops returned your onboarding request: ${vars.missingNote}\n\nComplete it.",
+            "fields": [
+              {
+                "name": "hireName",
+                "type": "string",
+                "description": "The new hire's name.",
+                "example": "Ada Moreau"
+              },
+              {
+                "name": "jobRole",
+                "type": "string",
+                "description": "Their role.",
+                "example": "Backend engineer"
+              },
+              {
+                "name": "team",
+                "type": "string",
+                "description": "Their team.",
+                "example": "Billing"
+              },
+              {
+                "name": "startDate",
+                "type": "string",
+                "format": "date",
+                "description": "Their start date.",
+                "example": "2027-03-01"
+              },
+              {
+                "name": "laptop",
+                "type": "string",
+                "enum": [
+                  "Mac",
+                  "Linux"
+                ],
+                "description": "The laptop: Mac or Linux.",
+                "example": "Mac"
+              },
+              {
+                "name": "buddy",
+                "type": "string",
+                "required": false,
+                "description": "Their buddy, if you name one.",
+                "example": "Sam Okoro"
+              },
+              {
+                "name": "contractFile",
+                "type": "string",
+                "required": false,
+                "description": "The signed contract file, if you have it.",
+                "example": "contracts/ada-moreau-signed.pdf"
+              }
+            ],
+            "defaults": {
+              "hireName": "vars.hireName",
+              "jobRole": "vars.jobRole",
+              "team": "vars.team",
+              "startDate": "vars.startDate",
+              "laptop": "vars.laptop",
+              "buddy": "vars.buddy",
+              "contractFile": "vars.contractFile"
+            }
+          },
+          "answers": [
+            {
+              "event": "completed",
+              "description": "The manager submitted the completed request.",
+              "require": [
+                "hireName",
+                "jobRole",
+                "team",
+                "startDate"
+              ],
+              "message": "Give the name, role, team, start date and laptop choice.",
+              "set": {
+                "hireName": "trim(answer.hireName)",
+                "jobRole": "trim(answer.jobRole)",
+                "team": "trim(answer.team)",
+                "startDate": "answer.startDate",
+                "laptop": "answer.laptop",
+                "buddy": "has(answer.buddy) ? trim(answer.buddy) : \"\"",
+                "contractFile": "has(answer.contractFile) ? trim(answer.contractFile) : \"\""
+              }
+            },
+            {
+              "event": "requestDropped",
+              "declined": true,
+              "description": "The manager gave up the request."
+            }
+          ],
+          "next": {
+            "completed": "CheckRequest",
+            "requestDropped": "cancelled"
+          },
+          "enters": {
+            "requestDropped": "onboarding.cancelled"
+          }
+        },
+        {
+          "id": "Schedule",
+          "kind": "write",
+          "src": "five working days before the start date",
+          "description": "Work out the dates that hang on the start date.",
+          "outcome": "confirmBy, sendAt, dayOneAt and weekEndAt hold the times counted from startDay; schedule.md names the start date; teamsStarted holds that the teams are set to work.",
+          "reads": [
+            "hireName",
+            "jobRole",
+            "team",
+            "startDate",
+            "startDay",
+            "confirmWorkingDays",
+            "emailWorkingDays"
+          ],
+          "writes": [
+            "schedule.md",
+            "confirmBy",
+            "sendAt",
+            "dayOneAt",
+            "weekEndAt",
+            "teamsStarted"
+          ],
+          "files": [
+            {
+              "path": "schedule.md",
+              "content": "# Onboarding of ${vars.hireName}\n\n- Role: ${vars.jobRole}\n- Team: ${vars.team}\n- Start date: ${vars.startDate}\n- Teams confirm: ${string(params.confirmWorkingDays)} working days before\n- Welcome email: ${string(params.emailWorkingDays)} working days before\n"
+            }
+          ],
+          "event": "scheduled",
+          "eventDescription": "The handler wrote schedule.md.",
+          "set": {
+            "confirmBy": "(int(vars.startDay) - int(params.confirmWorkingDays) - int(constants.sundayExtra[(int(vars.startDay) + 3) % 7]) - 2 * int((int(params.confirmWorkingDays) > int(constants.workdaysBefore[(int(vars.startDay) + 3) % 7]) ? int(params.confirmWorkingDays) - int(constants.workdaysBefore[(int(vars.startDay) + 3) % 7]) + 4 : 0) / 5)) * 86400000 + 32400000",
+            "sendAt": "(int(vars.startDay) - int(params.emailWorkingDays) - int(constants.sundayExtra[(int(vars.startDay) + 3) % 7]) - 2 * int((int(params.emailWorkingDays) > int(constants.workdaysBefore[(int(vars.startDay) + 3) % 7]) ? int(params.emailWorkingDays) - int(constants.workdaysBefore[(int(vars.startDay) + 3) % 7]) + 4 : 0) / 5)) * 86400000 + 32400000",
+            "dayOneAt": "int(vars.startDay) * 86400000 + 32400000",
+            "weekEndAt": "(int(vars.startDay) + int(constants.daysToFriday[(int(vars.startDay) + 3) % 7])) * 86400000 + 54000000",
+            "teamsStarted": "true"
+          },
+          "next": {
+            "scheduled": "Teams"
+          }
+        },
+        {
+          "id": "Teams",
+          "kind": "spawn",
+          "src": "Three things then happen in parallel, each owned by a different team",
+          "description": "Have IT, Facilities and Payroll each prepare and confirm, at the same time.",
+          "outcome": "Each team that confirmed has its confirmation in the shared data, setup/<team>.md.",
+          "reads": [
+            "hireName",
+            "jobRole",
+            "team",
+            "startDate",
+            "laptop",
+            "contractFile",
+            "confirmBy"
+          ],
+          "spawn": {
+            "process": "TeamSetup",
+            "forEach": "constants.teams",
+            "itemKey": "item",
+            "skipIf": "(\"setup/\" + item + \".md\") in shared",
+            "parameters": {
+              "owner": "item",
+              "hireName": "vars.hireName",
+              "jobRole": "vars.jobRole",
+              "team": "vars.team",
+              "startDate": "vars.startDate",
+              "laptop": "vars.laptop",
+              "contractFile": "vars.contractFile",
+              "confirmBy": "vars.confirmBy"
+            },
+            "join": {
+              "event": "allConfirmed",
+              "description": "Every team confirmed.",
+              "ends": [
+                "confirmed"
+              ]
+            },
+            "missing": {
+              "event": "teamMissing",
+              "description": "A team has not confirmed."
+            }
+          },
+          "next": {
+            "allConfirmed": "Gather",
+            "teamMissing": "Escalate"
+          }
+        },
+        {
+          "id": "Escalate",
+          "kind": "write",
+          "src": "If any of the three teams has not confirmed five working days before the start date, People Ops escalates to the Head of People",
+          "description": "Write the escalation naming the teams that have not confirmed.",
+          "outcome": "escalation.md names the teams that have not confirmed; laptop and contractFile hold what was picked or attached meanwhile.",
+          "reads": [
+            "hireName",
+            "startDate",
+            "laptop",
+            "contractFile"
+          ],
+          "writes": [
+            "escalation.md",
+            "laptop",
+            "contractFile"
+          ],
+          "files": [
+            {
+              "path": "escalation.md",
+              "content": "# Escalation: onboarding of ${vars.hireName}\n\nStart date: ${vars.startDate}\n\nNot confirmed in time:\n\n${join(constants.teams.filter(t, !((\"setup/\" + t + \".md\") in shared)).map(t, \"- \" + t), \"\\n\")}\n"
+            }
+          ],
+          "event": "escalated",
+          "eventDescription": "The handler wrote escalation.md.",
+          "set": {
+            "laptop": "\"setup/laptop-it.txt\" in shared ? trim(shared[\"setup/laptop-it.txt\"]) : vars.laptop",
+            "contractFile": "\"setup/contract-payroll.txt\" in shared ? trim(shared[\"setup/contract-payroll.txt\"]) : vars.contractFile"
+          },
+          "next": {
+            "escalated": "WorkAndDecision"
+          }
+        },
+        {
+          "id": "WorkAndDecision",
+          "kind": "spawn",
+          "src": "(assumed) the owner's answer: escalate to the Head of People at once, while the three teams still start their work in parallel",
+          "description": "Have the Head of People decide on the start date while the teams that have not confirmed go on with their work.",
+          "outcome": "setup/date-decision.txt in the shared data holds the new start date when it is moved; a team that confirmed meanwhile has its setup/<team>.md.",
+          "reads": [
+            "hireName",
+            "jobRole",
+            "team",
+            "startDate",
+            "laptop",
+            "contractFile",
+            "dayOneAt"
+          ],
+          "spawn": {
+            "process": "Escalation",
+            "forEach": "constants.escalationParts",
+            "itemKey": "item",
+            "parameters": {
+              "hireName": "vars.hireName",
+              "jobRole": "vars.jobRole",
+              "team": "vars.team",
+              "startDate": "vars.startDate",
+              "laptop": "vars.laptop",
+              "contractFile": "vars.contractFile",
+              "part": "item",
+              "workUntil": "vars.dayOneAt"
+            },
+            "join": {
+              "event": "dateMoved",
+              "description": "The Head of People moved the start date and the late teams' work came to its end.",
+              "ends": [
+                "workEnded",
+                "moved"
+              ]
+            },
+            "missing": {
+              "event": "notMoved",
+              "description": "The Head of People did not keep the onboarding going."
+            }
+          },
+          "next": {
+            "dateMoved": "RecordDecision",
+            "notMoved": "UndoTeams"
+          }
+        },
+        {
+          "id": "RecordDecision",
+          "kind": "write",
+          "src": "who either moves the start date (and the process continues with the new date)",
+          "description": "Record the start date the Head of People moved to and what the teams settled meanwhile.",
+          "outcome": "startDate and startDay hold the date moved to; laptop and contractFile hold what was picked or attached meanwhile.",
+          "reads": [
+            "hireName",
+            "startDate",
+            "startDay",
+            "laptop",
+            "contractFile"
+          ],
+          "writes": [
+            "decision.md",
+            "startDate",
+            "startDay",
+            "laptop",
+            "contractFile"
+          ],
+          "files": [
+            {
+              "path": "decision.md",
+              "content": "# Decision on the onboarding of ${vars.hireName}\n\n- New start date: ${\"setup/date-decision.txt\" in shared ? trim(shared[\"setup/date-decision.txt\"]) : vars.startDate}\n"
+            }
+          ],
+          "event": "decisionRecorded",
+          "eventDescription": "The handler wrote decision.md.",
+          "set": {
+            "startDate": "\"setup/date-decision.txt\" in shared ? trim(shared[\"setup/date-decision.txt\"]) : vars.startDate",
+            "startDay": "\"setup/day-decision.txt\" in shared ? int(trim(shared[\"setup/day-decision.txt\"])) : int(vars.startDay)",
+            "laptop": "\"setup/laptop-it.txt\" in shared ? trim(shared[\"setup/laptop-it.txt\"]) : vars.laptop",
+            "contractFile": "\"setup/contract-payroll.txt\" in shared ? trim(shared[\"setup/contract-payroll.txt\"]) : vars.contractFile"
+          },
+          "next": {
+            "decisionRecorded": "Reschedule"
+          }
+        },
+        {
+          "id": "Gather",
+          "kind": "write",
+          "src": "When all three have confirmed",
+          "description": "Gather the three teams' confirmations.",
+          "outcome": "confirmations.md holds the asset tag, the desk number and the contract's registration; deskNumber holds the desk number.",
+          "reads": [
+            "hireName"
+          ],
+          "writes": [
+            "confirmations.md",
+            "deskNumber"
+          ],
+          "files": [
+            {
+              "path": "confirmations.md",
+              "content": "# Confirmations for ${vars.hireName}\n\n- IT, laptop asset tag: ${\"setup/it.md\" in shared ? trim(shared[\"setup/it.md\"]) : \"\"}\n- Facilities, desk number: ${\"setup/facilities.md\" in shared ? trim(shared[\"setup/facilities.md\"]) : \"\"}\n- Payroll, contract: ${\"setup/payroll.md\" in shared ? trim(shared[\"setup/payroll.md\"]) : \"\"}\n"
+            }
+          ],
+          "event": "gathered",
+          "eventDescription": "The handler wrote confirmations.md.",
+          "set": {
+            "deskNumber": "\"setup/facilities.md\" in shared ? trim(shared[\"setup/facilities.md\"]) : \"\""
+          },
+          "next": {
+            "gathered": "Welcome"
+          },
+          "enters": {
+            "gathered": "onboarding.prepared"
+          }
+        },
+        {
+          "id": "WriteWelcome",
+          "kind": "form",
+          "role": "people-ops",
+          "src": "People Ops writes the welcome email: start time, desk number, who to ask for at reception, and the first-week schedule",
+          "description": "Write the welcome email's contents.",
+          "outcome": "startTime, receptionContact and weekSchedule hold what the email says.",
+          "reads": [
+            "hireName",
+            "startDate",
+            "deskNumber"
+          ],
+          "writes": [
+            "startTime",
+            "receptionContact",
+            "weekSchedule"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Write the welcome email to ${vars.hireName}, starting ${vars.startDate} at desk ${vars.deskNumber}.",
+            "fields": [
+              {
+                "name": "startTime",
+                "type": "string",
+                "description": "The start time on day one.",
+                "example": "09:30"
+              },
+              {
+                "name": "receptionContact",
+                "type": "string",
+                "description": "Who to ask for at reception.",
+                "example": "Lena Fischer"
+              },
+              {
+                "name": "weekSchedule",
+                "type": "string",
+                "description": "The first-week schedule.",
+                "example": "Mon: setup and team lunch. Tue-Thu: pairing. Fri: review."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "written",
+              "description": "People Ops wrote the email's contents.",
+              "require": [
+                "startTime",
+                "receptionContact",
+                "weekSchedule"
+              ],
+              "message": "Give the start time, who to ask for at reception and the first-week schedule.",
+              "set": {
+                "startTime": "trim(answer.startTime)",
+                "receptionContact": "trim(answer.receptionContact)",
+                "weekSchedule": "trim(answer.weekSchedule)"
+              }
+            },
+            {
+              "event": "withdrawn",
+              "declined": true,
+              "description": "People Ops recorded that the offer is withdrawn."
+            }
+          ],
+          "next": {
+            "written": "ComposeWelcome",
+            "withdrawn": "UndoTeams"
+          }
+        },
+        {
+          "id": "ComposeWelcome",
+          "kind": "write",
+          "src": "People Ops writes the welcome email",
+          "description": "Put the welcome email together.",
+          "outcome": "welcome.md holds the start time, the desk number, the reception contact and the first-week schedule.",
+          "reads": [
+            "hireName",
+            "startDate",
+            "startTime",
+            "deskNumber",
+            "receptionContact",
+            "weekSchedule"
+          ],
+          "writes": [
+            "welcome.md"
+          ],
+          "files": [
+            {
+              "path": "welcome.md",
+              "content": "# Welcome, ${vars.hireName}\n\n- Start: ${vars.startDate}, ${vars.startTime}\n- Desk: ${vars.deskNumber}\n- At reception, ask for: ${vars.receptionContact}\n\n## Your first week\n\n${vars.weekSchedule}\n"
+            }
+          ],
+          "event": "composed",
+          "eventDescription": "The handler wrote welcome.md.",
+          "next": {
+            "composed": "ReviewWelcome"
+          }
+        },
+        {
+          "id": "ReviewWelcome",
+          "kind": "form",
+          "role": "manager",
+          "src": "The manager reviews it and either approves it or asks for changes",
+          "description": "Review the welcome email: approve it or ask for changes.",
+          "outcome": "reviewVerdict holds what the manager decided; reviewNotes holds the changes asked for.",
+          "reads": [
+            "hireName",
+            "welcome.md",
+            "sendAt"
+          ],
+          "writes": [
+            "reviewVerdict",
+            "reviewNotes"
+          ],
+          "form": {
+            "kind": "approval",
+            "display": "welcome.md",
+            "message": "Review the welcome email to ${vars.hireName}. Approve it, or reject it with the changes you want in the comment."
+          },
+          "answers": [
+            {
+              "event": "approved",
+              "description": "The manager approved the welcome email.",
+              "when": {
+                "decision": "approve"
+              },
+              "set": {
+                "reviewVerdict": "answer.decision",
+                "reviewNotes": "\"\""
+              }
+            },
+            {
+              "event": "changesAsked",
+              "description": "The manager asked for changes.",
+              "when": {
+                "decision": "reject"
+              },
+              "require": [
+                "comment"
+              ],
+              "message": "Say in the comment what to change.",
+              "set": {
+                "reviewVerdict": "answer.decision",
+                "reviewNotes": "answer.comment"
+              },
+              "reason": "answer.comment"
+            },
+            {
+              "event": "reviewDropped",
+              "declined": true,
+              "description": "The manager turned the review down.",
+              "set": {
+                "reviewVerdict": "\"unanswered\"",
+                "reviewNotes": "\"\""
+              }
+            }
+          ],
+          "next": {
+            "approved": "WaitToSend",
+            "changesAsked": "ReviseWelcome",
+            "roundsSpent": "WaitToSend",
+            "reviewDropped": "WaitToSend",
+            "reviewLate": "SendWelcome"
+          },
+          "deadline": {
+            "at": "sendAt",
+            "event": "reviewLate",
+            "description": "The email's sending time came before the manager answered.",
+            "set": {
+              "reviewVerdict": "\"unanswered\"",
+              "reviewNotes": "\"\""
+            }
+          }
+        },
+        {
+          "id": "ReviseWelcome",
+          "kind": "form",
+          "role": "people-ops",
+          "src": "asks for changes (at most two rounds",
+          "description": "Change the welcome email's contents as the manager asks.",
+          "outcome": "startTime, receptionContact and weekSchedule hold what the email says.",
+          "reads": [
+            "hireName",
+            "startDate",
+            "deskNumber",
+            "reviewNotes",
+            "startTime",
+            "receptionContact",
+            "weekSchedule",
+            "sendAt"
+          ],
+          "writes": [
+            "startTime",
+            "receptionContact",
+            "weekSchedule"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "The manager asks for changes to the welcome email to ${vars.hireName}: ${vars.reviewNotes}\n\nThey start on ${vars.startDate}, at desk ${vars.deskNumber}.",
+            "fields": [
+              {
+                "name": "startTime",
+                "type": "string",
+                "description": "The start time on day one.",
+                "example": "09:30"
+              },
+              {
+                "name": "receptionContact",
+                "type": "string",
+                "description": "Who to ask for at reception.",
+                "example": "Lena Fischer"
+              },
+              {
+                "name": "weekSchedule",
+                "type": "string",
+                "description": "The first-week schedule.",
+                "example": "Mon: setup and team lunch. Tue-Thu: pairing. Fri: review."
+              }
+            ],
+            "defaults": {
+              "startTime": "vars.startTime",
+              "receptionContact": "vars.receptionContact",
+              "weekSchedule": "vars.weekSchedule"
+            }
+          },
+          "answers": [
+            {
+              "event": "revised",
+              "description": "People Ops changed the email's contents.",
+              "require": [
+                "startTime",
+                "receptionContact",
+                "weekSchedule"
+              ],
+              "message": "Give the start time, who to ask for at reception and the first-week schedule.",
+              "set": {
+                "startTime": "trim(answer.startTime)",
+                "receptionContact": "trim(answer.receptionContact)",
+                "weekSchedule": "trim(answer.weekSchedule)"
+              }
+            },
+            {
+              "event": "withdrawn",
+              "declined": true,
+              "description": "People Ops recorded that the offer is withdrawn."
+            }
+          ],
+          "next": {
+            "revised": "ComposeWelcome",
+            "revisionLate": "SendWelcome",
+            "withdrawn": "UndoTeams"
+          },
+          "deadline": {
+            "at": "sendAt",
+            "event": "revisionLate",
+            "description": "The email's sending time came before the changes were made.",
+            "set": {
+              "startTime": "vars.startTime",
+              "receptionContact": "vars.receptionContact",
+              "weekSchedule": "vars.weekSchedule"
+            }
+          }
+        },
+        {
+          "id": "WaitToSend",
+          "kind": "wait",
+          "src": "The welcome email goes out three working days before the start date",
+          "description": "Wait until the welcome email is due.",
+          "outcome": "The time in sendAt has come.",
+          "reads": [
+            "sendAt"
+          ],
+          "wait": {
+            "at": "sendAt",
+            "event": "sendDue",
+            "description": "The welcome email's sending time came."
+          },
+          "next": {
+            "sendDue": "SendWelcome"
+          }
+        },
+        {
+          "id": "SendWelcome",
+          "kind": "form",
+          "role": "people-ops",
+          "src": "The welcome email goes out three working days before the start date",
+          "description": "Send the welcome email to the new hire.",
+          "outcome": "emailSent holds whether the email was sent.",
+          "reads": [
+            "hireName",
+            "welcome.md"
+          ],
+          "writes": [
+            "emailSent"
+          ],
+          "form": {
+            "kind": "choice",
+            "display": "welcome.md",
+            "message": "Send this welcome email to ${vars.hireName} now.",
+            "options": [
+              {
+                "value": "sent",
+                "label": "The email is sent"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "sent",
+              "description": "People Ops sent the welcome email.",
+              "when": {
+                "choice": "sent"
+              },
+              "set": {
+                "emailSent": "true"
+              }
+            },
+            {
+              "event": "withdrawn",
+              "declined": true,
+              "description": "People Ops recorded that the offer is withdrawn.",
+              "set": {
+                "emailSent": "false"
+              }
+            }
+          ],
+          "next": {
+            "sent": "SentApproved",
+            "withdrawn": "UndoTeams"
+          },
+          "enters": {
+            "sent": "onboarding.welcomed"
+          }
+        },
+        {
+          "id": "SentApproved",
+          "kind": "decision",
+          "src": "sends it as it stands and tells the manager",
+          "description": "Route on whether the manager approved the email that was sent.",
+          "outcome": "Whether the manager must be told is known: only when reviewVerdict is not approve.",
+          "reads": [
+            "reviewVerdict"
+          ],
+          "branches": [
+            {
+              "event": "sentAsItStood",
+              "description": "The decision read no approval by the manager.",
+              "when": "vars.reviewVerdict != \"approve\"",
+              "example": {
+                "reviewVerdict": "unanswered"
+              }
+            },
+            {
+              "event": "sentApproved",
+              "description": "The decision read the manager's approval.",
+              "when": "true",
+              "example": {
+                "reviewVerdict": "approve"
+              }
+            }
+          ],
+          "next": {
+            "sentApproved": "DayOne",
+            "sentAsItStood": "TellManager"
+          }
+        },
+        {
+          "id": "TellManager",
+          "kind": "form",
+          "role": "people-ops",
+          "src": "after that People Ops sends it as it stands and tells the manager",
+          "description": "Tell the manager that the welcome email went out as it stood.",
+          "outcome": "managerTold holds whether the manager was told.",
+          "reads": [
+            "hireName",
+            "reviewNotes",
+            "welcome.md"
+          ],
+          "writes": [
+            "managerTold"
+          ],
+          "form": {
+            "kind": "choice",
+            "display": "welcome.md",
+            "message": "The welcome email to ${vars.hireName} went out as it stood, without the manager's approval. Tell the manager so.${vars.reviewNotes == \"\" ? \"\" : \" Their last request was: \" + vars.reviewNotes}",
+            "options": [
+              {
+                "value": "told",
+                "label": "I told the manager"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "told",
+              "description": "People Ops told the manager that the email went as it stood.",
+              "when": {
+                "choice": "told"
+              },
+              "set": {
+                "managerTold": "true"
+              }
+            },
+            {
+              "event": "withdrawn",
+              "declined": true,
+              "description": "People Ops recorded that the offer is withdrawn.",
+              "set": {
+                "managerTold": "false"
+              }
+            }
+          ],
+          "next": {
+            "told": "DayOne",
+            "withdrawn": "UndoTeams"
+          }
+        },
+        {
+          "id": "BuddyNamed",
+          "kind": "decision",
+          "src": "If no buddy was named",
+          "description": "Route on whether the manager named a buddy.",
+          "outcome": "Whether People Ops must assign a buddy is known: only when buddy is empty.",
+          "reads": [
+            "buddy"
+          ],
+          "branches": [
+            {
+              "event": "named",
+              "description": "The decision read a buddy's name in the request.",
+              "when": "vars.buddy != \"\"",
+              "example": {
+                "buddy": "Sam Okoro"
+              }
+            },
+            {
+              "event": "unnamed",
+              "description": "The decision read no buddy in the request.",
+              "when": "true",
+              "example": {
+                "buddy": ""
+              }
+            }
+          ],
+          "next": {
+            "named": "WaitDayOne",
+            "unnamed": "AssignBuddy"
+          }
+        },
+        {
+          "id": "AssignBuddy",
+          "kind": "form",
+          "role": "people-ops",
+          "src": "People Ops assigns one from the team",
+          "description": "Assign a buddy from the new hire's team.",
+          "outcome": "buddy holds the assigned buddy's name.",
+          "reads": [
+            "hireName",
+            "team"
+          ],
+          "writes": [
+            "buddy"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "The manager named no buddy for ${vars.hireName}. Assign one from the team ${vars.team}.",
+            "fields": [
+              {
+                "name": "buddy",
+                "type": "string",
+                "description": "The buddy's name, from the team.",
+                "example": "Sam Okoro"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "assigned",
+              "description": "People Ops assigned a buddy.",
+              "require": [
+                "buddy"
+              ],
+              "message": "Name the buddy.",
+              "set": {
+                "buddy": "trim(answer.buddy)"
+              }
+            },
+            {
+              "event": "withdrawn",
+              "declined": true,
+              "description": "People Ops recorded that the offer is withdrawn."
+            }
+          ],
+          "next": {
+            "assigned": "WaitDayOne",
+            "withdrawn": "UndoTeams"
+          }
+        },
+        {
+          "id": "WaitDayOne",
+          "kind": "wait",
+          "src": "On day one",
+          "description": "Wait for day one.",
+          "outcome": "The time in dayOneAt has come.",
+          "reads": [
+            "dayOneAt"
+          ],
+          "wait": {
+            "at": "dayOneAt",
+            "event": "dayOneCame",
+            "description": "Day one came."
+          },
+          "next": {
+            "dayOneCame": "MeetBuddy"
+          }
+        },
+        {
+          "id": "MeetBuddy",
+          "kind": "form",
+          "role": "buddy",
+          "src": "On day one, the buddy (named by the manager in the request) meets the new hire",
+          "description": "Meet the new hire on day one.",
+          "outcome": "buddyMet holds whether the buddy met the new hire.",
+          "reads": [
+            "buddy",
+            "hireName",
+            "team"
+          ],
+          "writes": [
+            "buddyMet"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "${vars.buddy}, you are the buddy of ${vars.hireName} (team ${vars.team}), whose first day has come. Meet them.",
+            "options": [
+              {
+                "value": "met",
+                "label": "I met the new hire"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "met",
+              "description": "The buddy met the new hire.",
+              "when": {
+                "choice": "met"
+              },
+              "set": {
+                "buddyMet": "true"
+              }
+            },
+            {
+              "event": "notMet",
+              "declined": true,
+              "description": "The buddy did not meet the new hire.",
+              "set": {
+                "buddyMet": "false"
+              }
+            }
+          ],
+          "next": {
+            "met": "WaitWeekEnd",
+            "notMet": "ArrangeBuddy",
+            "meetingLate": "ArrangeBuddy"
+          },
+          "enters": {
+            "met": "onboarding.started"
+          },
+          "deadline": {
+            "after": "8h",
+            "event": "meetingLate",
+            "description": "Eight hours passed without word from the buddy.",
+            "set": {
+              "buddyMet": "false"
+            }
+          }
+        },
+        {
+          "id": "ArrangeBuddy",
+          "kind": "form",
+          "role": "people-ops",
+          "src": "(assumed) the owner's answer: they arrange a buddy",
+          "description": "Arrange a buddy who meets the new hire, the same one or another.",
+          "outcome": "buddy holds the name of the buddy who is to meet the new hire.",
+          "reads": [
+            "hireName",
+            "team",
+            "buddy",
+            "buddyMet"
+          ],
+          "writes": [
+            "buddy"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "${vars.buddyMet ? \"\" : vars.buddy + \" has not met \" + vars.hireName + \".\"} Arrange a buddy from the team ${vars.team}: the same one or another.",
+            "fields": [
+              {
+                "name": "buddy",
+                "type": "string",
+                "description": "The buddy's name, from the team.",
+                "example": "Sam Okoro"
+              }
+            ],
+            "defaults": {
+              "buddy": "vars.buddy"
+            }
+          },
+          "answers": [
+            {
+              "event": "arranged",
+              "description": "People Ops arranged a buddy.",
+              "require": [
+                "buddy"
+              ],
+              "message": "Name the buddy.",
+              "set": {
+                "buddy": "trim(answer.buddy)"
+              }
+            },
+            {
+              "event": "buddyKept",
+              "declined": true,
+              "description": "People Ops named no other buddy."
+            }
+          ],
+          "next": {
+            "arranged": "MeetBuddy",
+            "buddyKept": "MeetBuddy"
+          }
+        },
+        {
+          "id": "WaitWeekEnd",
+          "kind": "wait",
+          "src": "At the end of the week",
+          "description": "Wait for the end of the first week.",
+          "outcome": "The time in weekEndAt has come.",
+          "reads": [
+            "weekEndAt"
+          ],
+          "wait": {
+            "at": "weekEndAt",
+            "event": "weekEnded",
+            "description": "The end of the first week came."
+          },
+          "next": {
+            "weekEnded": "Feedback"
+          }
+        },
+        {
+          "id": "Survey",
+          "kind": "form",
+          "role": "new hire",
+          "src": "the new hire answers a short survey (1–5 rating and a comment)",
+          "description": "Answer the survey on the first week.",
+          "outcome": "rating and surveyComment hold the new hire's answers; surveyState says whether the survey is in.",
+          "reads": [
+            "hireName",
+            "surveyChased?"
+          ],
+          "writes": [
+            "rating",
+            "surveyComment",
+            "surveyState"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "${has(vars.surveyChased) ? \"A reminder: your survey is still missing.\\n\\n\" : \"\"}${vars.hireName}, how was your first week?",
+            "fields": [
+              {
+                "name": "rating",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5,
+                "description": "Your rating, 1 (poor) to 5 (great).",
+                "example": 4
+              },
+              {
+                "name": "comment",
+                "type": "string",
+                "description": "Your comment.",
+                "example": "Friendly team, clear first tasks."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "surveyed",
+              "description": "The new hire answered the survey.",
+              "require": [
+                "comment"
+              ],
+              "message": "Add a comment to your rating.",
+              "set": {
+                "rating": "answer.rating",
+                "surveyComment": "trim(answer.comment)",
+                "surveyState": "\"answered\""
+              }
+            },
+            {
+              "event": "surveyRefused",
+              "declined": true,
+              "description": "The new hire turned the survey down.",
+              "set": {
+                "surveyState": "\"refused\""
+              }
+            }
+          ],
+          "next": {
+            "surveyed": "RatingLow",
+            "surveyRefused": "ChaseSurvey",
+            "surveyLate": "ChaseSurvey"
+          },
+          "enters": {
+            "surveyed": "onboarding.surveyed"
+          },
+          "deadline": {
+            "after": "3d",
+            "event": "surveyLate",
+            "description": "Three days passed without the survey.",
+            "set": {
+              "surveyState": "\"unanswered\""
+            }
+          }
+        },
+        {
+          "id": "ChaseSurvey",
+          "kind": "form",
+          "role": "people-ops",
+          "src": "(assumed) the owner's answer: chase the survey",
+          "description": "Chase the new hire's survey.",
+          "outcome": "surveyChased holds whether People Ops chased the survey.",
+          "reads": [
+            "hireName",
+            "surveyState"
+          ],
+          "writes": [
+            "surveyChased"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "The first-week survey of ${vars.hireName} is not in (${vars.surveyState}). Chase it; they are then asked again.",
+            "options": [
+              {
+                "value": "done",
+                "label": "I chased it"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "chased",
+              "description": "People Ops chased the survey.",
+              "when": {
+                "choice": "done"
+              },
+              "set": {
+                "surveyChased": "true"
+              }
+            },
+            {
+              "event": "notChased",
+              "declined": true,
+              "description": "People Ops did not chase the survey.",
+              "set": {
+                "surveyChased": "false"
+              }
+            }
+          ],
+          "next": {
+            "chased": "Survey",
+            "notChased": "Survey"
+          }
+        },
+        {
+          "id": "RatingLow",
+          "kind": "decision",
+          "src": "A rating of 2 or below opens a follow-up conversation",
+          "description": "Route on the survey's rating.",
+          "outcome": "Whether a follow-up is needed is known: only within lowRating.",
+          "reads": [
+            "rating",
+            "lowRating"
+          ],
+          "branches": [
+            {
+              "event": "low",
+              "description": "The decision read a rating within lowRating.",
+              "when": "vars.rating <= params.lowRating",
+              "example": {
+                "rating": 2
+              }
+            },
+            {
+              "event": "fine",
+              "description": "The decision read a rating above lowRating.",
+              "when": "true",
+              "example": {
+                "rating": 3
+              }
+            }
+          ],
+          "next": {
+            "low": "FollowUp",
+            "fine": "complete"
+          },
+          "enters": {
+            "fine": "onboarding.complete"
+          }
+        },
+        {
+          "id": "FollowUp",
+          "kind": "form",
+          "role": "people-ops",
+          "src": "opens a follow-up conversation with People Ops",
+          "description": "Hold the follow-up conversation with the new hire.",
+          "outcome": "followUpHeld holds whether the conversation was held.",
+          "reads": [
+            "hireName",
+            "rating",
+            "surveyComment",
+            "followUpScheduled?"
+          ],
+          "writes": [
+            "followUpHeld"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "${vars.hireName} rated the first week ${string(vars.rating)} of 5: ${vars.surveyComment}\n\nHold a follow-up conversation with them.${has(vars.followUpScheduled) ? (vars.followUpScheduled ? \" It is scheduled.\" : \" It is not scheduled yet.\") : \"\"}",
+            "options": [
+              {
+                "value": "held",
+                "label": "The conversation is held"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "held",
+              "description": "People Ops held the follow-up conversation.",
+              "when": {
+                "choice": "held"
+              },
+              "set": {
+                "followUpHeld": "true"
+              }
+            },
+            {
+              "event": "notHeld",
+              "declined": true,
+              "description": "People Ops did not hold the follow-up conversation.",
+              "set": {
+                "followUpHeld": "false"
+              }
+            }
+          ],
+          "next": {
+            "held": "complete",
+            "notHeld": "ScheduleFollowUp"
+          },
+          "enters": {
+            "held": "onboarding.complete"
+          }
+        },
+        {
+          "id": "ScheduleFollowUp",
+          "kind": "form",
+          "role": "people-ops",
+          "src": "(assumed) the owner's answer: schedule the follow-up",
+          "description": "Schedule the follow-up conversation that was not held.",
+          "outcome": "followUpScheduled holds whether the conversation is scheduled.",
+          "reads": [
+            "hireName",
+            "followUpHeld"
+          ],
+          "writes": [
+            "followUpScheduled"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "${vars.followUpHeld ? \"\" : \"The follow-up conversation with \" + vars.hireName + \" is not held yet.\"} Schedule it; the onboarding stays open until it is held.",
+            "options": [
+              {
+                "value": "done",
+                "label": "It is scheduled"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "followUpSet",
+              "description": "People Ops scheduled the follow-up conversation.",
+              "when": {
+                "choice": "done"
+              },
+              "set": {
+                "followUpScheduled": "true"
+              }
+            },
+            {
+              "event": "followUpUnset",
+              "declined": true,
+              "description": "People Ops did not schedule the follow-up conversation.",
+              "set": {
+                "followUpScheduled": "false"
+              }
+            }
+          ],
+          "next": {
+            "followUpSet": "FollowUp",
+            "followUpUnset": "FollowUp"
+          }
+        },
+        {
+          "id": "WorkStarted",
+          "kind": "decision",
+          "src": "The onboarding is cancelled",
+          "description": "Route the cancelled onboarding on whether the teams have started.",
+          "outcome": "Whether there is work to undo is known: only once teamsStarted is true.",
+          "reads": [
+            "teamsStarted?"
+          ],
+          "branches": [
+            {
+              "event": "workToUndo",
+              "description": "The decision read that the teams have started.",
+              "when": "has(vars.teamsStarted) && vars.teamsStarted == true",
+              "example": {
+                "teamsStarted": true
+              }
+            },
+            {
+              "event": "nothingToUndo",
+              "description": "The decision read that no team has started.",
+              "when": "true",
+              "example": {
+                "teamsStarted": false
+              }
+            }
+          ],
+          "next": {
+            "workToUndo": "UndoTeams",
+            "nothingToUndo": "cancelled"
+          },
+          "enters": {
+            "nothingToUndo": "onboarding.cancelled"
+          }
+        },
+        {
+          "id": "UndoTeams",
+          "kind": "spawn",
+          "src": "(assumed) the owner's answer: each team undoes what it has done or started",
+          "description": "Have IT, Facilities and Payroll each undo what they did or started, at the same time.",
+          "outcome": "undo/<team>.md in the shared data says each team has undone its part.",
+          "reads": [
+            "hireName?"
+          ],
+          "spawn": {
+            "process": "TeamUndo",
+            "forEach": "constants.teams",
+            "itemKey": "item",
+            "skipIf": "(\"undo/\" + item + \".md\") in shared",
+            "parameters": {
+              "owner": "item",
+              "hireName": "has(vars.hireName) ? vars.hireName : \"\"",
+              "confirmation": "(\"setup/\" + item + \".md\") in shared ? shared[\"setup/\" + item + \".md\"] : \"\""
+            },
+            "join": {
+              "event": "allUndone",
+              "description": "Every team undid its part.",
+              "ends": [
+                "undone"
+              ]
+            }
+          },
+          "next": {
+            "allUndone": "cancelled"
+          },
+          "enters": {
+            "allUndone": "onboarding.cancelled"
+          }
+        },
+        {
+          "id": "TeamsAgain",
+          "kind": "spawn",
+          "src": "the process continues with the new date",
+          "description": "Have the teams that have still not confirmed do so for the new date, at the same time.",
+          "outcome": "Each team that confirmed has its confirmation in the shared data, setup/<team>.md.",
+          "reads": [
+            "hireName",
+            "jobRole",
+            "team",
+            "startDate",
+            "laptop",
+            "contractFile",
+            "confirmBy"
+          ],
+          "spawn": {
+            "process": "TeamSetup",
+            "forEach": "constants.teams",
+            "itemKey": "item",
+            "skipIf": "(\"setup/\" + item + \".md\") in shared",
+            "parameters": {
+              "owner": "item",
+              "hireName": "vars.hireName",
+              "jobRole": "vars.jobRole",
+              "team": "vars.team",
+              "startDate": "vars.startDate",
+              "laptop": "vars.laptop",
+              "contractFile": "vars.contractFile",
+              "confirmBy": "vars.confirmBy"
+            },
+            "join": {
+              "event": "allConfirmed",
+              "description": "Every team confirmed.",
+              "ends": [
+                "confirmed"
+              ]
+            },
+            "missing": {
+              "event": "teamMissing",
+              "description": "A team has not confirmed."
+            }
+          },
+          "next": {
+            "allConfirmed": "Gather",
+            "teamMissing": "Escalate"
+          }
+        },
+        {
+          "id": "Reschedule",
+          "kind": "write",
+          "src": "the process continues with the new date",
+          "description": "Work out the dates again from the moved start date.",
+          "outcome": "confirmBy, sendAt, dayOneAt and weekEndAt hold the times counted from startDay; schedule.md names the start date; teamsStarted holds that the teams are set to work.",
+          "reads": [
+            "hireName",
+            "jobRole",
+            "team",
+            "startDate",
+            "startDay",
+            "confirmWorkingDays",
+            "emailWorkingDays"
+          ],
+          "writes": [
+            "schedule.md",
+            "confirmBy",
+            "sendAt",
+            "dayOneAt",
+            "weekEndAt",
+            "teamsStarted"
+          ],
+          "files": [
+            {
+              "path": "schedule.md",
+              "content": "# Onboarding of ${vars.hireName}\n\n- Role: ${vars.jobRole}\n- Team: ${vars.team}\n- Start date: ${vars.startDate}\n- Teams confirm: ${string(params.confirmWorkingDays)} working days before\n- Welcome email: ${string(params.emailWorkingDays)} working days before\n"
+            }
+          ],
+          "event": "scheduled",
+          "eventDescription": "The handler wrote schedule.md.",
+          "set": {
+            "confirmBy": "(int(vars.startDay) - int(params.confirmWorkingDays) - int(constants.sundayExtra[(int(vars.startDay) + 3) % 7]) - 2 * int((int(params.confirmWorkingDays) > int(constants.workdaysBefore[(int(vars.startDay) + 3) % 7]) ? int(params.confirmWorkingDays) - int(constants.workdaysBefore[(int(vars.startDay) + 3) % 7]) + 4 : 0) / 5)) * 86400000 + 32400000",
+            "sendAt": "(int(vars.startDay) - int(params.emailWorkingDays) - int(constants.sundayExtra[(int(vars.startDay) + 3) % 7]) - 2 * int((int(params.emailWorkingDays) > int(constants.workdaysBefore[(int(vars.startDay) + 3) % 7]) ? int(params.emailWorkingDays) - int(constants.workdaysBefore[(int(vars.startDay) + 3) % 7]) + 4 : 0) / 5)) * 86400000 + 32400000",
+            "dayOneAt": "int(vars.startDay) * 86400000 + 32400000",
+            "weekEndAt": "(int(vars.startDay) + int(constants.daysToFriday[(int(vars.startDay) + 3) % 7])) * 86400000 + 54000000",
+            "teamsStarted": "true"
+          },
+          "next": {
+            "scheduled": "TeamsAgain"
+          }
+        }
+      ],
+      "loops": [
+        {
+          "id": "changeRounds",
+          "step": "ReviewWelcome",
+          "event": "changesAsked",
+          "bound": 2,
+          "exhausted": {
+            "event": "roundsSpent",
+            "description": "The check found two rounds of changes spent.",
+            "set": {
+              "reviewVerdict": "forms.reviewWelcome.value.decision",
+              "reviewNotes": "forms.reviewWelcome.value.comment"
+            },
+            "src": "after that People Ops sends it as it stands and tells the manager"
+          },
+          "src": "at most two rounds"
+        }
+      ],
+      "cancel": {
+        "role": "people-ops",
+        "event": "cancelAsked",
+        "before": "MeetBuddy",
+        "description": "People Ops cancelled the onboarding.",
+        "message": "Cancel the onboarding if the offer is withdrawn.",
+        "src": "The onboarding is cancelled if the offer is withdrawn at any point before day one",
+        "next": "WorkStarted"
+      },
+      "ends": [
+        {
+          "event": "complete",
+          "success": true,
+          "description": "The survey is in and any follow-up it called for is held.",
+          "src": "the onboarding is complete when the survey is in and, if needed, the follow-up is held",
+          "outputs": [
+            "welcome.md",
+            "rating",
+            "surveyComment"
+          ]
+        },
+        {
+          "event": "cancelled",
+          "success": false,
+          "description": "The onboarding is cancelled and what the teams did for it is undone.",
+          "src": "The onboarding is cancelled",
+          "outputs": []
+        }
+      ],
+      "entities": [
+        {
+          "id": "onboarding",
+          "description": "The onboarding of one new employee.",
+          "src": "Use this checklist for every new employee",
+          "states": [
+            {
+              "id": "requested",
+              "fact": "The hiring manager is filling in the request.",
+              "src": "The hiring manager fills in the onboarding request"
+            },
+            {
+              "id": "accepted",
+              "fact": "People Ops found the request complete.",
+              "src": "If any of these is missing"
+            },
+            {
+              "id": "prepared",
+              "fact": "IT, Facilities and Payroll have all confirmed.",
+              "src": "When all three have confirmed"
+            },
+            {
+              "id": "welcomed",
+              "fact": "The welcome email is sent.",
+              "src": "The welcome email goes out"
+            },
+            {
+              "id": "started",
+              "fact": "The buddy met the new hire.",
+              "src": "meets the new hire"
+            },
+            {
+              "id": "surveyed",
+              "fact": "The new hire's survey is in.",
+              "src": "the survey is in"
+            },
+            {
+              "id": "complete",
+              "fact": "The survey is in and no follow-up is open.",
+              "src": "the onboarding is complete"
+            },
+            {
+              "id": "cancelled",
+              "fact": "The onboarding is cancelled and no team has work left to undo.",
+              "src": "The onboarding is cancelled"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Escalation",
+      "description": "Do one part of a late preparation: the late teams' work, or the Head of People's decision on the start date.",
+      "outcome": "setup/date-<part>.txt in the shared data holds the new start date when the Head of People moved it; a team that confirmed has its setup/<team>.md.",
+      "src": "People Ops escalates to the Head of People",
+      "parameters": [
+        {
+          "name": "part",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "work",
+              "decision"
+            ]
+          },
+          "example": "decision",
+          "description": "The part to do."
+        },
+        {
+          "name": "hireName",
+          "schema": {
+            "type": "string"
+          },
+          "example": "Ada Moreau",
+          "description": "The new hire's name."
+        },
+        {
+          "name": "jobRole",
+          "schema": {
+            "type": "string"
+          },
+          "example": "Backend engineer",
+          "description": "The new hire's role."
+        },
+        {
+          "name": "team",
+          "schema": {
+            "type": "string"
+          },
+          "example": "Billing",
+          "description": "The new hire's team."
+        },
+        {
+          "name": "startDate",
+          "schema": {
+            "type": "string"
+          },
+          "example": "2027-03-01",
+          "description": "The start date."
+        },
+        {
+          "name": "laptop",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Mac",
+              "Linux"
+            ]
+          },
+          "example": "Mac",
+          "description": "The laptop choice so far."
+        },
+        {
+          "name": "contractFile",
+          "schema": {
+            "type": "string"
+          },
+          "example": "contracts/ada-moreau-signed.pdf",
+          "description": "The signed contract file; empty when it is not attached."
+        },
+        {
+          "name": "workUntil",
+          "schema": {
+            "type": "integer"
+          },
+          "example": 1803891600000,
+          "description": "Until when the late teams may still confirm, in epoch ms: the day one the escalation was made on."
+        }
+      ],
+      "constants": {
+        "daysBeforeMonth": [
+          0,
+          31,
+          59,
+          90,
+          120,
+          151,
+          181,
+          212,
+          243,
+          273,
+          304,
+          334
+        ],
+        "teams": [
+          "it",
+          "facilities",
+          "payroll"
+        ]
+      },
+      "cells": [
+        {
+          "name": "headDecision",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "move",
+              "cancel",
+              "unanswered"
+            ]
+          },
+          "description": "What the Head of People decided; unanswered when they turned the form down.",
+          "src": "who either moves the start date"
+        },
+        {
+          "name": "newDate",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The new start date, YYYY-MM-DD; empty when it is not moved.",
+          "src": "moves the start date",
+          "example": "2027-03-15"
+        },
+        {
+          "name": "newDay",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The new start date as days since 1970-01-01; empty when it is not moved.",
+          "src": "moves the start date",
+          "example": "20892"
+        },
+        {
+          "name": "teamsTold",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether People Ops told the teams the new start date.",
+          "src": "the process continues with the new date"
+        }
+      ],
+      "start": "WhichPart",
+      "steps": [
+        {
+          "id": "WhichPart",
+          "kind": "decision",
+          "src": "(engine) two parts run at the same time",
+          "description": "Route to the part named in part.",
+          "outcome": "The part to do is known from part.",
+          "reads": [
+            "part"
+          ],
+          "branches": [
+            {
+              "event": "workPart",
+              "description": "The decision read the teams' work as the part.",
+              "when": "params.part == \"work\"",
+              "example": {
+                "part": "work"
+              }
+            },
+            {
+              "event": "decisionPart",
+              "description": "The decision read the start date's decision as the part.",
+              "when": "true",
+              "example": {
+                "part": "decision"
+              }
+            }
+          ],
+          "next": {
+            "workPart": "LateTeams",
+            "decisionPart": "HeadDecides"
+          }
+        },
+        {
+          "id": "LateTeams",
+          "kind": "spawn",
+          "src": "(assumed) the owner's answer: escalate to the Head of People at once, while the three teams still start their work in parallel",
+          "description": "Have the teams that have not confirmed go on with their work, at the same time.",
+          "outcome": "Each team that confirmed has its confirmation in the shared data, setup/<team>.md.",
+          "reads": [
+            "hireName",
+            "jobRole",
+            "team",
+            "startDate",
+            "laptop",
+            "contractFile",
+            "workUntil"
+          ],
+          "spawn": {
+            "process": "TeamSetup",
+            "forEach": "constants.teams",
+            "itemKey": "item",
+            "skipIf": "(\"setup/\" + item + \".md\") in shared",
+            "parameters": {
+              "owner": "item",
+              "hireName": "params.hireName",
+              "jobRole": "params.jobRole",
+              "team": "params.team",
+              "startDate": "params.startDate",
+              "laptop": "params.laptop",
+              "contractFile": "params.contractFile",
+              "confirmBy": "params.workUntil"
+            },
+            "join": {
+              "event": "workEnded",
+              "description": "Every late team's work came to its end.",
+              "ends": [
+                "confirmed",
+                "unconfirmed",
+                "turnedDown"
+              ]
+            }
+          },
+          "next": {
+            "workEnded": "workEnded"
+          }
+        },
+        {
+          "id": "HeadDecides",
+          "kind": "form",
+          "role": "head of people",
+          "src": "who either moves the start date (and the process continues with the new date) or cancels the onboarding",
+          "description": "Move the start date, or cancel the onboarding.",
+          "outcome": "headDecision holds what the Head of People decided; newDate and newDay hold the start date that stands.",
+          "reads": [
+            "hireName",
+            "startDate"
+          ],
+          "writes": [
+            "headDecision",
+            "newDate",
+            "newDay"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "People Ops escalates the onboarding of ${params.hireName}, starting ${params.startDate}: not every team has confirmed. Move the start date, or cancel the onboarding. The teams go on with their work meanwhile.",
+            "fields": [
+              {
+                "name": "decision",
+                "type": "string",
+                "enum": [
+                  "move",
+                  "cancel"
+                ],
+                "description": "Move the start date, or cancel."
+              },
+              {
+                "name": "newStartDate",
+                "type": "string",
+                "format": "date",
+                "required": false,
+                "description": "The new start date, when you move it.",
+                "example": "2027-03-15"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "dateMoved",
+              "description": "The Head of People moved the start date.",
+              "when": "answer.decision == \"move\" && has(answer.newStartDate) && answer.newStartDate > params.startDate && answer.newStartDate.matches(\"^[0-9]{4}-(0[1-9]|1[0-2])-[0-9]{2}$\")",
+              "message": "Give a new start date later than the present one.",
+              "set": {
+                "headDecision": "answer.decision",
+                "newDate": "answer.newStartDate",
+                "newDay": "string(365 * (int(answer.newStartDate.split(\"-\")[0]) - 1970) + int((int(answer.newStartDate.split(\"-\")[0]) - 1969) / 4) + int(constants.daysBeforeMonth[int(answer.newStartDate.split(\"-\")[1]) - 1]) + (int(answer.newStartDate.split(\"-\")[1]) > 2 && int(answer.newStartDate.split(\"-\")[0]) % 4 == 0 ? 1 : 0) + int(answer.newStartDate.split(\"-\")[2]) - 1)"
+              }
+            },
+            {
+              "event": "notMoved",
+              "description": "The Head of People did not keep the onboarding going.",
+              "when": {
+                "decision": "cancel"
+              },
+              "set": {
+                "headDecision": "answer.decision",
+                "newDate": "\"\"",
+                "newDay": "\"\""
+              }
+            },
+            {
+              "event": "notMoved",
+              "declined": true,
+              "description": "The Head of People did not keep the onboarding going.",
+              "set": {
+                "headDecision": "\"unanswered\"",
+                "newDate": "\"\"",
+                "newDay": "\"\""
+              }
+            }
+          ],
+          "next": {
+            "dateMoved": "PublishDate",
+            "notMoved": "notMoved"
+          }
+        },
+        {
+          "id": "PublishDate",
+          "kind": "write",
+          "src": "(engine) a child hands its result back through the shared data",
+          "description": "Put the new start date in the run's shared data.",
+          "outcome": "setup/date-<part>.txt and setup/day-<part>.txt hold the new start date.",
+          "reads": [
+            "part",
+            "newDate",
+            "newDay"
+          ],
+          "files": [
+            {
+              "path": "setup/date-${params.part}.txt",
+              "content": "${vars.newDate}",
+              "shared": true
+            },
+            {
+              "path": "setup/day-${params.part}.txt",
+              "content": "${vars.newDay}",
+              "shared": true
+            }
+          ],
+          "event": "datePublished",
+          "eventDescription": "The handler wrote the new date to the shared data.",
+          "next": {
+            "datePublished": "TellTeams"
+          }
+        },
+        {
+          "id": "TellTeams",
+          "kind": "form",
+          "role": "people-ops",
+          "src": "the process continues with the new date",
+          "description": "Tell the three teams the new start date.",
+          "outcome": "teamsTold holds whether the teams were told.",
+          "reads": [
+            "hireName",
+            "newDate"
+          ],
+          "writes": [
+            "teamsTold"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "The Head of People moved the start date of ${params.hireName} to ${vars.newDate}. Tell IT, Facilities and Payroll. A team that has confirmed need not confirm again; the others go on with their work.",
+            "options": [
+              {
+                "value": "done",
+                "label": "I told them"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "teamsInformed",
+              "description": "People Ops told the teams the new date.",
+              "when": {
+                "choice": "done"
+              },
+              "set": {
+                "teamsTold": "true"
+              }
+            },
+            {
+              "event": "teamsNotInformed",
+              "declined": true,
+              "description": "People Ops did not tell the teams the new date.",
+              "set": {
+                "teamsTold": "false"
+              }
+            }
+          ],
+          "next": {
+            "teamsInformed": "moved",
+            "teamsNotInformed": "moved"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "workEnded",
+          "success": true,
+          "description": "The late teams' work has come to its end.",
+          "src": "has not confirmed",
+          "outputs": []
+        },
+        {
+          "event": "moved",
+          "success": true,
+          "description": "The new start date is in the shared data.",
+          "src": "moves the start date",
+          "outputs": []
+        },
+        {
+          "event": "notMoved",
+          "success": false,
+          "description": "The Head of People did not keep the onboarding going.",
+          "src": "cancels the onboarding",
+          "outputs": []
+        }
+      ],
+      "exports": [
+        {
+          "name": "setup/date-${params.part}.txt",
+          "src": "moves the start date"
+        },
+        {
+          "name": "setup/day-${params.part}.txt",
+          "src": "moves the start date"
+        }
+      ]
+    },
+    {
+      "name": "TeamSetup",
+      "description": "Have one team (IT, Facilities or Payroll) do its part of the new hire's preparation and confirm it in time.",
+      "outcome": "setup/<owner>.md in the shared data holds the team's confirmation, when it confirmed.",
+      "src": "each owned by a different team",
+      "parameters": [
+        {
+          "name": "owner",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "it",
+              "facilities",
+              "payroll"
+            ]
+          },
+          "example": "it",
+          "description": "The team doing the work."
+        },
+        {
+          "name": "hireName",
+          "schema": {
+            "type": "string"
+          },
+          "example": "Ada Moreau",
+          "description": "The new hire's name."
+        },
+        {
+          "name": "jobRole",
+          "schema": {
+            "type": "string"
+          },
+          "example": "Backend engineer",
+          "description": "The new hire's role."
+        },
+        {
+          "name": "team",
+          "schema": {
+            "type": "string"
+          },
+          "example": "Billing",
+          "description": "The new hire's team."
+        },
+        {
+          "name": "startDate",
+          "schema": {
+            "type": "string"
+          },
+          "example": "2027-03-01",
+          "description": "The start date."
+        },
+        {
+          "name": "laptop",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Mac",
+              "Linux"
+            ]
+          },
+          "example": "Mac",
+          "description": "The laptop choice so far."
+        },
+        {
+          "name": "contractFile",
+          "schema": {
+            "type": "string"
+          },
+          "example": "contracts/ada-moreau-signed.pdf",
+          "description": "The signed contract file; empty when it is not attached."
+        },
+        {
+          "name": "confirmBy",
+          "schema": {
+            "type": "integer"
+          },
+          "example": 1803286800000,
+          "description": "When the team must have confirmed, in epoch ms: the confirmation deadline, or day one once the onboarding is escalated."
+        }
+      ],
+      "cells": [
+        {
+          "name": "model",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "Mac",
+              "Linux"
+            ]
+          },
+          "description": "The laptop model to order.",
+          "example": "Mac",
+          "src": "the chosen laptop"
+        },
+        {
+          "name": "contract",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The signed contract file; empty while it is not attached.",
+          "example": "contracts/ada-moreau-signed.pdf",
+          "src": "the signed contract file"
+        },
+        {
+          "name": "stockChoice",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "other",
+              "wait",
+              "unanswered"
+            ]
+          },
+          "description": "What the manager chose for a laptop out of stock.",
+          "src": "pick the other model or to wait"
+        },
+        {
+          "name": "confirmation",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the team confirms with: the asset tag, the desk number, or that the contract is registered; empty when it did not confirm.",
+          "example": "4-117",
+          "src": "IT confirms with the asset tag of the laptop"
+        }
+      ],
+      "phases": [
+        {
+          "id": "Equipment",
+          "description": "Get the laptop ordered and the accounts created, settling a model out of stock with the manager.",
+          "outcome": "confirmation holds the laptop's asset tag.",
+          "steps": [
+            "OrderLaptop",
+            "PickLaptop",
+            "KeepModel",
+            "WaitForStock"
+          ],
+          "src": "**IT** orders the laptop and creates the accounts"
+        },
+        {
+          "id": "Contract",
+          "description": "Get the signed contract registered, asking People Ops for the file when it is not attached.",
+          "outcome": "confirmation says the contract is registered.",
+          "steps": [
+            "RegisterContract",
+            "AttachContract",
+            "KeepContract"
+          ],
+          "src": "**Payroll** registers the contract"
+        }
+      ],
+      "start": "WhichTeam",
+      "steps": [
+        {
+          "id": "WhichTeam",
+          "kind": "decision",
+          "src": "each owned by a different team",
+          "description": "Route to the work of the team named in owner.",
+          "outcome": "The team at work is known from owner; model and contract hold what the request gave.",
+          "reads": [
+            "owner",
+            "laptop",
+            "contractFile"
+          ],
+          "writes": [
+            "model",
+            "contract"
+          ],
+          "branches": [
+            {
+              "event": "itWork",
+              "description": "The decision read IT as the team.",
+              "when": "params.owner == \"it\"",
+              "example": {
+                "owner": "it"
+              },
+              "set": {
+                "model": "params.laptop",
+                "contract": "params.contractFile"
+              }
+            },
+            {
+              "event": "facilitiesWork",
+              "description": "The decision read Facilities as the team.",
+              "when": "params.owner == \"facilities\"",
+              "example": {
+                "owner": "facilities"
+              },
+              "set": {
+                "model": "params.laptop",
+                "contract": "params.contractFile"
+              }
+            },
+            {
+              "event": "payrollWork",
+              "description": "The decision read Payroll as the team.",
+              "when": "true",
+              "example": {
+                "owner": "payroll"
+              },
+              "set": {
+                "model": "params.laptop",
+                "contract": "params.contractFile"
+              }
+            }
+          ],
+          "next": {
+            "itWork": "Equipment",
+            "facilitiesWork": "PrepareDesk",
+            "payrollWork": "Contract"
+          }
+        },
+        {
+          "id": "OrderLaptop",
+          "kind": "form",
+          "role": "it",
+          "src": "**IT** orders the laptop and creates the accounts (email, chat, code hosting). IT confirms with the asset tag of the laptop",
+          "description": "Order the laptop, create the accounts and confirm with the asset tag, or say the laptop is out of stock.",
+          "outcome": "confirmation holds the laptop's asset tag once it is ordered and the email, chat and code hosting accounts exist; else it is empty.",
+          "reads": [
+            "model",
+            "hireName",
+            "jobRole",
+            "team",
+            "startDate",
+            "confirmBy"
+          ],
+          "writes": [
+            "confirmation"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "${params.hireName} (${params.jobRole}, ${params.team}) starts on ${params.startDate}. Order a ${vars.model} laptop and create the email, chat and code hosting accounts, where not done yet. Confirm with the laptop's asset tag, or say the laptop is out of stock.",
+            "fields": [
+              {
+                "name": "status",
+                "type": "string",
+                "enum": [
+                  "confirmed",
+                  "outOfStock"
+                ],
+                "description": "Laptop ordered and accounts created, or laptop out of stock."
+              },
+              {
+                "name": "assetTag",
+                "type": "string",
+                "required": false,
+                "description": "The laptop's asset tag, when you confirm.",
+                "example": "LT-20431"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "ordered",
+              "description": "IT confirmed the laptop and the accounts.",
+              "when": {
+                "status": "confirmed"
+              },
+              "require": [
+                "assetTag"
+              ],
+              "message": "Give the laptop's asset tag.",
+              "set": {
+                "confirmation": "trim(answer.assetTag)"
+              }
+            },
+            {
+              "event": "outOfStock",
+              "description": "IT found the chosen laptop out of stock.",
+              "when": {
+                "status": "outOfStock"
+              },
+              "set": {
+                "confirmation": "\"\""
+              },
+              "reason": "\"The \" + vars.model + \" laptop is out of stock.\""
+            },
+            {
+              "event": "itDeclined",
+              "declined": true,
+              "description": "IT turned the work down.",
+              "set": {
+                "confirmation": "\"\""
+              }
+            }
+          ],
+          "deadline": {
+            "at": "confirmBy",
+            "event": "late",
+            "description": "The time to confirm passed without an answer.",
+            "set": {
+              "confirmation": "\"\""
+            }
+          },
+          "next": {
+            "ordered": "Publish",
+            "outOfStock": "PickLaptop",
+            "itDeclined": "turnedDown",
+            "late": "unconfirmed"
+          }
+        },
+        {
+          "id": "PickLaptop",
+          "kind": "form",
+          "role": "manager",
+          "src": "If the chosen laptop is out of stock, IT asks the manager to pick the other model or to wait",
+          "description": "Pick the other laptop model, or wait for the chosen one.",
+          "outcome": "stockChoice holds what the manager chose; model holds the model to order.",
+          "reads": [
+            "model",
+            "hireName",
+            "confirmBy"
+          ],
+          "writes": [
+            "stockChoice",
+            "model"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "The ${vars.model} laptop for ${params.hireName} is out of stock. Take the ${vars.model == \"Mac\" ? \"Linux\" : \"Mac\"} model, or wait (IT tries again the next working day)?",
+            "options": [
+              {
+                "value": "other",
+                "label": "Take the other model"
+              },
+              {
+                "value": "wait",
+                "label": "Wait"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "otherPicked",
+              "description": "The manager picked the other model.",
+              "when": {
+                "choice": "other"
+              },
+              "set": {
+                "stockChoice": "answer.choice",
+                "model": "vars.model == \"Mac\" ? \"Linux\" : \"Mac\""
+              }
+            },
+            {
+              "event": "waitPicked",
+              "description": "The manager chose to wait.",
+              "when": {
+                "choice": "wait"
+              },
+              "set": {
+                "stockChoice": "answer.choice"
+              }
+            },
+            {
+              "event": "pickDeclined",
+              "declined": true,
+              "description": "The manager made no choice of laptop.",
+              "set": {
+                "stockChoice": "\"unanswered\""
+              }
+            }
+          ],
+          "deadline": {
+            "at": "confirmBy",
+            "event": "late",
+            "description": "The time to confirm passed without an answer.",
+            "set": {
+              "stockChoice": "\"unanswered\""
+            }
+          },
+          "next": {
+            "otherPicked": "KeepModel",
+            "waitPicked": "WaitForStock",
+            "pickDeclined": "turnedDown",
+            "late": "unconfirmed"
+          }
+        },
+        {
+          "id": "KeepModel",
+          "kind": "write",
+          "src": "(engine) a child hands a changed value back through the shared data",
+          "description": "Put the picked model in the run's shared data.",
+          "outcome": "setup/laptop-it.txt holds the model picked.",
+          "reads": [
+            "model",
+            "owner"
+          ],
+          "files": [
+            {
+              "path": "setup/laptop-${params.owner}.txt",
+              "content": "${vars.model}",
+              "shared": true
+            }
+          ],
+          "event": "modelKept",
+          "eventDescription": "The handler wrote setup/laptop-it.txt.",
+          "next": {
+            "modelKept": "OrderLaptop"
+          }
+        },
+        {
+          "id": "WaitForStock",
+          "kind": "wait",
+          "src": "waiting means IT tries again the next working day",
+          "description": "Wait a day before IT tries again.",
+          "outcome": "A day has passed since the manager chose to wait.",
+          "wait": {
+            "after": "1d",
+            "event": "dayPassed",
+            "description": "A day passed."
+          },
+          "next": {
+            "dayPassed": "OrderLaptop"
+          }
+        },
+        {
+          "id": "PrepareDesk",
+          "kind": "form",
+          "role": "facilities",
+          "src": "**Facilities** prepares the badge and the desk. They confirm with the desk number",
+          "description": "Prepare the badge and the desk, and confirm with the desk number.",
+          "outcome": "confirmation holds the desk number once the badge and the desk are ready; else it is empty.",
+          "reads": [
+            "hireName",
+            "team",
+            "startDate",
+            "confirmBy"
+          ],
+          "writes": [
+            "confirmation"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "${params.hireName} (${params.team}) starts on ${params.startDate}. Prepare the badge and the desk, then confirm both with the desk number.",
+            "fields": [
+              {
+                "name": "deskNumber",
+                "type": "string",
+                "description": "The desk number.",
+                "example": "4-117"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "deskReady",
+              "description": "Facilities confirmed the badge and the desk.",
+              "require": [
+                "deskNumber"
+              ],
+              "message": "Give the desk number.",
+              "set": {
+                "confirmation": "trim(answer.deskNumber)"
+              }
+            },
+            {
+              "event": "facilitiesDeclined",
+              "declined": true,
+              "description": "Facilities turned the work down.",
+              "set": {
+                "confirmation": "\"\""
+              }
+            }
+          ],
+          "deadline": {
+            "at": "confirmBy",
+            "event": "late",
+            "description": "The time to confirm passed without an answer.",
+            "set": {
+              "confirmation": "\"\""
+            }
+          },
+          "next": {
+            "deskReady": "Publish",
+            "facilitiesDeclined": "turnedDown",
+            "late": "unconfirmed"
+          }
+        },
+        {
+          "id": "AttachContract",
+          "kind": "form",
+          "role": "people-ops",
+          "src": "Payroll asks People Ops for it",
+          "description": "Give Payroll the signed contract file.",
+          "outcome": "contract holds the signed contract file.",
+          "reads": [
+            "hireName",
+            "confirmBy"
+          ],
+          "writes": [
+            "contract"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Payroll asks for the signed contract file of ${params.hireName}: it is not attached.",
+            "fields": [
+              {
+                "name": "contractFile",
+                "type": "string",
+                "description": "The signed contract file: its path or link.",
+                "example": "contracts/ada-moreau-signed.pdf"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "contractGiven",
+              "description": "People Ops gave the signed contract file.",
+              "require": [
+                "contractFile"
+              ],
+              "message": "Give the file's path or link.",
+              "set": {
+                "contract": "trim(answer.contractFile)"
+              }
+            },
+            {
+              "event": "contractRefused",
+              "declined": true,
+              "description": "People Ops gave no contract file.",
+              "set": {
+                "contract": "\"\""
+              }
+            }
+          ],
+          "deadline": {
+            "at": "confirmBy",
+            "event": "late",
+            "description": "The time to confirm passed without an answer.",
+            "set": {
+              "contract": "\"\""
+            }
+          },
+          "next": {
+            "contractGiven": "KeepContract",
+            "contractRefused": "turnedDown",
+            "late": "unconfirmed"
+          }
+        },
+        {
+          "id": "KeepContract",
+          "kind": "write",
+          "src": "(engine) a child hands a changed value back through the shared data",
+          "description": "Put the contract file's place in the run's shared data.",
+          "outcome": "setup/contract-payroll.txt holds where the signed contract is.",
+          "reads": [
+            "contract",
+            "owner"
+          ],
+          "files": [
+            {
+              "path": "setup/contract-${params.owner}.txt",
+              "content": "${vars.contract}",
+              "shared": true
+            }
+          ],
+          "event": "contractKept",
+          "eventDescription": "The handler wrote setup/contract-payroll.txt.",
+          "next": {
+            "contractKept": "RegisterContract"
+          }
+        },
+        {
+          "id": "RegisterContract",
+          "kind": "form",
+          "role": "payroll",
+          "src": "Payroll needs the signed contract file; if it is not attached, Payroll asks People Ops for it",
+          "description": "Register the signed contract and confirm it, or ask People Ops for the file when it is not attached.",
+          "outcome": "confirmation says the contract is registered; it is empty when Payroll did not confirm.",
+          "reads": [
+            "contract",
+            "hireName",
+            "startDate",
+            "confirmBy"
+          ],
+          "writes": [
+            "confirmation"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "Register the contract of ${params.hireName}, starting ${params.startDate}. Signed contract: ${vars.contract == \"\" ? \"not attached\" : vars.contract}",
+            "options": [
+              {
+                "value": "registered",
+                "label": "The contract is registered"
+              },
+              {
+                "value": "ask",
+                "label": "The signed contract is not attached: ask People Ops for it"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "registered",
+              "description": "Payroll confirmed the contract's registration.",
+              "when": "answer.choice == \"registered\" && vars.contract != \"\"",
+              "set": {
+                "confirmation": "answer.choice"
+              },
+              "message": "The signed contract is not attached: ask People Ops for it."
+            },
+            {
+              "event": "contractAsked",
+              "description": "Payroll asked People Ops for the signed contract file.",
+              "when": {
+                "choice": "ask"
+              },
+              "set": {
+                "confirmation": "\"\""
+              },
+              "reason": "\"The signed contract file is not attached.\""
+            },
+            {
+              "event": "payrollDeclined",
+              "declined": true,
+              "description": "Payroll turned the work down.",
+              "set": {
+                "confirmation": "\"\""
+              }
+            }
+          ],
+          "deadline": {
+            "at": "confirmBy",
+            "event": "late",
+            "description": "The time to confirm passed without an answer.",
+            "set": {
+              "confirmation": "\"\""
+            }
+          },
+          "next": {
+            "registered": "Publish",
+            "payrollDeclined": "turnedDown",
+            "late": "unconfirmed",
+            "contractAsked": "AttachContract"
+          }
+        },
+        {
+          "id": "Publish",
+          "kind": "write",
+          "src": "(engine) a child hands its result back through the shared data",
+          "description": "Put the team's confirmation in the run's shared data.",
+          "outcome": "setup/<owner>.md holds the confirmation.",
+          "reads": [
+            "confirmation",
+            "owner"
+          ],
+          "files": [
+            {
+              "path": "setup/${params.owner}.md",
+              "content": "${vars.confirmation}",
+              "shared": true
+            }
+          ],
+          "event": "confirmed",
+          "eventDescription": "The handler wrote the confirmation to the shared data.",
+          "next": {
+            "confirmed": "confirmed"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "confirmed",
+          "success": true,
+          "description": "The team's confirmation is in the shared data.",
+          "src": "When all three have confirmed",
+          "outputs": []
+        },
+        {
+          "event": "unconfirmed",
+          "success": false,
+          "description": "The time to confirm passed without the team's confirmation.",
+          "src": "If any of the three teams has not confirmed",
+          "outputs": []
+        },
+        {
+          "event": "turnedDown",
+          "success": false,
+          "description": "Someone the team's work needs turned it down.",
+          "src": "(assumed) a team may turn its work down",
+          "outputs": []
+        }
+      ],
+      "exports": [
+        {
+          "name": "setup/${params.owner}.md",
+          "src": "When all three have confirmed"
+        },
+        {
+          "name": "setup/laptop-${params.owner}.txt",
+          "src": "pick the other model"
+        },
+        {
+          "name": "setup/contract-${params.owner}.txt",
+          "src": "Payroll asks People Ops for it"
+        }
+      ]
+    },
+    {
+      "name": "TeamUndo",
+      "description": "Have one team (IT, Facilities or Payroll) undo its part of a cancelled onboarding.",
+      "outcome": "undo/<owner>.md in the shared data says the team's part is undone.",
+      "src": "(assumed) the owner's answer: each team undoes what it has done or started",
+      "parameters": [
+        {
+          "name": "owner",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "it",
+              "facilities",
+              "payroll"
+            ]
+          },
+          "example": "it",
+          "description": "The team undoing its part."
+        },
+        {
+          "name": "hireName",
+          "schema": {
+            "type": "string"
+          },
+          "example": "Ada Moreau",
+          "description": "The person who will not join."
+        },
+        {
+          "name": "confirmation",
+          "schema": {
+            "type": "string"
+          },
+          "example": "LT-20431",
+          "description": "What the team had confirmed with; empty when it had not confirmed."
+        }
+      ],
+      "cells": [
+        {
+          "name": "undone",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether the team undid its part.",
+          "src": "(assumed) the owner's answer: each team undoes what it has done or started"
+        },
+        {
+          "name": "undoChased",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether People Ops saw undone the part a team turned down.",
+          "src": "The onboarding is cancelled"
+        }
+      ],
+      "start": "WhoseUndo",
+      "steps": [
+        {
+          "id": "WhoseUndo",
+          "kind": "decision",
+          "src": "each owned by a different team",
+          "description": "Route to the undoing of the team named in owner.",
+          "outcome": "The team that must undo its part is known from owner.",
+          "reads": [
+            "owner"
+          ],
+          "branches": [
+            {
+              "event": "itUndoes",
+              "description": "The decision read IT as the team.",
+              "when": "params.owner == \"it\"",
+              "example": {
+                "owner": "it"
+              }
+            },
+            {
+              "event": "facilitiesUndoes",
+              "description": "The decision read Facilities as the team.",
+              "when": "params.owner == \"facilities\"",
+              "example": {
+                "owner": "facilities"
+              }
+            },
+            {
+              "event": "payrollUndoes",
+              "description": "The decision read Payroll as the team.",
+              "when": "true",
+              "example": {
+                "owner": "payroll"
+              }
+            }
+          ],
+          "next": {
+            "itUndoes": "UndoIt",
+            "facilitiesUndoes": "UndoFacilities",
+            "payrollUndoes": "UndoPayroll"
+          }
+        },
+        {
+          "id": "UndoIt",
+          "kind": "form",
+          "role": "it",
+          "src": "(assumed) the owner's answer: each team undoes what it has done or started",
+          "description": "Disable the accounts (email, chat, code hosting) and cancel the laptop's order or take the laptop back.",
+          "outcome": "undone holds whether the team undid its part.",
+          "reads": [
+            "hireName",
+            "confirmation",
+            "undoChased?"
+          ],
+          "writes": [
+            "undone"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "${has(vars.undoChased) ? \"People Ops asks you again.\\n\\n\" : \"\"}The onboarding of ${params.hireName} is cancelled. Disable the accounts (email, chat, code hosting) and cancel the laptop's order or take the laptop back. Undo also what you only started. You had confirmed: ${params.confirmation == \"\" ? \"nothing yet\" : params.confirmation}",
+            "options": [
+              {
+                "value": "undone",
+                "label": "It is undone, or nothing was started"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "undoDone",
+              "description": "IT undid its part.",
+              "when": {
+                "choice": "undone"
+              },
+              "set": {
+                "undone": "true"
+              }
+            },
+            {
+              "event": "undoRefused",
+              "declined": true,
+              "description": "IT turned the undoing down.",
+              "set": {
+                "undone": "false"
+              }
+            }
+          ],
+          "next": {
+            "undoDone": "PublishUndo",
+            "undoRefused": "SeeToUndo"
+          }
+        },
+        {
+          "id": "UndoFacilities",
+          "kind": "form",
+          "role": "facilities",
+          "src": "(assumed) the owner's answer: each team undoes what it has done or started",
+          "description": "Void the badge and release the desk.",
+          "outcome": "undone holds whether the team undid its part.",
+          "reads": [
+            "hireName",
+            "confirmation",
+            "undoChased?"
+          ],
+          "writes": [
+            "undone"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "${has(vars.undoChased) ? \"People Ops asks you again.\\n\\n\" : \"\"}The onboarding of ${params.hireName} is cancelled. Void the badge and release the desk. Undo also what you only started. You had confirmed: ${params.confirmation == \"\" ? \"nothing yet\" : params.confirmation}",
+            "options": [
+              {
+                "value": "undone",
+                "label": "It is undone, or nothing was started"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "undoDone",
+              "description": "Facilities undid its part.",
+              "when": {
+                "choice": "undone"
+              },
+              "set": {
+                "undone": "true"
+              }
+            },
+            {
+              "event": "undoRefused",
+              "declined": true,
+              "description": "Facilities turned the undoing down.",
+              "set": {
+                "undone": "false"
+              }
+            }
+          ],
+          "next": {
+            "undoDone": "PublishUndo",
+            "undoRefused": "SeeToUndo"
+          }
+        },
+        {
+          "id": "UndoPayroll",
+          "kind": "form",
+          "role": "payroll",
+          "src": "(assumed) the owner's answer: each team undoes what it has done or started",
+          "description": "Remove the contract's registration.",
+          "outcome": "undone holds whether the team undid its part.",
+          "reads": [
+            "hireName",
+            "confirmation",
+            "undoChased?"
+          ],
+          "writes": [
+            "undone"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "${has(vars.undoChased) ? \"People Ops asks you again.\\n\\n\" : \"\"}The onboarding of ${params.hireName} is cancelled. Remove the contract's registration. Undo also what you only started. You had confirmed: ${params.confirmation == \"\" ? \"nothing yet\" : params.confirmation}",
+            "options": [
+              {
+                "value": "undone",
+                "label": "It is undone, or nothing was started"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "undoDone",
+              "description": "Payroll undid its part.",
+              "when": {
+                "choice": "undone"
+              },
+              "set": {
+                "undone": "true"
+              }
+            },
+            {
+              "event": "undoRefused",
+              "declined": true,
+              "description": "Payroll turned the undoing down.",
+              "set": {
+                "undone": "false"
+              }
+            }
+          ],
+          "next": {
+            "undoDone": "PublishUndo",
+            "undoRefused": "SeeToUndo"
+          }
+        },
+        {
+          "id": "SeeToUndo",
+          "kind": "form",
+          "role": "people-ops",
+          "src": "(assumed) the owner's answer: live accounts, badges or payroll entries must not be left for someone who will not join",
+          "description": "See to it with the team that turned the undoing down that its part is undone.",
+          "outcome": "undoChased holds whether People Ops saw the part undone.",
+          "reads": [
+            "owner",
+            "hireName",
+            "undone"
+          ],
+          "writes": [
+            "undoChased"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "The onboarding of ${params.hireName} is cancelled, but the ${params.owner} part is ${vars.undone ? \"undone\" : \"not undone\"}. See to it with the team that it is undone.",
+            "options": [
+              {
+                "value": "settled",
+                "label": "It is undone"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "undoSettled",
+              "description": "People Ops saw the part undone.",
+              "when": {
+                "choice": "settled"
+              },
+              "set": {
+                "undoChased": "true"
+              }
+            },
+            {
+              "event": "undoUnsettled",
+              "declined": true,
+              "description": "People Ops did not see the part undone.",
+              "set": {
+                "undoChased": "false"
+              },
+              "reason": "\"People Ops asks you again to undo your part.\""
+            }
+          ],
+          "next": {
+            "undoSettled": "PublishUndo",
+            "undoUnsettled": "WhoseUndo"
+          }
+        },
+        {
+          "id": "PublishUndo",
+          "kind": "write",
+          "src": "(engine) a child hands its result back through the shared data",
+          "description": "Put in the run's shared data that the team undid its part.",
+          "outcome": "undo/<owner>.md says the part is undone.",
+          "reads": [
+            "owner",
+            "hireName"
+          ],
+          "files": [
+            {
+              "path": "undo/${params.owner}.md",
+              "content": "Undone for ${params.hireName}.",
+              "shared": true
+            }
+          ],
+          "event": "undone",
+          "eventDescription": "The handler wrote the undoing to the shared data.",
+          "next": {
+            "undone": "undone"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "undone",
+          "success": true,
+          "description": "The team's part is undone.",
+          "src": "(assumed) the owner's answer: each team undoes what it has done or started",
+          "outputs": []
+        }
+      ],
+      "exports": [
+        {
+          "name": "undo/${params.owner}.md",
+          "src": "The onboarding is cancelled"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "short-notice",
+      "question": "What happens when the request comes in with fewer than five working days left before the start date?",
+      "options": [
+        "Escalate to the Head of People at once",
+        "Give the teams a shorter time to confirm",
+        "Refuse the request"
+      ],
+      "default": "Escalate to the Head of People at once",
+      "src": "has not confirmed five working days before the start date"
+    },
+    {
+      "id": "who-withdraws",
+      "question": "Who records that the offer is withdrawn, and so cancels the onboarding?",
+      "options": [
+        "People Ops",
+        "The hiring manager",
+        "Either of them"
+      ],
+      "default": "People Ops",
+      "src": "cancelled if the offer is withdrawn at any point before day one"
+    },
+    {
+      "id": "after-cancel",
+      "question": "When the onboarding is cancelled, must the teams undo what they did (laptop, accounts, badge, desk, contract)?",
+      "options": [
+        "No, the process just stops",
+        "Yes, each team that confirmed undoes its part"
+      ],
+      "default": "No, the process just stops",
+      "src": "cancels the onboarding"
+    },
+    {
+      "id": "moved-date",
+      "question": "When the start date is moved, do the teams that had confirmed confirm again?",
+      "options": [
+        "No, only the missing teams do",
+        "Yes, all three confirm for the new date"
+      ],
+      "default": "No, only the missing teams do",
+      "src": "the process continues with the new date"
+    },
+    {
+      "id": "late-review",
+      "question": "What if the manager has not finished reviewing the welcome email three working days before the start date?",
+      "options": [
+        "It goes out as soon as the review ends",
+        "It goes out on time as it stands"
+      ],
+      "default": "It goes out as soon as the review ends",
+      "src": "The welcome email goes out three working days before the start date"
+    },
+    {
+      "id": "first-week-undone",
+      "question": "How does the onboarding end when the buddy does not meet the new hire, the survey is refused, or a needed follow-up is not held?",
+      "options": [
+        "It stops as cancelled, not complete",
+        "People Ops steps in and it goes on"
+      ],
+      "default": "It stops as cancelled, not complete",
+      "src": "the onboarding is complete when the survey is in and, if needed, the follow-up is held"
+    }
+  ],
+  "departures": [
+    {
+      "what": "IT tries again one day after the manager chose to wait, not on the next working day",
+      "why": "A wait has a fixed length. After a Friday the task opens on Saturday and stays open until IT takes it up on the next working day; a wait may also end up to a day after the confirmation deadline, and the escalation follows then.",
+      "src": "waiting means IT tries again the next working day"
+    },
+    {
+      "what": "Working days are Monday to Friday; public holidays are not counted out",
+      "why": "The source names no holiday calendar and the rules have none.",
+      "src": "three working days before the start date"
+    },
+    {
+      "what": "The buddy, the manager and the new hire are addressed as roles, with the person's name in the message; that an assigned buddy is from the team is asked, not checked",
+      "why": "A form is addressed to a role, not to one person, and the process has no list of the team's members.",
+      "src": "People Ops assigns one from the team"
+    },
+    {
+      "finding": "path:team-setup-attach-contract-turned-down-elsewhere",
+      "what": "The path expects 4 TeamSetup children; the run rightly has 5",
+      "why": "The expected count leaves out the child that LateTeams starts inside the Escalation child. On this route one team has not confirmed when the onboarding is escalated, so TeamSetup runs 5 times: three in Teams, the late one in Escalation's LateTeams, and the same one again in TeamsAgain; the two confirmed teams are skipped. The late team must go on with its work while the Head of People decides, as the owner answered (short-notice).",
+      "src": "People Ops escalates to the Head of People"
+    },
+    {
+      "finding": "path:team-setup-pick-laptop-turned-down-elsewhere",
+      "what": "The path expects 4 TeamSetup children; the run rightly has 5",
+      "why": "The expected count leaves out the child that LateTeams starts inside the Escalation child. On this route one team has not confirmed when the onboarding is escalated, so TeamSetup runs 5 times: three in Teams, the late one in Escalation's LateTeams, and the same one again in TeamsAgain; the two confirmed teams are skipped. The late team must go on with its work while the Head of People decides, as the owner answered (short-notice).",
+      "src": "People Ops escalates to the Head of People"
+    },
+    {
+      "finding": "path:team-setup-prepare-desk-turned-down-elsewhere",
+      "what": "The path expects 4 TeamSetup children; the run rightly has 5",
+      "why": "The expected count leaves out the child that LateTeams starts inside the Escalation child. On this route one team has not confirmed when the onboarding is escalated, so TeamSetup runs 5 times: three in Teams, the late one in Escalation's LateTeams, and the same one again in TeamsAgain; the two confirmed teams are skipped. The late team must go on with its work while the Head of People decides, as the owner answered (short-notice).",
+      "src": "People Ops escalates to the Head of People"
+    },
+    {
+      "finding": "path:team-undo-see-to-undo-undo-unsettled-twice",
+      "what": "The path expects 3 TeamSetup children; the run rightly has 4",
+      "why": "The expected count leaves out the child that LateTeams starts inside the Escalation child. On this route one team has not confirmed when the onboarding is escalated, so TeamSetup runs 4 times: three in Teams and the late one in Escalation's LateTeams; the two confirmed teams are skipped. The late team must go on with its work while the Head of People decides, as the owner answered (short-notice).",
+      "src": "People Ops escalates to the Head of People"
+    },
+    {
+      "finding": "path:team-undo-undo-facilities-undo-refused",
+      "what": "The path expects 3 TeamSetup children; the run rightly has 4",
+      "why": "The expected count leaves out the child that LateTeams starts inside the Escalation child. On this route one team has not confirmed when the onboarding is escalated, so TeamSetup runs 4 times: three in Teams and the late one in Escalation's LateTeams; the two confirmed teams are skipped. The late team must go on with its work while the Head of People decides, as the owner answered (short-notice).",
+      "src": "People Ops escalates to the Head of People"
+    },
+    {
+      "finding": "path:team-undo-undo-payroll-undo-refused",
+      "what": "The path expects 3 TeamSetup children; the run rightly has 4",
+      "why": "The expected count leaves out the child that LateTeams starts inside the Escalation child. On this route one team has not confirmed when the onboarding is escalated, so TeamSetup runs 4 times: three in Teams and the late one in Escalation's LateTeams; the two confirmed teams are skipped. The late team must go on with its work while the Head of People decides, as the owner answered (short-notice).",
+      "src": "People Ops escalates to the Head of People"
+    },
+    {
+      "finding": "path:teams-again-all-confirmed",
+      "what": "The path expects 4 TeamSetup children; the run rightly has 5",
+      "why": "The expected count leaves out the child that LateTeams starts inside the Escalation child. On this route one team has not confirmed when the onboarding is escalated, so TeamSetup runs 5 times: three in Teams, the late one in Escalation's LateTeams, and the same one again in TeamsAgain; the two confirmed teams are skipped. The late team must go on with its work while the Head of People decides, as the owner answered (short-notice).",
+      "src": "People Ops escalates to the Head of People"
+    },
+    {
+      "finding": "path:work-and-decision-not-moved",
+      "what": "The path expects 3 TeamSetup children; the run rightly has 4",
+      "why": "The expected count leaves out the child that LateTeams starts inside the Escalation child. On this route one team has not confirmed when the onboarding is escalated, so TeamSetup runs 4 times: three in Teams and the late one in Escalation's LateTeams; the two confirmed teams are skipped. The late team must go on with its work while the Head of People decides, as the owner answered (short-notice).",
+      "src": "People Ops escalates to the Head of People"
+    },
+    {
+      "finding": "path:team-setup-attach-contract-deadline-passed-late-elsewhere",
+      "what": "The path expects 4 TeamSetup children; the run rightly has 5",
+      "why": "The expected count leaves out the child that LateTeams starts inside the Escalation child. On this route one team has not confirmed when the onboarding is escalated, so TeamSetup runs 5 times: three in Teams, the late one in Escalation's LateTeams, and the same one again in TeamsAgain; the two confirmed teams are skipped. The late team must go on with its work while the Head of People decides, as the owner answered (short-notice).",
+      "src": "People Ops escalates to the Head of People"
+    },
+    {
+      "finding": "path:team-setup-order-laptop-deadline-passed-late-elsewhere",
+      "what": "The path expects 4 TeamSetup children; the run rightly has 5",
+      "why": "The expected count leaves out the child that LateTeams starts inside the Escalation child. On this route one team has not confirmed when the onboarding is escalated, so TeamSetup runs 5 times: three in Teams, the late one in Escalation's LateTeams, and the same one again in TeamsAgain; the two confirmed teams are skipped. The late team must go on with its work while the Head of People decides, as the owner answered (short-notice).",
+      "src": "People Ops escalates to the Head of People"
+    },
+    {
+      "finding": "path:team-setup-pick-laptop-deadline-passed-late-elsewhere",
+      "what": "The path expects 4 TeamSetup children; the run rightly has 5",
+      "why": "The expected count leaves out the child that LateTeams starts inside the Escalation child. On this route one team has not confirmed when the onboarding is escalated, so TeamSetup runs 5 times: three in Teams, the late one in Escalation's LateTeams, and the same one again in TeamsAgain; the two confirmed teams are skipped. The late team must go on with its work while the Head of People decides, as the owner answered (short-notice).",
+      "src": "People Ops escalates to the Head of People"
+    },
+    {
+      "finding": "path:team-setup-prepare-desk-deadline-passed-late-elsewhere",
+      "what": "The path expects 4 TeamSetup children; the run rightly has 5",
+      "why": "The expected count leaves out the child that LateTeams starts inside the Escalation child. On this route one team has not confirmed when the onboarding is escalated, so TeamSetup runs 5 times: three in Teams, the late one in Escalation's LateTeams, and the same one again in TeamsAgain; the two confirmed teams are skipped. The late team must go on with its work while the Head of People decides, as the owner answered (short-notice).",
+      "src": "People Ops escalates to the Head of People"
+    },
+    {
+      "finding": "path:team-setup-register-contract-deadline-passed-late-elsewhere",
+      "what": "The path expects 4 TeamSetup children; the run rightly has 5",
+      "why": "The expected count leaves out the child that LateTeams starts inside the Escalation child. On this route one team has not confirmed when the onboarding is escalated, so TeamSetup runs 5 times: three in Teams, the late one in Escalation's LateTeams, and the same one again in TeamsAgain; the two confirmed teams are skipped. The late team must go on with its work while the Head of People decides, as the owner answered (short-notice).",
+      "src": "People Ops escalates to the Head of People"
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "The welcome email, day one and the confirmation deadline count from 09:00 UTC, the end of the week from Friday 15:00 UTC",
+      "why": "The source gives days, not hours.",
+      "src": "At the end of the week"
+    },
+    {
+      "what": "The manager may attach the signed contract file to the request",
+      "why": "The source says it may be attached, not where; when it is not, People Ops is asked.",
+      "src": "if it is not attached, Payroll asks People Ops for it"
+    },
+    {
+      "what": "A team that turns its work down is escalated at once, like one that did not confirm in time",
+      "why": "It will not confirm, so waiting for the deadline changes nothing.",
+      "src": "If any of the three teams has not confirmed"
+    },
+    {
+      "what": "A moved start date is later than the present one",
+      "why": "The date is moved because the teams need more time.",
+      "src": "moves the start date"
+    },
+    {
+      "what": "People Ops assigns a missing buddy once the welcome email is sent, before day one",
+      "why": "The buddy must be known on day one.",
+      "src": "If no buddy was named, People Ops assigns one from the team"
+    },
+    {
+      "what": "A buddy silent for eight hours, or a survey silent for three days, brings People Ops in",
+      "why": "The owner has People Ops step in, without saying after how long.",
+      "src": "meets the new hire"
+    },
+    {
+      "what": "When a team turns the undoing down, People Ops sees to it that it is undone, else the team is asked again",
+      "why": "The owner says nothing may be left live for someone who will not join.",
+      "src": "The onboarding is cancelled"
+    },
+    {
+      "what": "A team still at work when the Head of People moves the date goes on with its open task until it confirms or the old day one comes; if still missing then, it gets the task afresh with the new date's deadline",
+      "why": "Its work need not start over; People Ops tells it the new date at once. Where the date moves by a few days only, the next escalation can come after the new deadline.",
+      "src": "the process continues with the new date"
+    }
+  ],
+  "answers": [
+    {
+      "id": "short-notice",
+      "question": "What happens when the request comes in with fewer than five working days left before the start date?",
+      "answer": "Escalate to the Head of People at once, while the three teams still start their work in parallel. The five-working-day condition (\"has not confirmed five working days before the start date\") is already met, and the Head of People can move the date or cancel. The text does not address a late request outright.",
+      "kind": "assume",
+      "applied": "Onboarding: Teams' deadline has already passed on short notice, so Escalate follows at once; WorkAndDecision runs the teams' work (Escalation: LateTeams) and the Head of People's decision (HeadDecides) at the same time"
+    },
+    {
+      "id": "who-withdraws",
+      "question": "Who records that the offer is withdrawn, and so cancels the onboarding?",
+      "answer": "People Ops records the withdrawal and cancels the onboarding, whoever brings the news. This is practice, not text: People Ops owns the process and normally handles offers.",
+      "kind": "fact",
+      "applied": "Onboarding.cancel, role people-ops"
+    },
+    {
+      "id": "after-cancel",
+      "question": "When the onboarding is cancelled, must the teams undo what they did (laptop, accounts, badge, desk, contract)?",
+      "answer": "Yes, each team undoes what it has done or started: IT disables the accounts and cancels or takes back the laptop, Facilities voids the badge and releases the desk, and Payroll removes the contract registration. This is practice, not text: live accounts, badges or payroll entries must not be left for someone who will not join.",
+      "kind": "fact",
+      "applied": "Onboarding.cancel.next (WorkStarted), WorkAndDecision's notMoved and People Ops' own cancels lead to UndoTeams and the process TeamUndo"
+    },
+    {
+      "id": "moved-date",
+      "question": "When the start date is moved, do the teams that had confirmed confirm again?",
+      "answer": "No, only the missing teams still confirm. Teams that already confirmed are told the new date but need not confirm again, because the text says \"the process continues with the new date\", not that it restarts.",
+      "kind": "assume",
+      "applied": "The skipIf of TeamsAgain and of Escalation's LateTeams spares the confirmed teams; Escalation: TellTeams has the teams told the new date"
+    },
+    {
+      "id": "late-review",
+      "question": "What if the manager has not finished reviewing the welcome email three working days before the start date?",
+      "answer": "It goes out on time as it stands, and People Ops tells the manager, because the purpose is that the new hire has the details before starting and the text already allows sending it as it stands when review drags on. If the send date has already passed when the email is written, send it as soon as it is written, without holding it for review past the start date.",
+      "kind": "assume",
+      "applied": "Onboarding: the deadline sendAt of ReviewWelcome and ReviseWelcome, SendWelcome, SentApproved, TellManager"
+    },
+    {
+      "id": "first-week-undone",
+      "question": "How does the onboarding end when the buddy does not meet the new hire, the survey is refused, or a needed follow-up is not held?",
+      "answer": "People Ops steps in and it goes on: they arrange a buddy, chase the survey and schedule the follow-up, and the onboarding stays open until complete. The text allows cancellation only when \"the offer is withdrawn at any point before day one\"; the chasing itself is practice.",
+      "kind": "fact",
+      "applied": "Onboarding: ArrangeBuddy, ChaseSurvey and ScheduleFollowUp lead back to MeetBuddy, Survey and FollowUp"
+    }
+  ]
+}

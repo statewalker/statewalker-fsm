@@ -589,6 +589,9 @@ describe("a spawn's children", () => {
         expect(new Set(keys).size).toBe(keys.length);
       }
     }
+    // the run counts the children's own children with them
+    const both = Object.values(out.paths).find((p) => p.expect === "checked");
+    expect(both?.children).toEqual({ Shop: 2, Order: 4 });
     // the order's loop spent, two levels down
     expect(ways.some((x: string) => /^root\.\d+\.\d+\/Look:thrown$/.test(x))).toBe(true);
     expect(ways.some((x: string) => /^root\.\d+\/CheckAll:refused$/.test(x))).toBe(true);

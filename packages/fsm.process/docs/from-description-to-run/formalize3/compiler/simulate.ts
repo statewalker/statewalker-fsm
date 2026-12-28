@@ -296,6 +296,8 @@ export function simulate(
           data.children = [{ status: "running", end: "" }];
           unknownCount.add(step.spawn.process);
           delete children[step.spawn.process];
+          // each was started, so the next step's children are numbered after them
+          spawned += evaluateEntry(table, data).spawns.length;
         }
         data.forms[withdrawIdOf(step)] = { status: "answered", value: {}, reason: "" };
       } else if (step.kind === "form") {
@@ -371,9 +373,11 @@ export function simulate(
           broken = `${ps.step}: ${played.stuck}`;
           break;
         }
-        const name = step.spawn!.process;
-        if (unknownCount.has(name)) delete children[name];
-        else children[name] = (children[name] ?? 0) + plan.spawns.length;
+        // the run counts every instance of a process, those a child started too
+        for (const c of played.children)
+          for (const { process } of [c, ...c.kids])
+            if (!unknownCount.has(process)) children[process] = (children[process] ?? 0) + 1;
+        if (!played.children.length) children[step.spawn!.process] ??= 0;
         for (const c of played.children) answers.push(...c.answers);
         Object.assign(given, played.given);
         g.late = [...(g.late ?? []), ...played.children.flatMap((c) => c.late)];

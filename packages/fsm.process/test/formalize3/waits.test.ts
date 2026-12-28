@@ -410,6 +410,23 @@ describe("a cancel at any point", () => {
     expect(o.validation.issues).toEqual([]);
     const path = Object.values(o.paths).find((p) => p.route.at(-1) === "Tell:withdrawn");
     expect(path?.expect).toBe("withdrawn");
+
+    // steps after the cancel with children of their own: numbered after those the cancel stopped
+    root.cancel = { ...CANCEL, event: "cancelAsked", next: "Untell" };
+    root.steps.push({
+      ...structuredClone(root.steps[2]),
+      id: "Untell",
+      reads: ["teams?"],
+      next: { told: "withdrawn" },
+    });
+    Object.assign(root.steps.at(-1)!.spawn!, {
+      forEach: '"teams" in vars ? vars.teams : ["ops", "sales"]',
+    });
+    const after = await compiled(m);
+    expect(after.problems).toEqual([]);
+    const undone = Object.values(after.paths).find((p) => p.route.includes("Tell:cancelAsked"));
+    const asked = undone?.answers.map((a: { request: string }) => a.request);
+    expect(asked.slice(-2)).toEqual(["root.3/Agree/agree", "root.4/Agree/agree"]);
   });
 
   it("stops being offered from the step it names", async () => {

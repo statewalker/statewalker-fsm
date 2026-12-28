@@ -112,11 +112,13 @@ function codeStates(opts: {
         ["examples/talk/model.json", "talk/model.json"],
       ])
         await write(call, `kit/${to}`, await readFile(join(HERE, from), "utf8"));
-      const args = [join(HERE, "check-model.sh"), "model.json", at(".home/draft")];
+      // a draft for each folder it is run in: the writer checks copies of the model at once
+      const args = [join(HERE, "check-model.sh"), "model.json"];
+      const drafts = at(".home/draft-");
       await write(
         call,
         "kit/check.mjs",
-        `// Checks model.json, in the folder it is run from: the model, the library compiled from it, its routes and rules.\nimport { spawnSync } from "node:child_process";\nprocess.exit(spawnSync("bash", ${JSON.stringify(args)}, { stdio: "inherit" }).status ?? 1);\n`,
+        `// Checks model.json, in the folder it is run from: the model, the library compiled from it, its routes and rules.\nimport { spawnSync } from "node:child_process";\nimport { createHash } from "node:crypto";\nconst draft = ${JSON.stringify(drafts)} + createHash("sha256").update(process.cwd()).digest("hex").slice(0, 8);\nprocess.exit(spawnSync("bash", [...${JSON.stringify(args)}, draft], { stdio: "inherit" }).status ?? 1);\n`,
       );
       return { outputs: { event: "ready" } };
     },
