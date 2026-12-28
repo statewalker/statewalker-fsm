@@ -1,0 +1,1222 @@
+{
+  "title": "Writing a technical report",
+  "roles": [
+    {
+      "id": "requester",
+      "kind": "person",
+      "starts": true,
+      "description": "The person asking for the report, who approves its outline and the report itself.",
+      "src": "A requester asks for a technical report on a subject"
+    },
+    {
+      "id": "assistant",
+      "kind": "agent",
+      "tier": "normal",
+      "effort": "medium",
+      "description": "Proposes the outline and writes the introduction and the conclusion.",
+      "src": "The assistant proposes an outline"
+    },
+    {
+      "id": "writer",
+      "kind": "agent",
+      "tier": "normal",
+      "effort": "medium",
+      "description": "Drafts and revises one section.",
+      "src": "each by its own writer (an AI agent)"
+    },
+    {
+      "id": "reviewer",
+      "kind": "agent",
+      "tier": "normal",
+      "effort": "medium",
+      "description": "Checks one section against its bullet points and the audience.",
+      "src": "checked by a reviewer (another AI agent)"
+    }
+  ],
+  "processes": [
+    {
+      "name": "Report",
+      "description": "Write a technical report on the requester's subject, from the brief through an approved outline and reviewed sections to the requester's approval.",
+      "outcome": "report.md holds the report the requester approved; else the requester abandoned it, or stopped says which part of the work could not be done.",
+      "src": "A requester asks for a technical report on a subject",
+      "parameters": [
+        {
+          "name": "maxQuestions",
+          "schema": {
+            "type": "integer"
+          },
+          "default": 8,
+          "description": "The most questions one report may have to answer.",
+          "src": "up to eight questions the report must answer"
+        }
+      ],
+      "cells": [
+        {
+          "name": "subject",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The report's subject.",
+          "src": "The requester gives the subject",
+          "example": "Caching in our web API"
+        },
+        {
+          "name": "audience",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Who the report is for.",
+          "src": "the audience",
+          "example": "Backend engineers new to the team"
+        },
+        {
+          "name": "questions",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The questions the report must answer, in the requester's order.",
+          "src": "up to eight questions the report must answer",
+          "example": [
+            "What do we cache today?",
+            "When is a cached answer stale?"
+          ]
+        },
+        {
+          "name": "title",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The report's title.",
+          "src": "a title",
+          "example": "Caching in our web API"
+        },
+        {
+          "name": "sections",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "question",
+                "heading",
+                "points"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "question": {
+                  "type": "string"
+                },
+                "heading": {
+                  "type": "string"
+                },
+                "points": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "description": "The outline's sections in order, one per question: id (s1, s2, …), the question it answers, its heading and its bullet points.",
+          "src": "one section per question (each section with a heading and two or three bullet points of what it will say)",
+          "example": [
+            {
+              "id": "s1",
+              "question": "What do we cache today?",
+              "heading": "What is cached",
+              "points": [
+                "Product pages are cached at the edge.",
+                "Sessions are cached in memory."
+              ]
+            },
+            {
+              "id": "s2",
+              "question": "When is a cached answer stale?",
+              "heading": "When it goes stale",
+              "points": [
+                "Each entry has a time to live.",
+                "A price change clears its entry."
+              ]
+            }
+          ]
+        },
+        {
+          "name": "outlineVerdict",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject",
+              "cancelled"
+            ]
+          },
+          "description": "What the requester decided on the outline; reject sends it back, cancelled when they gave the report up.",
+          "src": "approves the outline or sends it back with comments"
+        },
+        {
+          "name": "outlineComments",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The requester's comments on the outline sent back.",
+          "src": "sends it back with comments"
+        },
+        {
+          "name": "redoIds",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The ids of the sections the requester wants changed; empty while every section is to be written.",
+          "src": "asks for changes to named sections"
+        },
+        {
+          "name": "changes",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The changes the requester asks for in the named sections.",
+          "src": "asks for changes to named sections"
+        },
+        {
+          "name": "body.md",
+          "kind": "file",
+          "description": "The accepted sections, joined in outline order.",
+          "src": "the sections are joined in outline order"
+        },
+        {
+          "name": "introduction",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The report's introduction, without a heading.",
+          "src": "with an introduction",
+          "example": "This report explains what the API caches and when a cached answer goes stale."
+        },
+        {
+          "name": "conclusion",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The report's conclusion, without a heading.",
+          "src": "a conclusion written by the assistant",
+          "example": "Pages and sessions are cached; time and price changes clear them."
+        },
+        {
+          "name": "finalVerdict",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "change",
+              "cancelled"
+            ]
+          },
+          "description": "What the requester decided on the report; cancelled when they gave it up.",
+          "src": "The requester approves the report or asks for changes to named sections"
+        },
+        {
+          "name": "report.md",
+          "kind": "file",
+          "result": true,
+          "description": "The report: title, introduction, sections in outline order, conclusion, and an appendix of the reviewers' remaining notes when there are any.",
+          "src": "the sections are joined in outline order under the title"
+        },
+        {
+          "name": "stopped",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Which part of the work stopped, and why.",
+          "src": "(assumed) an agent may be unable to deliver its part"
+        }
+      ],
+      "phases": [
+        {
+          "id": "Outline",
+          "description": "Propose the outline and revise it on the requester's comments until it is approved.",
+          "outcome": "title and sections hold the outline the requester approved.",
+          "steps": [
+            "ProposeOutline",
+            "ApproveOutline"
+          ],
+          "src": "the assistant revises it until it is approved"
+        },
+        {
+          "id": "Assemble",
+          "description": "Join the accepted sections into the report, with an introduction, a conclusion and the remaining reviewer notes.",
+          "outcome": "report.md holds the assembled report.",
+          "steps": [
+            "JoinSections",
+            "WriteFrame",
+            "ComposeReport"
+          ],
+          "src": "When every section is accepted, the sections are joined in outline order under the title"
+        }
+      ],
+      "start": "Brief",
+      "steps": [
+        {
+          "id": "Brief",
+          "kind": "form",
+          "role": "requester",
+          "src": "The requester gives the subject, the audience, and up to eight questions the report must answer",
+          "description": "Give the report's subject, its audience and the questions it must answer.",
+          "outcome": "subject, audience and questions hold the brief, with at most maxQuestions questions.",
+          "reads": [
+            "maxQuestions"
+          ],
+          "writes": [
+            "subject",
+            "audience",
+            "questions"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "What should the technical report cover? Give up to ${string(params.maxQuestions)} questions it must answer, one per line.",
+            "fields": [
+              {
+                "name": "subject",
+                "type": "string",
+                "description": "The report's subject.",
+                "example": "Caching in our web API"
+              },
+              {
+                "name": "audience",
+                "type": "string",
+                "description": "Who the report is for.",
+                "example": "Backend engineers new to the team"
+              },
+              {
+                "name": "questions",
+                "type": "string",
+                "description": "The questions the report must answer, one per line.",
+                "example": "What do we cache today?\nWhen is a cached answer stale?"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "briefed",
+              "description": "The requester gave the brief.",
+              "require": [
+                "subject",
+                "audience",
+                "questions"
+              ],
+              "when": "answer.questions.split(\"\\n\").filter(q, trim(q) != \"\").size() <= params.maxQuestions && answer.questions.split(\"\\n\").all(q, trim(q) == \"\" || answer.questions.split(\"\\n\").filter(r, normalize(r) == normalize(q)).size() == 1)",
+              "message": "Give a subject, an audience and at least one question; no more questions than the limit, one per line, each once.",
+              "set": {
+                "subject": "trim(answer.subject)",
+                "audience": "trim(answer.audience)",
+                "questions": "answer.questions.split(\"\\n\").map(q, trim(q)).filter(q, q != \"\")"
+              }
+            },
+            {
+              "event": "abandoned",
+              "declined": true,
+              "description": "The requester gave the report up."
+            }
+          ],
+          "next": {
+            "briefed": "Outline",
+            "abandoned": "abandoned"
+          },
+          "enters": {
+            "abandoned": "report.abandoned"
+          }
+        },
+        {
+          "id": "ProposeOutline",
+          "kind": "agent",
+          "role": "assistant",
+          "src": "The assistant proposes an outline: a title and one section per question",
+          "description": "Propose the report's outline, or revise it from the requester's comments.",
+          "outcome": "title holds the title; sections holds one section per question, each with a heading and two or three bullet points.",
+          "reads": [
+            "subject",
+            "audience",
+            "questions",
+            "outlineComments?",
+            "title?",
+            "sections?"
+          ],
+          "writes": [
+            "title",
+            "sections"
+          ],
+          "brief": "From the subject, the audience and the questions, return a title and sections: one section per question, in the order of the questions. Each section has an id (s1, s2, … in order), the question copied word for word, a heading of its own, and two or three bullet points of what it will say. When outlineComments is set, revise the current title and sections to meet each comment, keeping what the comments do not touch.",
+          "outcomes": [
+            {
+              "event": "proposed",
+              "description": "The assistant's outline passed the check.",
+              "requires": [
+                "title",
+                "sections"
+              ],
+              "check": "outputs.sections.size() == vars.questions.size() && vars.questions.all(q, outputs.sections.filter(s, normalize(s.question) == normalize(q)).size() == 1) && outputs.sections.all(s, s.id.matches(\"^s[1-9][0-9]*$\") && trim(s.heading) != \"\" && s.points.size() >= 2 && s.points.size() <= 3 && s.points.all(p, trim(p) != \"\") && outputs.sections.filter(t, t.id == s.id).size() == 1 && outputs.sections.filter(t, slug(t.heading) == slug(s.heading)).size() == 1)",
+              "message": "Give exactly one section per question, the question copied word for word, each with its own id (s1, s2, …), its own heading and two or three bullet points.",
+              "example": {
+                "title": "Caching in our web API",
+                "sections": [
+                  {
+                    "id": "s1",
+                    "question": "What do we cache today?",
+                    "heading": "What is cached",
+                    "points": [
+                      "Product pages are cached at the edge.",
+                      "Sessions are cached in memory."
+                    ]
+                  },
+                  {
+                    "id": "s2",
+                    "question": "When is a cached answer stale?",
+                    "heading": "When it goes stale",
+                    "points": [
+                      "Each entry has a time to live.",
+                      "A price change clears its entry."
+                    ]
+                  }
+                ]
+              },
+              "counterExample": {
+                "sections": [
+                  {
+                    "id": "s1",
+                    "question": "What do we cache today?",
+                    "heading": "What is cached",
+                    "points": [
+                      "Product pages are cached at the edge.",
+                      "Sessions are cached in memory."
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "next": {
+            "proposed": "ApproveOutline",
+            "failed": "stopped",
+            "checkFailed": "stopped"
+          },
+          "failures": {
+            "failed": {
+              "set": {
+                "stopped": "\"ProposeOutline stopped: \" + state.reason"
+              }
+            },
+            "checkFailed": {
+              "set": {
+                "stopped": "\"ProposeOutline stopped: \" + state.reason"
+              }
+            }
+          }
+        },
+        {
+          "id": "ApproveOutline",
+          "kind": "form",
+          "role": "requester",
+          "src": "The requester approves the outline or sends it back with comments",
+          "description": "Approve the outline or send it back with comments.",
+          "outcome": "outlineVerdict holds what the requester decided; outlineComments holds the comments when it is sent back.",
+          "reads": [
+            "title",
+            "sections",
+            "audience"
+          ],
+          "writes": [
+            "outlineVerdict",
+            "outlineComments",
+            "redoIds",
+            "changes"
+          ],
+          "form": {
+            "kind": "approval",
+            "message": "Outline of \"${vars.title}\", for ${vars.audience}:\n\n${join(vars.sections.map(s, s.heading + \" (\" + s.question + \")\\n- \" + join(s.points, \"\\n- \")), \"\\n\\n\")}\n\nApprove it, or reject it with your comments to have it revised. Declining this form cancels the report."
+          },
+          "answers": [
+            {
+              "event": "outlineApproved",
+              "description": "The requester approved the outline.",
+              "when": {
+                "decision": "approve"
+              },
+              "set": {
+                "outlineVerdict": "answer.decision",
+                "redoIds": "[]",
+                "changes": "\"\""
+              }
+            },
+            {
+              "event": "sentBack",
+              "description": "The requester sent the outline back with comments.",
+              "when": {
+                "decision": "reject"
+              },
+              "require": [
+                "comment"
+              ],
+              "message": "Write what to change in the outline.",
+              "set": {
+                "outlineVerdict": "answer.decision",
+                "outlineComments": "answer.comment"
+              },
+              "reason": "answer.comment"
+            },
+            {
+              "event": "abandoned",
+              "declined": true,
+              "description": "The requester gave the report up.",
+              "set": {
+                "outlineVerdict": "\"cancelled\""
+              }
+            }
+          ],
+          "next": {
+            "outlineApproved": "WriteSections",
+            "sentBack": "ProposeOutline",
+            "abandoned": "abandoned"
+          },
+          "enters": {
+            "outlineApproved": "report.outlined",
+            "abandoned": "report.abandoned"
+          }
+        },
+        {
+          "id": "WriteSections",
+          "kind": "spawn",
+          "src": "Every section is written at the same time, each by its own writer (an AI agent)",
+          "description": "Have every section written and reviewed at the same time; after a request for changes, only the named ones.",
+          "outcome": "Every section's accepted text is in the shared data, sections/<id>.md, and its remaining reviewer notes in notes/<id>.md.",
+          "reads": [
+            "sections",
+            "subject",
+            "audience",
+            "title",
+            "redoIds",
+            "changes",
+            "body.md?"
+          ],
+          "spawn": {
+            "process": "Section",
+            "forEach": "vars.sections",
+            "itemKey": "item.id",
+            "skipIf": "vars.redoIds.size() > 0 && !(item.id in vars.redoIds)",
+            "parameters": {
+              "id": "item.id",
+              "heading": "item.heading",
+              "question": "item.question",
+              "points": "item.points",
+              "title": "vars.title",
+              "subject": "vars.subject",
+              "audience": "vars.audience",
+              "changes": "vars.changes",
+              "currentBody": "files[\"body.md\"]"
+            },
+            "join": {
+              "event": "sectionsAccepted",
+              "description": "Every section came back accepted.",
+              "ends": [
+                "accepted"
+              ]
+            },
+            "missing": {
+              "event": "sectionMissing",
+              "description": "A section came back without an accepted text.",
+              "set": {
+                "stopped": "\"WriteSections stopped: a section's writer or reviewer gave no answer that passed its check.\""
+              }
+            }
+          },
+          "next": {
+            "sectionsAccepted": "Assemble",
+            "sectionMissing": "stopped",
+            "childFailed": "stopped"
+          },
+          "writes": [
+            "stopped"
+          ],
+          "failures": {
+            "childFailed": {
+              "set": {
+                "stopped": "\"WriteSections stopped: \" + state.reason"
+              }
+            }
+          }
+        },
+        {
+          "id": "JoinSections",
+          "kind": "write",
+          "src": "the sections are joined in outline order",
+          "description": "Join the accepted sections in outline order.",
+          "outcome": "body.md holds every section's text in the order of sections.",
+          "reads": [
+            "sections"
+          ],
+          "writes": [
+            "body.md"
+          ],
+          "files": [
+            {
+              "path": "body.md",
+              "content": "${join(vars.sections.map(s, shared[\"sections/\" + s.id + \".md\"]), \"\\n\")}"
+            }
+          ],
+          "event": "joined",
+          "eventDescription": "The handler wrote body.md.",
+          "next": {
+            "joined": "WriteFrame"
+          }
+        },
+        {
+          "id": "WriteFrame",
+          "kind": "agent",
+          "role": "assistant",
+          "src": "with an introduction and a conclusion written by the assistant",
+          "description": "Write the report's introduction and conclusion.",
+          "outcome": "introduction and conclusion hold their texts.",
+          "reads": [
+            "title",
+            "subject",
+            "audience",
+            "body.md"
+          ],
+          "writes": [
+            "introduction",
+            "conclusion"
+          ],
+          "brief": "Read body.md, the report's sections. Return introduction and conclusion for this audience, each as text without a heading. Say only what the sections support.",
+          "outcomes": [
+            {
+              "event": "framed",
+              "description": "The assistant's introduction and conclusion passed the check.",
+              "requires": [
+                "introduction",
+                "conclusion"
+              ]
+            }
+          ],
+          "next": {
+            "framed": "ComposeReport",
+            "failed": "stopped",
+            "checkFailed": "stopped"
+          },
+          "failures": {
+            "failed": {
+              "set": {
+                "stopped": "\"WriteFrame stopped: \" + state.reason"
+              }
+            },
+            "checkFailed": {
+              "set": {
+                "stopped": "\"WriteFrame stopped: \" + state.reason"
+              }
+            }
+          }
+        },
+        {
+          "id": "ComposeReport",
+          "kind": "write",
+          "src": "Remaining reviewer notes are listed in an appendix",
+          "description": "Put the report together under its title, with the remaining reviewer notes in an appendix.",
+          "outcome": "report.md holds the title, the introduction, the sections, the conclusion and, when notes remain, the appendix.",
+          "reads": [
+            "title",
+            "introduction",
+            "body.md",
+            "conclusion",
+            "sections"
+          ],
+          "writes": [
+            "report.md"
+          ],
+          "files": [
+            {
+              "path": "report.md",
+              "content": "# ${vars.title}\n\n## Introduction\n\n${vars.introduction}\n\n${files[\"body.md\"]}\n## Conclusion\n\n${vars.conclusion}\n${vars.sections.exists(s, trim(shared[\"notes/\" + s.id + \".md\"]) != \"\") ? \"\\n## Appendix: remaining reviewer notes\\n\\n\" + join(vars.sections.filter(s, trim(shared[\"notes/\" + s.id + \".md\"]) != \"\").map(s, \"### \" + s.heading + \"\\n\\n\" + shared[\"notes/\" + s.id + \".md\"]), \"\\n\") : \"\"}"
+            }
+          ],
+          "event": "assembled",
+          "eventDescription": "The handler wrote report.md.",
+          "next": {
+            "assembled": "FinalApproval"
+          },
+          "enters": {
+            "assembled": "report.assembled"
+          }
+        },
+        {
+          "id": "FinalApproval",
+          "kind": "form",
+          "role": "requester",
+          "src": "The requester approves the report or asks for changes to named sections",
+          "description": "Approve the report or ask for changes to named sections.",
+          "outcome": "finalVerdict holds what the requester decided; redoIds and changes hold the sections to change and what to change.",
+          "reads": [
+            "report.md",
+            "title",
+            "sections"
+          ],
+          "writes": [
+            "finalVerdict",
+            "redoIds",
+            "changes"
+          ],
+          "form": {
+            "kind": "questions",
+            "display": "report.md",
+            "message": "The report \"${vars.title}\" is ready. Approve it, or name the sections to change:\n\n${join(vars.sections.map(s, s.id + \": \" + s.heading), \"\\n\")}\n\nDeclining this form cancels the report.",
+            "fields": [
+              {
+                "name": "verdict",
+                "type": "string",
+                "enum": [
+                  "approve",
+                  "change"
+                ],
+                "description": "Approve the report, or ask for changes."
+              },
+              {
+                "name": "sections",
+                "type": "string",
+                "required": false,
+                "description": "The ids of the sections to change, separated by commas (s1, s2), when you ask for changes.",
+                "example": "s2"
+              },
+              {
+                "name": "changes",
+                "type": "string",
+                "required": false,
+                "description": "What to change in each named section, when you ask for changes.",
+                "example": "s2: say how long an entry lives."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "approved",
+              "description": "The requester approved the report.",
+              "when": {
+                "verdict": "approve"
+              },
+              "set": {
+                "finalVerdict": "answer.verdict"
+              }
+            },
+            {
+              "event": "changesAsked",
+              "description": "The requester asked for changes to named sections.",
+              "when": "answer.verdict == \"change\" && has(answer.sections) && answer.sections.split(\",\").all(t, vars.sections.exists(s, s.id == slug(t)))",
+              "require": [
+                "sections",
+                "changes"
+              ],
+              "message": "Name the sections to change by their ids, separated by commas (s1, s2), and write what to change in them.",
+              "set": {
+                "finalVerdict": "answer.verdict",
+                "redoIds": "answer.sections.split(\",\").map(t, slug(t))",
+                "changes": "answer.changes"
+              },
+              "reason": "answer.changes"
+            },
+            {
+              "event": "abandoned",
+              "declined": true,
+              "description": "The requester gave the report up.",
+              "set": {
+                "finalVerdict": "\"cancelled\""
+              }
+            }
+          ],
+          "next": {
+            "approved": "approved",
+            "changesAsked": "WriteSections",
+            "abandoned": "abandoned"
+          },
+          "enters": {
+            "approved": "report.approved",
+            "changesAsked": "report.reopened",
+            "abandoned": "report.abandoned"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "approved",
+          "description": "report.md holds the report the requester approved.",
+          "success": true,
+          "src": "The report ends approved",
+          "outputs": [
+            "report.md"
+          ]
+        },
+        {
+          "event": "abandoned",
+          "description": "The requester gave the report up.",
+          "success": false,
+          "src": "abandoned when the requester cancels at the outline or at the final approval",
+          "outputs": []
+        },
+        {
+          "event": "stopped",
+          "description": "An agent could not deliver its part; stopped says which and why.",
+          "success": false,
+          "src": "(assumed) an agent may be unable to deliver its part",
+          "outputs": [
+            "stopped"
+          ]
+        }
+      ],
+      "entities": [
+        {
+          "id": "report",
+          "description": "The technical report.",
+          "src": "A requester asks for a technical report on a subject",
+          "states": [
+            {
+              "id": "requested",
+              "fact": "The requester asked for the report.",
+              "src": "A requester asks for a technical report"
+            },
+            {
+              "id": "outlined",
+              "fact": "The requester approved the outline.",
+              "src": "The requester approves the outline"
+            },
+            {
+              "id": "assembled",
+              "fact": "report.md holds the assembled report.",
+              "src": "the sections are joined in outline order under the title"
+            },
+            {
+              "id": "reopened",
+              "fact": "The requester asked for changes to named sections.",
+              "src": "asks for changes to named sections"
+            },
+            {
+              "id": "approved",
+              "fact": "The requester approved the report.",
+              "src": "The report ends approved"
+            },
+            {
+              "id": "abandoned",
+              "fact": "The requester gave the report up.",
+              "src": "abandoned when the requester cancels"
+            }
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "name": "report.md",
+          "src": "The report ends approved"
+        }
+      ]
+    },
+    {
+      "name": "Section",
+      "description": "Write one section of the report and have it reviewed until it is accepted.",
+      "outcome": "sections/<id>.md in the shared data holds the accepted section, and notes/<id>.md the reviewer's remaining notes.",
+      "src": "A section is first drafted, then checked by a reviewer",
+      "parameters": [
+        {
+          "name": "id",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The section's id in the outline.",
+          "example": "s1"
+        },
+        {
+          "name": "heading",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The section's heading.",
+          "example": "What is cached"
+        },
+        {
+          "name": "question",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The question the section answers.",
+          "example": "What do we cache today?"
+        },
+        {
+          "name": "points",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The bullet points of what the section will say.",
+          "example": [
+            "Product pages are cached at the edge.",
+            "Sessions are cached in memory."
+          ]
+        },
+        {
+          "name": "title",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The report's title.",
+          "example": "Caching in our web API"
+        },
+        {
+          "name": "subject",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The report's subject.",
+          "example": "Caching in our web API"
+        },
+        {
+          "name": "audience",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Who the report is for.",
+          "example": "Backend engineers new to the team"
+        },
+        {
+          "name": "changes",
+          "schema": {
+            "type": "string"
+          },
+          "default": "",
+          "example": "s1: name the edge cache.",
+          "description": "The changes the requester asked for in the named sections; empty the first time."
+        },
+        {
+          "name": "currentBody",
+          "schema": {
+            "type": "string"
+          },
+          "default": "",
+          "example": "## What is cached\n\nProduct pages and sessions are cached.\n",
+          "description": "The report's sections as they stood when the requester asked for changes; empty the first time."
+        }
+      ],
+      "cells": [
+        {
+          "name": "section.md",
+          "kind": "file",
+          "description": "The section: its heading as a ## line, then its text.",
+          "src": "A section is first drafted"
+        },
+        {
+          "name": "reviewNotes",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the reviewer asks the writer to fix, one item per line.",
+          "src": "lists what to fix",
+          "example": "Say where the edge cache runs."
+        },
+        {
+          "name": "fixRounds",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The rounds of fixes asked so far.",
+          "src": "After two rounds of fixes"
+        },
+        {
+          "name": "remainingNotes",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The reviewer's notes still open when the section is accepted; empty when the reviewer accepted it.",
+          "src": "the reviewer's remaining notes kept beside it"
+        }
+      ],
+      "phases": [
+        {
+          "id": "Writing",
+          "description": "Draft the section and have it reviewed, revising until it is accepted or two rounds of fixes are spent.",
+          "outcome": "section.md holds the accepted section, and remainingNotes the notes that remain.",
+          "steps": [
+            "Draft",
+            "Review"
+          ],
+          "src": "the reviewer either accepts it or lists what to fix, and the writer revises"
+        }
+      ],
+      "start": "Draft",
+      "steps": [
+        {
+          "id": "Draft",
+          "kind": "agent",
+          "role": "writer",
+          "src": "A section is first drafted",
+          "description": "Draft the section, or revise it from the reviewer's notes.",
+          "outcome": "section.md holds the section's heading and its text.",
+          "reads": [
+            "id",
+            "heading",
+            "question",
+            "points",
+            "title",
+            "subject",
+            "audience",
+            "changes",
+            "currentBody",
+            "reviewNotes?",
+            "section.md?"
+          ],
+          "writes": [
+            "section.md"
+          ],
+          "brief": "Write section.md: first the line `## ` with the section's heading, then the text that answers the question, makes each bullet point and suits the audience. Use no other `##` heading. When changes is set, start from this section's text in currentBody and make the changes that concern this section (its id or heading). When reviewNotes is set, read section.md and revise it to fix each note, keeping what the notes do not name.",
+          "outcomes": [
+            {
+              "event": "drafted",
+              "description": "The writer's section passed the check.",
+              "requires": [
+                "section.md"
+              ],
+              "check": "hasHeading(files[\"section.md\"], params.heading) && lines(files[\"section.md\"]).filter(l, trim(l) != \"\").size() > 1",
+              "message": "section.md needs the section's heading as a `## ` line and its text below it.",
+              "example": {
+                "section.md": "## {{inputs.heading}}\n\nThis section answers the question, point by point.\n"
+              },
+              "counterExample": {
+                "section.md": "## Another heading\n\nThis text stands under a heading the outline does not have.\n"
+              }
+            }
+          ],
+          "next": {
+            "drafted": "Review"
+          },
+          "enters": {
+            "drafted": "section.drafted"
+          }
+        },
+        {
+          "id": "Review",
+          "kind": "agent",
+          "role": "reviewer",
+          "src": "checked by a reviewer (another AI agent) against its bullet points and the audience",
+          "description": "Check the section against its bullet points and the audience: accept it or list what to fix.",
+          "outcome": "reviewNotes lists what to fix, when the reviewer did not accept the section; remainingNotes holds the notes still open once it is accepted.",
+          "reads": [
+            "id",
+            "heading",
+            "points",
+            "audience",
+            "changes",
+            "section.md"
+          ],
+          "writes": [
+            "reviewNotes",
+            "remainingNotes"
+          ],
+          "brief": "Read section.md and check that it makes each bullet point and suits the audience; when changes is set, also that it makes the changes that concern this section. Accept it, or list in reviewNotes each thing to fix, one per line.",
+          "outcomes": [
+            {
+              "event": "sectionPassed",
+              "description": "The reviewer accepted the section.",
+              "set": {
+                "remainingNotes": "\"\""
+              }
+            },
+            {
+              "event": "fixesNeeded",
+              "description": "The reviewer listed what to fix.",
+              "requires": [
+                "reviewNotes"
+              ],
+              "reason": "outputs.reviewNotes"
+            }
+          ],
+          "next": {
+            "sectionPassed": "Publish",
+            "fixesNeeded": "Draft",
+            "acceptedAsIs": "Publish"
+          }
+        },
+        {
+          "id": "Publish",
+          "kind": "write",
+          "src": "with the reviewer's remaining notes kept beside it",
+          "description": "Put the accepted section in the run's shared data, with the remaining notes beside it.",
+          "outcome": "sections/<id>.md holds the section and notes/<id>.md the remaining notes, empty when there are none.",
+          "reads": [
+            "id",
+            "section.md",
+            "remainingNotes"
+          ],
+          "files": [
+            {
+              "path": "sections/${params.id}.md",
+              "content": "${files[\"section.md\"]}\n",
+              "shared": true
+            },
+            {
+              "path": "notes/${params.id}.md",
+              "content": "${vars.remainingNotes}\n",
+              "shared": true
+            }
+          ],
+          "event": "accepted",
+          "eventDescription": "The handler wrote the section and its notes to the shared data.",
+          "next": {
+            "accepted": "accepted"
+          },
+          "enters": {
+            "accepted": "section.accepted"
+          }
+        }
+      ],
+      "loops": [
+        {
+          "id": "fixRounds",
+          "step": "Review",
+          "event": "fixesNeeded",
+          "bound": 2,
+          "exhausted": {
+            "event": "acceptedAsIs",
+            "description": "The check found two rounds of fixes spent.",
+            "src": "After two rounds of fixes the section is accepted as it is",
+            "set": {
+              "remainingNotes": "outputs.reviewNotes"
+            }
+          },
+          "src": "After two rounds of fixes the section is accepted as it is"
+        }
+      ],
+      "ends": [
+        {
+          "event": "accepted",
+          "description": "The accepted section and its remaining notes are in the shared data.",
+          "success": true,
+          "src": "the section is accepted as it is, with the reviewer's remaining notes kept beside it",
+          "outputs": []
+        }
+      ],
+      "entities": [
+        {
+          "id": "section",
+          "description": "One section of the report.",
+          "src": "Every section is written at the same time",
+          "states": [
+            {
+              "id": "planned",
+              "fact": "The approved outline holds the section's heading and bullet points.",
+              "src": "each section with a heading and two or three bullet points"
+            },
+            {
+              "id": "drafted",
+              "fact": "section.md holds the section's text.",
+              "src": "A section is first drafted"
+            },
+            {
+              "id": "accepted",
+              "fact": "The shared data holds the accepted section.",
+              "src": "When every section is accepted"
+            }
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "name": "sections/${params.id}.md",
+          "src": "the section is accepted"
+        },
+        {
+          "name": "notes/${params.id}.md",
+          "src": "the reviewer's remaining notes kept beside it"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "agentStops",
+      "question": "What happens when an AI agent cannot deliver its part (the outline, a section, a review, the introduction)?",
+      "options": [
+        "The run ends stopped, saying which part stopped and why",
+        "The report ends abandoned",
+        "The requester is asked what to do"
+      ],
+      "default": "The run ends stopped, saying which part stopped and why",
+      "src": "When every section is accepted"
+    },
+    {
+      "id": "frameChanges",
+      "question": "At the final approval, may the requester also ask for changes to the title, the introduction or the conclusion?",
+      "options": [
+        "No: only sections can be named; the introduction and the conclusion are written anew at each assembly",
+        "Yes: the assistant revises them on the requester's comments"
+      ],
+      "default": "No: only sections can be named; the introduction and the conclusion are written anew at each assembly",
+      "src": "asks for changes to named sections"
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "A requester who declines the brief abandons the report",
+      "why": "The source names the cancel at the outline and the final approval only; abandoned is its one end that is not the goal.",
+      "src": "abandoned when the requester cancels at the outline or at the final approval"
+    },
+    {
+      "what": "A section sent through step 3 again has two new rounds of fixes, and its new notes replace the old ones",
+      "why": "The source sends it through step 3 again, which has that bound.",
+      "src": "only those sections go through step 3 again"
+    },
+    {
+      "what": "The requester names sections by the outline's ids and writes the changes in one text, which each named section's writer reads for its own part",
+      "why": "A form has flat fields.",
+      "src": "asks for changes to named sections"
+    },
+    {
+      "what": "The report has no appendix when no reviewer notes remain",
+      "why": "There is nothing to list.",
+      "src": "Remaining reviewer notes are listed in an appendix"
+    }
+  ],
+  "answers": [
+    {
+      "id": "agentStops",
+      "question": "What happens when an AI agent cannot deliver its part (the outline, a section, a review, the introduction)?",
+      "kind": "assume",
+      "answer": "The run ends stopped, saying which part stopped and why. The text does not cover this. As common practice, a transient failure can be retried a small number of times before stopping. A failure is not \"abandoned\", because the text reserves that for the requester cancelling.",
+      "applied": "Report: the end stopped with its output stopped, reached by the process's stops rule (ProposeOutline, WriteFrame) and by WriteSections' sectionMissing and childFailed. An answer that fails its check is sent back, at most 3 calls, before the step stops; an agent that reports it cannot work stops at once, the optional retry is not modelled."
+    },
+    {
+      "id": "frameChanges",
+      "question": "At the final approval, may the requester also ask for changes to the title, the introduction or the conclusion?",
+      "kind": "fact",
+      "answer": "No: only sections can be named; the introduction and the conclusion are written anew at each assembly. The text says \"asks for changes to named sections; only those sections go through step 3 again before the report is assembled again\", and step 4 has the assistant write the introduction and conclusion as part of assembly.",
+      "applied": "Report: FinalApproval's changesAsked takes only ids of sections and goes to WriteSections, which skips the others; Assemble then runs WriteFrame again."
+    }
+  ]
+}

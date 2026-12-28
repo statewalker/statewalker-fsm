@@ -1189,6 +1189,12 @@ export function compileProcess(
   };
 
   const chart = composite("");
+  // what each end means to whoever starts the process: with the goal and the criteria, its contract
+  chart.ends = (p.ends ?? []).map((e) => ({
+    event: e.event,
+    description: e.description,
+    success: e.success !== false,
+  }));
   const props: Json = {};
   const required: string[] = [];
   for (const prm of p.parameters ?? []) {
@@ -1211,10 +1217,22 @@ export function compileProcess(
       if (f.shared) {
         const path = f.path.replace(/\$\{[^}]*\}/g, "*");
         if (!exportsShared.some((x) => x.path === path))
-          exportsShared.push({ path, description: `Written by ${s.id}: ${s.outcome}` });
+          exportsShared.push({
+            path,
+            description: f.description ?? holdsWhat(p, f.content) ?? s.outcome,
+          });
       }
   if (exportsShared.length) manifest.exports = { shared: exportsShared };
   return { manifest, chart };
+}
+
+/** What a composed file holds, from the cells its template names. */
+function holdsWhat(p: Process, content: string): string | undefined {
+  const named = [...content.matchAll(/\bvars\.(\w+)|\bfiles\["([^"]+)"\]/g)].map(
+    (x) => x[1] ?? x[2],
+  );
+  const said = [...new Set(named)].map((x) => cellOf(p, x)?.description).filter(Boolean);
+  return said.length ? said.join(" ") : undefined;
 }
 
 /** Steps in breadth-first order from the start (unreached ones last, in model order). */

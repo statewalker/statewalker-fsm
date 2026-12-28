@@ -1,6 +1,9 @@
-// The review of a compiled library by somebody who did not write it: what they are given (the source, the owner's
-// answers, and the charts as a text made from the compiled files, never from the model) and what is done with each
-// finding: critical ones and those with a simple fix go to the writer at once, the rest is listed in RESULT.md.
+// The review of a compiled library by readers who did not write it, one for each part, none seeing another's:
+//   contracts   the source and the owner's answers against the contracts of all processes, with nothing of their insides
+//   <Process>   one process as it was generated against its own contract, with the contracts of the processes it starts
+//               (black boxes), and nothing of the source
+// A contract is what a process promises: its goal, acceptance criteria, parameters, ends and results. Critical findings
+// and those with a simple fix go to the writer at once, the rest is listed in RESULT.md.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Json, Model } from "./model.ts";
@@ -13,133 +16,101 @@ export type ReviewFinding = {
   /** `Process/State`, or the process. */
   where: string;
   text: string;
-  /** The source's words it is about, verbatim; empty for a contradiction inside the library. */
+  /** The words it goes against, verbatim: the source's, or the contract's. Empty where a process contradicts itself. */
   source: string;
   fix: string;
 };
 export type Reviewed = {
   round: number;
+  part: string;
   fix: ReviewFinding[];
   open: ReviewFinding[];
-  /** Quote words the source does not have: nobody acts on them. */
+  /** Quote words their reader was not given: nobody acts on them. */
   unfounded: ReviewFinding[];
 };
 
-const one = (t: unknown) => String(t ?? "").replace(/\s*\n\s*/g, " ⏎ ");
-const json = (v: unknown) => JSON.stringify(v);
-/** Fields every state has that say nothing of the process. */
-const SKIP = new Set(["key", "states", "transitions", "events", "table", "cells"]);
+/** The part that reads the source against the contracts. */
+export const CONTRACTS = "contracts";
 
-/** A chart as text: each state once, nested, with its goal, criteria, data, rules and where each event leads. */
-function chartText(chart: Json): string[] {
-  const L: string[] = [];
-  const names = (d: Json) => [
-    ...(d?.files ?? []).map((x: Json) => x.path),
-    ...(d?.variables ?? []).map((x: Json) => x.name),
-  ];
-  // a cell is described once, where it is first met
-  const described = new Set<string>();
-  const cells = (label: string, d: Json, pad: string) => {
-    for (const x of [...(d?.files ?? []), ...(d?.variables ?? [])]) {
-      const name = x.path ?? x.name;
-      if (described.has(name) || name === "event") continue;
-      described.add(name);
-      L.push(
-        `${pad}${label} ${name}: ${one(x.description)}${x.schema ? ` ${json(x.schema)}` : ""}`,
-      );
-    }
-  };
-  const walk = (s: Json, moves: Json[], depth: number) => {
-    const pad = "  ".repeat(depth);
-    const composite = s.states?.length;
-    L.push(
-      `${pad}${depth ? "state" : "process"} ${s.key}${composite && depth ? " (a phase)" : ""}`,
-    );
-    const p = `${pad}  `;
-    cells("cell", s.cells, p);
-    cells("cell", s.inputs, p);
-    cells("cell", s.outputs, p);
-    for (const [k, v] of Object.entries(s)) {
-      if (SKIP.has(k)) continue;
-      if (k === "acceptance")
-        for (const c of v as Json[])
-          L.push(
-            `${p}must hold: ${one(c.says)}${c.when ? ` (when ${one(c.when)})` : ""} — ${one(c.how)}`,
-          );
-      else if (k === "inputs") L.push(`${p}reads: ${names(v).join(", ")}`);
-      else if (k === "outputs")
-        L.push(
-          `${p}writes: ${
-            names(v)
-              .filter((x) => x !== "event")
-              .join(", ") || "-"
-          }`,
-        );
-      else if (k === "write")
-        for (const w of v as Json[])
-          L.push(
-            `${p}writes the file ${one(w.path)}${w.shared ? " (shared)" : ""}${w.when ? ` when ${one(w.when)}` : ""}: ${one(w.content)}`,
-          );
-      else L.push(`${p}${k}: ${typeof v === "string" ? one(v) : json(v)}`);
-    }
-    const to = (e: string) => {
-      const m =
-        moves.find(([from, ev]) => from === s.key && ev === e) ??
-        moves.find(([from, ev]) => from === s.key && ev === "*");
-      return m ? m[2] || "out" : "handled above";
-    };
-    const rules = s.events ?? s.table ?? [];
-    const told = new Set<string>();
-    for (const r of Array.isArray(rules)
-      ? rules
-      : Object.entries(rules).map(([event, x]) => ({
-          event,
-          ...(typeof x === "string" ? { description: x } : (x as Json)),
-        }))) {
-      told.add(r.event);
-      const { event, description, when, set, reason, ...rest } = r;
-      L.push(
-        `${p}${event} → ${to(event)}: ${one(description)}${when && when !== "true" ? ` | when ${one(when)}` : ""}${set ? ` | set ${json(set)}` : ""}${reason ? ` | reason ${one(reason)}` : ""}${Object.keys(rest).length ? ` | ${json(rest)}` : ""}`,
-      );
-    }
-    for (const [from, ev, target] of moves)
-      if (from === s.key && !told.has(ev)) L.push(`${p}${ev} → ${target || "out"}`);
-    if (composite) {
-      const first = (s.transitions ?? []).find((t: Json) => t[0] === "");
-      L.push(`${p}starts at ${first?.[2]}`);
-      for (const c of s.states) walk(c, s.transitions ?? [], depth + 1);
-    }
-  };
-  walk(chart, [], 0);
-  return L;
+const one = (t: unknown) => String(t ?? "").replace(/\s*\n\s*/g, " ⏎ ");
+
+/** The same JSON with short values on one line: the files hold a value a line, and a reader's tool cuts long ones. */
+export function packed(v: Json, pad = ""): string {
+  const flat = JSON.stringify(v);
+  if (flat.length + pad.length <= 160 || !v || typeof v !== "object") return flat;
+  const inner = `${pad} `;
+  const items = Array.isArray(v)
+    ? v.map((x) => inner + packed(x, inner))
+    : Object.entries(v).map(([k, x]) => `${inner}${JSON.stringify(k)}: ${packed(x, inner)}`);
+  const [open, close] = Array.isArray(v) ? "[]" : "{}";
+  return `${open}\n${items.join(",\n")}\n${pad}${close}`;
 }
 
-/** Every process of a compiled library as one text: its parameters, its chart, and its agents' instructions. */
-export function libraryText(work: string): string {
+const readJson = (file: string): Json => JSON.parse(readFileSync(file, "utf8"));
+const processesOf = (work: string) => {
   const root = join(work, "processes");
-  const L: string[] = [
-    "# The processes",
-    "",
-    'Each state is shown once. `event → target` is where an event leads ("out": it leaves the phase or the process, under that name). `when` and `set` are the code (CEL) that decides it. Text after "writes the file" is the template the code fills.',
-    "",
-  ];
-  for (const name of existsSync(root) ? readdirSync(root).sort() : []) {
-    const at = join(root, name);
-    const chart = join(at, "process.fsm.json");
-    if (!existsSync(chart)) continue;
-    const manifest = JSON.parse(readFileSync(join(at, "process.json"), "utf8"));
-    L.push(`## ${name}`, "", `parameters: ${json(manifest.parameters?.properties ?? {})}`, "");
-    L.push(...chartText(JSON.parse(readFileSync(chart, "utf8"))), "");
-    const prompts = join(at, "prompts");
-    for (const f of existsSync(prompts) ? readdirSync(prompts).sort() : [])
-      L.push(
-        `### What the agent of ${name}/${f.replace(/\.md$/, "")} is told`,
-        "",
-        readFileSync(join(prompts, f), "utf8").trim(),
-        "",
-      );
-  }
-  return `${L.join("\n")}\n`;
+  return existsSync(root)
+    ? readdirSync(root)
+        .filter((x) => existsSync(join(root, x, "process.fsm.json")))
+        .sort()
+    : [];
+};
+
+/** What a process promises whoever starts it, and nothing of how it keeps it. */
+export function contractOf(work: string, name: string): Json {
+  const at = join(work, "processes", name);
+  const chart = readJson(join(at, "process.fsm.json"));
+  const manifest = readJson(join(at, "process.json"));
+  return {
+    process: name,
+    description: chart.description,
+    goal: chart.goal,
+    outcome: chart.outcome,
+    acceptance: (chart.acceptance ?? []).map((c: Json) => ({
+      says: c.says,
+      ...(c.when ? { when: c.when } : {}),
+    })),
+    parameters: manifest.parameters,
+    ends: chart.ends ?? [],
+    results: chart.outputs ?? {},
+    ...(manifest.imports ? { imports: manifest.imports } : {}),
+    ...(manifest.exports ? { exports: manifest.exports } : {}),
+  };
+}
+
+const startedBy = (s: Json): string[] => [
+  ...(s.spawns ?? []).map((x: Json) => (typeof x === "string" ? x : x.process)),
+  ...(s.states ?? []).flatMap(startedBy),
+];
+
+/** The parts of a library's review. */
+export const partsOf = (work: string) => [CONTRACTS, ...processesOf(work)];
+
+/** What the reader of one part is given, by path. */
+export function materialOf(work: string, m: Model, part: string): Record<string, string> {
+  const list = (names: string[]) => `${packed(names.map((x) => contractOf(work, x)))}\n`;
+  if (part === CONTRACTS)
+    return {
+      "source.md": readFileSync(join(work, "source.md"), "utf8"),
+      "answers.md": answersText(m),
+      "contracts.json": list(processesOf(work)),
+    };
+  const at = join(work, "processes", part);
+  const chart = readJson(join(at, "process.fsm.json"));
+  const out: Record<string, string> = {
+    "contract.json": `${packed(contractOf(work, part))}\n`,
+    "process.fsm.json": `${packed(chart)}\n`,
+  };
+  const started = [...new Set(startedBy(chart))].sort();
+  if (started.length) out["started-processes.json"] = list(started);
+  const prompts = join(at, "prompts");
+  // one file, each prompt as it is: an agent state's inputs are named files
+  const all = (existsSync(prompts) ? readdirSync(prompts).sort() : []).map(
+    (f) =>
+      `<prompt file="prompts/${f}">\n${readFileSync(join(prompts, f), "utf8").trimEnd()}\n</prompt>\n`,
+  );
+  if (all.length) out["prompts.md"] = all.join("\n");
+  return out;
 }
 
 /** What the owner settled: a reviewer who does not know would call their decisions mistakes. */
@@ -152,9 +123,9 @@ export const answersText = (m: Model): string =>
     .join("") || "The owner was asked nothing.\n";
 
 /** The reviews' findings the writer judges wrong. */
-export const contested = (m: Model): string =>
+export const contested = (m: Model, part: string): string =>
   (m.departures ?? [])
-    .filter((d) => d.finding?.startsWith("review:"))
+    .filter((d) => d.finding?.startsWith("review:") && d.finding.split(".")[1] === part)
     .map((d) => `- [${d.finding}] ${d.why}\n`)
     .join("") || "Nothing.\n";
 
@@ -166,9 +137,14 @@ const plain = (t: string) =>
 const RANK: Severity[] = ["critical", "high", "medium", "low"];
 
 /** Who acts on each finding. */
-export function sorted(findings: ReviewFinding[], source: string, round: number): Reviewed {
-  const has = plain(source);
-  const out: Reviewed = { round, fix: [], open: [], unfounded: [] };
+export function sorted(
+  findings: ReviewFinding[],
+  given: string,
+  round: number,
+  part: string,
+): Reviewed {
+  const has = plain(given);
+  const out: Reviewed = { round, part, fix: [], open: [], unfounded: [] };
   for (const f of [...findings].sort(
     (a, b) => RANK.indexOf(a.severity) - RANK.indexOf(b.severity),
   )) {
@@ -184,21 +160,28 @@ export function sorted(findings: ReviewFinding[], source: string, round: number)
   return out;
 }
 
+const idOf = (r: Reviewed, i: number) => `review:${r.round}.${r.part}.${i + 1}`;
+
 /** A review's findings as the writer gets them, one a line. */
 export const reviewText = (r: Reviewed): string =>
   r.fix
     .map(
       (f, i) =>
-        `[review:${r.round}.${i + 1}] ${f.severity}, ${f.where}: ${one(f.text)}${f.source ? ` The source: "${one(f.source)}".` : ""} Suggested: ${one(f.fix)}\n`,
+        `[${idOf(r, i)}] ${f.severity}, ${f.where}: ${one(f.text)}${f.source ? ` ${r.part === CONTRACTS ? "The source" : "The contract"}: "${one(f.source)}".` : ""} Suggested: ${one(f.fix)}\n`,
     )
     .join("");
 
-/** The reviews of a library, first to last. */
+/** Whether the writer contests everything a review sent back: there is nothing to look at again. */
+export const allContested = (m: Model, r: Reviewed) =>
+  r.fix.every((_, i) => (m.departures ?? []).some((d) => d.finding === idOf(r, i)));
+
+/** The reviews of a library, in the order of their rounds. */
 export function reviewsOf(work: string): Reviewed[] {
-  const out: Reviewed[] = [];
-  for (let n = 1; existsSync(join(work, `logs/review-${n}.json`)); n++)
-    out.push(JSON.parse(readFileSync(join(work, `logs/review-${n}.json`), "utf8")));
-  return out;
+  const logs = join(work, "logs");
+  return (existsSync(logs) ? readdirSync(logs) : [])
+    .filter((f) => /^review-\d+-\w+\.json$/.test(f))
+    .map((f): Reviewed => readJson(join(logs, f)))
+    .sort((a, b) => a.round - b.round || (a.part < b.part ? -1 : 1));
 }
 
 /** RESULT.md's part on the reviews. */
@@ -206,19 +189,23 @@ export function reviewReport(reviews: Reviewed[]): string[] {
   const L = ["## Review", ""];
   if (!reviews.length) return [...L, "The library was not reviewed.", ""];
   const line = (f: ReviewFinding) =>
-    `- ${f.severity} \`${f.where}\`: ${one(f.text)}${f.source ? ` (source: "${one(f.source)}")` : ""} Suggested: ${one(f.fix)}`;
+    `- ${f.severity} \`${f.where}\`: ${one(f.text)}${f.source ? ` (it says: "${one(f.source)}")` : ""} Suggested: ${one(f.fix)}`;
   L.push(
-    `${reviews.length} review(s), each in a conversation of its own that saw only the source, the owner's answers and the compiled processes.`,
+    "One reader compared the source with the contracts of the processes (goal, acceptance criteria, parameters, ends, results), seeing nothing of their insides. One reader for each process compared it, as generated, with its own contract, seeing neither the source nor the insides of the processes it starts.",
+    "",
+    "| round | read | sent to the writer | left open | dropped (quote what is not there) |",
+    "| --- | --- | --- | --- | --- |",
+    ...reviews.map(
+      (r) =>
+        `| ${r.round} | ${r.part} | ${r.fix.length} | ${r.open.length} | ${r.unfounded.length} |`,
+    ),
     "",
   );
-  for (const r of reviews) {
-    const last = r === reviews.at(-1);
-    L.push(
-      `Review ${r.round}: ${r.fix.length} finding(s) sent to the writer, ${r.open.length} left open${r.unfounded.length ? `, ${r.unfounded.length} dropped (they quote words the source does not have)` : ""}.${last && r.fix.length ? " What this last review sent back was then checked by code only." : ""}`,
-      ...r.fix.map((f) => `${line(f)}`),
-      "",
-    );
-  }
+  const last = Math.max(...reviews.map((r) => r.round));
+  const sent = reviews.flatMap((r) => r.fix);
+  if (sent.length) L.push("Sent to the writer:", "", ...sent.map(line), "");
+  if (reviews.some((r) => r.round === last && r.fix.length))
+    L.push("What the last round sent back was then checked by code only.", "");
   const open = reviews.flatMap((r) => r.open);
   if (open.length) L.push("Open, each worth an issue:", "", ...open.map(line), "");
   return L;

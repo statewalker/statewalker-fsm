@@ -77,4 +77,11 @@ describe("goals and acceptance criteria", () => {
       "presence",
     );
   });
+
+  it("gives a process's ends and shared files with their meaning, as its contract", async () => {
+    const out = await compiled(talkModel());
+    const chart = out.read("processes/Bio/process.fsm.json");
+    expect(chart.ends.length).toBeGreaterThan(0);
+    for (const end of chart.ends) expect(end.description).toBeTruthy();
+  });
 });

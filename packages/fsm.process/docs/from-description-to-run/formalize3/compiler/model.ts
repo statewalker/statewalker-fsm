@@ -192,7 +192,13 @@ export type Step = {
     join: { event: string; description: string; ends: string[]; set?: Record<string, string> };
     missing?: { event: string; description: string; set?: Record<string, string> };
   };
-  files?: { path: string; content: string; shared?: boolean; when?: string }[];
+  files?: {
+    path: string;
+    content: string;
+    shared?: boolean;
+    description?: string;
+    when?: string;
+  }[];
   event?: string;
   eventDescription?: string;
   set?: Record<string, string>;

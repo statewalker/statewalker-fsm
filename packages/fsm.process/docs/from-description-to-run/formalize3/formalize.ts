@@ -6,7 +6,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   type AgentAdapter,
@@ -27,9 +27,11 @@ import {
 import { findingsOf, questionsOf, readLogs, writerText } from "./compiler/findings.ts";
 import { type Json, type Model, spreadStops } from "./compiler/model.ts";
 import {
-  answersText,
+  allContested,
+  CONTRACTS,
   contested,
-  libraryText,
+  materialOf,
+  partsOf,
   type ReviewFinding,
   reviewsOf,
   reviewText,
@@ -80,9 +82,15 @@ const write = (call: AgentCall, path: string, text: string) =>
   call.files.write(`/${path}`, [enc.encode(text)]);
 
 /** Runs a command to its end; everything it printed. */
-function run(cmd: string, args: string[], signal: AbortSignal, env: Record<string, string> = {}) {
+function run(
+  cmd: string,
+  args: string[],
+  signal: AbortSignal,
+  env: Record<string, string> = {},
+  cwd?: string,
+) {
   return new Promise<{ code: number; out: string }>((done, fail) => {
-    const child = spawn(cmd, args, { signal, env: { ...process.env, ...env } });
+    const child = spawn(cmd, args, { signal, cwd, env: { ...process.env, ...env } });
     let out = "";
     child.stdout.on("data", (b) => {
       out += b;
@@ -110,6 +118,24 @@ function codeStates(opts: {
     await mkdir(target, { recursive: true });
     await writeFile(at("model.json"), text);
     return JSON.parse(text);
+  };
+  /** The parts the next review reads, their files kept: on a later round, those that changed or had something to fix. */
+  const toReview = async (m: Model, round: number) => {
+    const parts: string[] = [];
+    const before = reviewsOf(target).filter((r) => r.round === round - 1);
+    for (const part of partsOf(target)) {
+      let changed = false;
+      for (const [path, text] of Object.entries(materialOf(target, m, part))) {
+        const file = at(`logs/reviewed/${round}/${part}/${path}`);
+        await mkdir(dirname(file), { recursive: true });
+        await writeFile(file, text);
+        const old = at(`logs/reviewed/${round - 1}/${part}/${path}`);
+        changed ||= !existsSync(old) || (await readFile(old, "utf8")) !== text;
+      }
+      const last = before.find((r) => r.part === part);
+      if (changed || !last || !allContested(m, last)) parts.push(part);
+    }
+    return parts;
   };
   type Code = (call: AgentCall, options: { signal: AbortSignal }) => Promise<AgentResult>;
   const states: Record<string, Code> = {
@@ -181,47 +207,50 @@ function codeStates(opts: {
       const found = findingsOf(spreadStops(m), readLogs(target));
       await write(call, "findings.txt", writerText(found));
       const count = (to: string) => found.filter((f) => f.to === to).length;
-      return { outputs: { findings: count("writer"), broken: count("compiler") } };
+      const parts = await toReview(m, Number(call.inputs.reviews ?? 0) + 1);
+      return { outputs: { findings: count("writer"), broken: count("compiler"), parts } };
     },
 
     async Gather(call, { signal }) {
-      const round = Number(call.inputs.round);
-      const text = libraryText(target);
-      await writeFile(at(`logs/reviewed-${round}.txt`), text);
+      const [round, part] = [Number(call.inputs.round), String(call.inputs.part)];
+      const kept = at(`logs/reviewed/${round}/${part}`);
+      for (const f of await readdir(kept, { recursive: true }))
+        if (/\.\w+$/.test(f)) await write(call, f, await readFile(join(kept, f), "utf8"));
       const m: Model = JSON.parse(await readFile(at("model.json"), "utf8"));
-      await write(call, "source.md", await readFile(at("source.md"), "utf8"));
-      await write(call, "answers.md", answersText(m));
-      await write(call, "processes.md", text);
-      const last = reviewsOf(target).find((r) => r.round === round - 1);
-      if (last && existsSync(at(`logs/reviewed-${round - 1}.txt`))) {
-        const args = [
-          "-U1",
-          at(`logs/reviewed-${round - 1}.txt`),
-          at(`logs/reviewed-${round}.txt`),
-        ];
-        const { out } = await run("diff", args, signal);
+      const last = reviewsOf(target).find((r) => r.round === round - 1 && r.part === part);
+      if (last) {
+        const args = ["-rNU1", `../${round - 1}/${part}`, "."];
+        const { out } = await run("diff", args, signal, {}, kept);
         await write(
           call,
           "changes.md",
-          `# What the last review sent back\n\n${reviewText(last) || "Nothing.\n"}\n# What the model's writer contests, and why\n\n${contested(m)}\n# What changed since in processes.md\n\n${out.split("\n").slice(2).join("\n") || "Nothing.\n"}`,
+          `# What the last review sent back\n\n${reviewText(last) || "Nothing.\n"}\n# What the writer contests, and why\n\n${contested(m, part)}\n# What changed since in the files you are given\n\n${out || "Nothing.\n"}`,
         );
       }
-      return { outputs: {} };
+      return { outputs: { event: part === CONTRACTS ? "contracts" : "process" } };
     },
 
     async Sort(call) {
-      const round = Number(call.inputs.round);
+      const [round, part] = [Number(call.inputs.round), String(call.inputs.part)];
       const found = (call.inputs.findings ?? []) as ReviewFinding[];
-      const review = sorted(found, await read(call, "source.md"), round);
-      await writeFile(at(`logs/review-${round}.json`), `${JSON.stringify(review, null, 2)}\n`);
+      const kept = at(`logs/reviewed/${round}/${part}`);
+      let given = "";
+      for (const f of await readdir(kept, { recursive: true }))
+        if (/\.\w+$/.test(f)) given += `${await readFile(join(kept, f), "utf8")}\n`;
+      const review = sorted(found, given, round, part);
+      await writeFile(
+        at(`logs/review-${round}-${part}.json`),
+        `${JSON.stringify(review, null, 2)}\n`,
+      );
       return { outputs: { toFix: review.fix.length } };
     },
 
     async Weigh(call) {
-      // a review that could not be made sends nothing back: RESULT.md says there was none
-      const review = reviewsOf(target).find((r) => r.round === Number(call.inputs.reviews));
+      // a part whose review could not be made sends nothing back: RESULT.md does not list it as read
+      const round = Number(call.inputs.reviews);
+      const sent = reviewsOf(target).filter((r) => r.round === round);
       // a light draft comes with findings of the checks: the writer fixes both in one go
-      const all = (await read(call, "findings.txt")) + (review ? reviewText(review) : "");
+      const all = (await read(call, "findings.txt")) + sent.map(reviewText).join("");
       await write(call, "findings.txt", all);
       return { outputs: { toFix: all.split("\n").filter(Boolean).length } };
     },
