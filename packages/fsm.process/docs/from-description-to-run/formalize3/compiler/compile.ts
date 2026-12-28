@@ -189,7 +189,24 @@ export function realPath(m: Model, paths: GenPath[], asGiven?: string): GenPath 
         prm.example === undefined ||
         JSON.stringify(g.json.params?.[prm.name]) === JSON.stringify(prm.example),
     );
+  // a person who overrules what the work before proposed may ask for what the example's files do not hold
+  const agreed = success.filter((g) => !g.against && firstOutcomes(g));
+  const agents = new Map<string, string[]>(
+    m.processes.flatMap((p) =>
+      p.steps
+        .filter((s) => s.kind === "agent")
+        .map((s) => [`${p.name}/${s.id}`, (s.outcomes ?? []).map((o) => o.event)] as const),
+    ),
+  );
+  const allWork = (g: (typeof success)[0]) =>
+    (g.went ?? []).every((x) => {
+      const [step, event] = x.split(":");
+      return agents.get(step)?.includes(event) ?? true;
+    });
   return (
+    success.find((g) => g.name === asGiven && !g.against && allWork(g)) ??
+    agreed.find((g) => g.name === asGiven) ??
+    agreed.find(baseParams) ??
     success.find((g) => g.name === asGiven && firstOutcomes(g)) ??
     success.find((g) => firstOutcomes(g) && baseParams(g)) ??
     success.find((g) => g.name === asGiven) ??

@@ -1164,8 +1164,15 @@ function replay(p: Process, start: Node, hops: Hop[]): Node | undefined {
 /**
  * The way the start parameters' own examples lead, every person and agent giving their first answer. `sent`: what
  * the decisions were seen to send, by `Step#visit`; the others are taken by their first branch until a replay tells.
+ * Where first answers go round for ever (an agent that always asks one more question), one who is asked again gives
+ * an answer they have not given yet.
  */
-export function asGivenRoute(p: Process, sent: Record<string, string>): Route | undefined {
+export function asGivenRoute(
+  p: Process,
+  sent: Record<string, string>,
+  onward = false,
+): Route | undefined {
+  const round = () => (onward ? undefined : asGivenRoute(p, sent, true));
   const visits: Record<string, number> = {};
   const hops: Hop[] = [];
   let at: string | undefined = entryStep(p, p.start ?? p.steps[0].id);
@@ -1173,19 +1180,29 @@ export function asGivenRoute(p: Process, sent: Record<string, string>): Route | 
     const s: Step = stepOf(p, at)!;
     visits[at] = (visits[at] ?? 0) + 1;
     const known: string | undefined = sent[`${at}#${visits[at]}`];
-    const e: Edge | undefined = movesOf(p, s).find((x) =>
-      known
-        ? x.event === known
-        : visits[s.id] === 1 && p.trial?.[s.id]
-          ? x.event === p.trial[s.id]
-          : ["answer", "outcome", "branch", "join", "write", "wait"].includes(x.how),
-    );
-    if (!e || visits[at] > 6) return undefined;
+    const given = (x: Edge) => hops.some((h) => h.e.step === s.id && h.e.event === x.event);
+    const moves = movesOf(p, s);
+    const next =
+      onward && !known && visits[at] > 1
+        ? moves.find((x) => ["answer", "outcome"].includes(x.how) && !given(x))
+        : undefined;
+    const e: Edge | undefined =
+      next ??
+      moves.find((x) =>
+        known
+          ? x.event === known
+          : visits[s.id] === 1 && p.trial?.[s.id]
+            ? x.event === p.trial[s.id]
+            : ["answer", "outcome", "branch", "join", "write", "wait"].includes(x.how),
+      );
+    if (!e) return undefined;
+    if (visits[at] > 6) return round();
     hops.push({ e, visit: visits[at] });
     at = e.to ? entryStep(p, e.to) : undefined;
   }
   const last = hops.at(-1)?.e;
-  if (!last || last.to) return undefined;
+  if (!last) return undefined;
+  if (last.to) return round();
   return {
     name: "as-given",
     why: "the start parameters' examples lead the way, every person and agent giving their first answer",

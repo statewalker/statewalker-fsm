@@ -6,6 +6,7 @@ import {
   modelProblems,
   type Step,
 } from "../../docs/from-description-to-run/formalize3/compiler/model.ts";
+import { asGivenRoute } from "../../docs/from-description-to-run/formalize3/compiler/routes.ts";
 import { compiled, dropCache } from "./helpers.ts";
 
 afterAll(dropCache);
@@ -674,6 +675,30 @@ describe("a review two answers send round", () => {
       expect.objectContaining({ kind: expect.any(String) }),
       { decision: "approve" },
     ]);
+  });
+
+  it("ends where the first answers alone would go round for ever", () => {
+    const p = {
+      name: "Grilling",
+      steps: [
+        {
+          id: "Grill",
+          kind: "agent",
+          outcomes: [{ event: "asks" }, { event: "shaped" }],
+          next: { asks: "Answer", shaped: "done" },
+        },
+        {
+          id: "Answer",
+          kind: "form",
+          form: { kind: "questions", message: "?", fields: [] },
+          answers: [{ event: "answered" }, { event: "stopped", declined: true }],
+          next: { answered: "Grill", stopped: "off" },
+        },
+      ],
+      ends: [{ event: "done" }, { event: "off" }],
+    } as never;
+    const way = asGivenRoute(p, {})?.hops.map((h) => `${h.e.step}:${h.e.event}`);
+    expect(way).toEqual(["Grill:asks", "Answer:answered", "Grill:shaped"]);
   });
 
   it("refuses a trial event the step does not send", () => {

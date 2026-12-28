@@ -634,6 +634,21 @@ describe("a spawn's children", () => {
     expect(realPath(orders(), paths.slice(0, 2))?.name).toBe("child-agent-fails");
   });
 
+  it("have real agents tried where nobody overrules what was proposed", () => {
+    const path = (name: string, went: string[], against?: number) =>
+      ({ name, went, plan: [], json: { expect: "done" }, against }) as never;
+    const overruled = path("overruled", ["Order/Fix:fixed"], 1);
+    expect(realPath(orders(), [overruled, path("agreed", ["Order/Fix:fixed"])])?.name).toBe(
+      "agreed",
+    );
+    // every agent works on it, though one gives a second answer
+    const m = orders();
+    const fix = m.processes[1].steps.find((s) => s.id === "Fix")!;
+    fix.outcomes = [{ event: "asked", description: "It asks." }, ...fix.outcomes!];
+    const given = path("as-given", ["Order/Fix:asked", "Order/Fix:fixed"]);
+    expect(realPath(m, [overruled, given], "as-given")?.name).toBe("as-given");
+  });
+
   it("that read alike and would write one file are a finding, unless the list refuses them", async () => {
     const m = typed();
     expect(alike(m).map((x) => x.id)).toEqual(["items-alike:Orders/CheckAll.spawn.itemKey"]);

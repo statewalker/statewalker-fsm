@@ -45,6 +45,8 @@ const plain = (v: unknown): unknown =>
         ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x)]))
         : v;
 
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(plain(b));
+
 /** Every text in a value: itself, a list's items, an object's fields. */
 const stringsIn = (v: unknown): string[] =>
   typeof v === "string"
@@ -261,6 +263,7 @@ export function simulate(
     const answers: Json[] = [];
     const given: Given = {};
     let spawned = 0;
+    let against = 0;
     let reason = "";
     let broken: string | undefined;
     let now: (typeof g.plan)[number] | undefined;
@@ -344,6 +347,16 @@ export function simulate(
           broken = `${ps.step}: ${no}`;
           break;
         }
+        for (const f of (table.entry.forms ?? []).filter((x: Json) => x.id === id))
+          for (const [field, proposed] of a?.value ? (f.defaults ?? []) : []) {
+            let v: unknown;
+            try {
+              v = plain(proposed(ctx()));
+            } catch {
+              continue; // a form without that one is still a form: the run itself says what fails
+            }
+            if (v !== undefined && v !== null && v !== "" && !same(v, a.value[field])) against++;
+          }
         data.forms[id] =
           ps.how === "deadline"
             ? { status: "expired", value: {}, reason: "" }
@@ -514,7 +527,7 @@ export function simulate(
       ...g.plan.map((x) => `${root.name}/${x.step}:${x.event}`),
       ...sent.flatMap(wentOf),
     ];
-    kept.push({ ...g, json, went, given });
+    kept.push({ ...g, json, went, given, ...(against ? { against } : {}) });
   }
   return { kept, notes, findings: [...findings], strayed, refused };
 }

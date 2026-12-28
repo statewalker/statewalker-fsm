@@ -381,6 +381,8 @@ export type GenPath = {
   insteadOf?: string[];
   /** `Process/Step:event`, every step of the run's instances: the replay fills it. */
   went?: string[];
+  /** The answers of a person that go against what their form proposed (its `defaults`): the replay counts them. */
+  against?: number;
   /** `Process/Step` of each form of a child whose deadline passes on the path: the replay fills it. */
   late?: string[];
   /** What each agent is given on the path, by `instance/Step#visit`: the replay fills it, the stand-ins compare. */
