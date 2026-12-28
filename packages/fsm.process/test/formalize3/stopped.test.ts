@@ -72,6 +72,25 @@ describe("an agent step that stops", () => {
     expect(path?.files?.["stopped.md"].join("\n")).toContain("Draft: blurb.md needs a last line");
   });
 
+  it("goes through one state where both ways to stop do the same, whose outcome is a fact", async () => {
+    const { at, out } = await build(
+      stopping((m) => {
+        const s = stepIn(m, "Draft");
+        s.next.failed = "Tell";
+        s.failures = { ...s.failures, failed: { ...s.failures!.checkFailed } };
+      }),
+    );
+    expect(at("DraftFailed")).toBeUndefined();
+    expect(at("DraftCheckFailed")).toBeUndefined();
+    expect(at("DraftStopped").outcome).toBe(
+      "stopped says why: Draft gave no answer its check accepts, or could not work.",
+    );
+    // each way to stop still has its path
+    const routes = Object.values(out.paths).map((p) => p.route?.join(" ") ?? "");
+    for (const ev of ["failed", "checkFailed"])
+      expect(routes.some((r) => r.includes(`Draft:${ev} DraftStopped:draftStopped`))).toBe(true);
+  });
+
   it("may end the run there, saying so", async () => {
     const { at } = await build(
       stopping((m) => {

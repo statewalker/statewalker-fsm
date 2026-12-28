@@ -794,8 +794,8 @@ function endAfter(p: Process, s: Step, to: string, failed = true): string {
     src: `(engine) ${end.src ?? end.description}`,
     description: `End the run as ${to}.`,
     outcome: failed
-      ? "A step before is known to have had no result."
-      : "What the step before found is known to end the run.",
+      ? `The run ends as ${to}: a step before had no result.`
+      : `The run ends as ${to}: ${end.description}`,
     reads: [],
     branches: [
       {
@@ -887,32 +887,61 @@ const readIn = (s: Step, text: string) =>
     new RegExp(`\\b${bare(r).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(text),
   );
 
+/** How a step stopped with no accepted answer, in words. */
+const STOPPED: Record<string, string> = {
+  failed: "could not work",
+  timedOut: "ran out of time",
+  childFailed: "lost a child",
+  checkFailed: "gave no answer its check accepts",
+};
+
+/** What cells hold once they are set, as facts: a value as it is, a text by what it tells. */
+const factsSet = (set: Record<string, string> = {}): string =>
+  Object.entries(set)
+    .map(([cell, x]) => {
+      const v = x.trim();
+      if (/^(''|"")$/.test(v)) return `${cell} is empty`;
+      if (/^(true|false|null|-?\d+(\.\d+)?|'[^']*'|"[^"]*"|\[\]|\{\})$/.test(v))
+        return `${cell} is ${v}`;
+      return /\bstate\.reason\b/.test(v) ? `${cell} says why` : `${cell} holds ${v}`;
+    })
+    .join("; ");
+
 /**
  * What holds where an agent or a child stopped (`failures`): the engine sends such an event through no rule, so it
- * leads to a step that sets the cells and sends the run on, in the phase of the step that stopped.
+ * leads to a step that sets the cells and sends the run on, in the phase of the step that stopped. Events that set
+ * the same and go to the same place share one.
  */
 export function settleFailures(p0: Process): Process {
   const p: Process = structuredClone(p0);
   for (const s of [...p.steps]) {
+    const alike = new Map<string, string[]>();
     for (const [ev, { set, reason }] of Object.entries(s.failures ?? {})) {
-      const to = s.next[ev];
-      if (!to || (!reason && !Object.keys(set ?? {}).length)) continue;
-      const own = `${s.id}${pascal(ev)}`;
+      if (!s.next[ev] || (!reason && !Object.keys(set ?? {}).length)) continue;
+      const key = JSON.stringify([s.next[ev], Object.entries(set ?? {}).sort(), reason]);
+      alike.set(key, [...(alike.get(key) ?? []), ev]);
+    }
+    for (const evs of alike.values()) {
+      const to = s.next[evs[0]];
+      const { set, reason } = s.failures![evs[0]];
+      const own = `${s.id}${evs.length > 1 ? "Stopped" : pascal(evs[0])}`;
       let id = own;
       for (let i = 2; stepOf(p, id) || phaseOf(p, id); i++) id = `${own}${i}`;
       const event = camel(id);
       const text = [...Object.values(set ?? {}), reason ?? ""].join(" ");
+      const how = `${s.id} ${evs.map((ev) => STOPPED[ev] ?? `ended with ${ev}`).join(", or ")}`;
+      const facts = factsSet(set);
       p.steps.push({
         id,
         kind: "decision",
         src: `(engine) ${s.src ?? s.description}`,
-        description: `Record that ${s.id} ended with ${ev}.`,
-        outcome: `What holds after ${s.id} ended with ${ev} is recorded.`,
+        description: `Record that ${how}.`,
+        outcome: facts ? `${facts}: ${how}.` : `The next step is told why ${how}.`,
         reads: readIn(s, text),
         branches: [
           {
             event,
-            description: `${s.id} ended with ${ev}.`,
+            description: `${how}.`,
             when: "true",
             ...(set ? { set } : {}),
             // what the engine would have told the next step itself
@@ -922,7 +951,7 @@ export function settleFailures(p0: Process): Process {
         next: { [event]: to },
       } as Step);
       (p.phases ?? []).find((x) => x.steps.includes(s.id))?.steps.push(id);
-      s.next[ev] = id;
+      for (const ev of evs) s.next[ev] = id;
     }
     delete s.failures;
   }
@@ -953,7 +982,7 @@ export function settleDeadlines(p0: Process): Process {
       kind: "decision",
       src: s.src,
       description: `Record that nobody answered ${s.id} in time.`,
-      outcome: `What holds when nobody answered ${s.id} is recorded.`,
+      outcome: `${factsSet(set)}: nobody answered ${s.id} in time.`,
       reads: readIn(s, text),
       branches: [{ event, description: d.description, when: "true", set }],
       next: { [event]: to },
