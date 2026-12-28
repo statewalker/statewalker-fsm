@@ -841,9 +841,16 @@ export function coveringRoutes(p: Process): Route[] {
       // a loop a person drives goes round twice, the second round with the same answers (the repeat of a round)
       const at = a.hops.findIndex((h) => h.e.step === t || entryStep(p, h.e.step) === t);
       const round = at >= 0 ? a.hops.slice(at) : [];
+      // a step may stand more than once in the round: an agent sent back until its tries are spent
+      const times = (id: string) => round.filter((h) => h.e.step === id).length;
       const twice =
         round.length && !e.loop
-          ? { hops: [...a.hops, ...round.map((h) => ({ e: h.e, visit: h.visit + 1 }))] }
+          ? {
+              hops: [
+                ...a.hops,
+                ...round.map((h) => ({ e: h.e, visit: h.visit + times(h.e.step) })),
+              ],
+            }
           : undefined;
       const node2 = twice ? replay(p, start, twice.hops) : undefined;
       const r =

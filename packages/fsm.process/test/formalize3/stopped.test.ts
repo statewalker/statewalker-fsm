@@ -136,6 +136,26 @@ describe("an agent step that stops", () => {
       expect(routes.some((r) => r.includes(`Draft:${ev} DraftStopped:draftStopped`))).toBe(true);
   });
 
+  it("is played each of its tries where the way back to a person goes round twice", async () => {
+    const { out } = await build(
+      stopping((m) => {
+        const s = stepIn(m, "Draft");
+        s.next.checkFailed = "Propose";
+        s.next.failed = "Tell";
+      }),
+    );
+    const rows = JSON.parse(out.files["processes/Talk/scripted/standins.json"]).Draft as {
+      when?: { path?: string };
+      attempt: number;
+    }[];
+    const by = new Map<string, number[]>();
+    for (const r of rows)
+      if (r.when?.path) by.set(r.when.path, [...(by.get(r.when.path) ?? []), r.attempt]);
+    expect(Math.max(...[...by.values()].map((x) => x.length))).toBeGreaterThanOrEqual(6);
+    for (const [path, tries] of by)
+      expect([path, tries]).toEqual([path, tries.map((_, i) => i + 1)]);
+  });
+
   it("may end the run there, saying so", async () => {
     const { at } = await build(
       stopping((m) => {
