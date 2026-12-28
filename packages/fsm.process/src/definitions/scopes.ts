@@ -112,6 +112,8 @@ export type CompositeContract = {
   writtenUp: CellId[];
   /** Cells of `writtenUp` it declares in its own `outputs`: what its phase produces for the states after it. */
   outputs: CellId[];
+  /** Cells scoped above it that one of its leaves writes and another of them reads: they work on them together. */
+  handedOn?: CellId[];
 };
 
 export type ProcessScopes = {
@@ -663,6 +665,10 @@ export function analyzeProcess(process: ParsedProcess): ProcessScopes {
     const inside: CellId[] = [];
     const readFromOutside = new Set<CellId>();
     const writtenUp = new Set<CellId>();
+    const readBy = new Map<CellId, string[]>();
+    const writtenBy = new Map<CellId, string[]>();
+    const note = (by: Map<CellId, string[]>, cid: CellId, path: string[]) =>
+      by.set(cid, [...(by.get(cid) ?? []), pathId(path)]);
     for (const cell of cells.values()) {
       if (cell.engine) continue;
       if (pathId(cell.scope) === id) inside.push(cell.id);
@@ -671,11 +677,17 @@ export function analyzeProcess(process: ParsedProcess): ProcessScopes {
       if (!s.leaf || !pathId(s.path).startsWith(`${id}/`)) continue;
       for (const cid of s.reads) {
         const cell = cells.get(cid);
-        if (cell && !cell.engine && !isWithin(cell.scope, n.path)) readFromOutside.add(cid);
+        if (cell && !cell.engine && !isWithin(cell.scope, n.path)) {
+          readFromOutside.add(cid);
+          note(readBy, cid, s.path);
+        }
       }
       for (const cid of s.writes) {
         const cell = cells.get(cid);
-        if (cell && !cell.engine && !isWithin(cell.scope, n.path)) writtenUp.add(cid);
+        if (cell && !cell.engine && !isWithin(cell.scope, n.path)) {
+          writtenUp.add(cid);
+          note(writtenBy, cid, s.path);
+        }
       }
     }
     // the cells written up that the composite declares as its own outputs (a phase's result)
@@ -690,6 +702,9 @@ export function analyzeProcess(process: ParsedProcess): ProcessScopes {
       readFromOutside: [...readFromOutside].sort(),
       writtenUp: [...writtenUp].sort(),
       outputs: [...writtenUp].filter((c) => declaredOut.has(c)).sort(),
+      handedOn: [...writtenUp]
+        .filter((c) => writtenBy.get(c)?.some((w) => readBy.get(c)?.some((r) => r !== w)))
+        .sort(),
     });
   }
 
@@ -878,10 +893,12 @@ export function scopeIssues(scopes: ProcessScopes): BuildIssue[] {
   // D5: a composite groups states that share no cell, or whose contract dwarfs what they share. A cell it
   // declares in its own `outputs` and its leaves write is data it hides too: its phase's result, produced inside
   // and handed on as one (a phase composite), so it counts with the cells it shares, not with those crossing it.
+  // So does a cell one of its leaves writes and another reads, whoever else reads it.
   for (const contract of scopes.contracts) {
     if (contract.path.length === 1) continue;
     const name = contract.path[contract.path.length - 1];
-    const own = new Set(contract.outputs ?? []);
+    const handedOn = (contract.handedOn ?? []).filter((c) => !contract.outputs?.includes(c));
+    const own = new Set([...(contract.outputs ?? []), ...handedOn]);
     const shared = contract.inside.length + own.size;
     const crossing = new Set(
       [...contract.readFromOutside, ...contract.writtenUp].filter((c) => !own.has(c)),
@@ -897,7 +914,7 @@ export function scopeIssues(scopes: ProcessScopes): BuildIssue[] {
       add(
         "D5",
         contract.path,
-        `"${name}" shares ${contract.inside.length} cells inside${own.size ? ` and declares ${own.size} outputs` : ""} and ${crossing} cross it (read from outside or written up): a group this wide hides no data; regroup by shared cells`,
+        `"${name}" shares ${contract.inside.length + handedOn.length} cells inside${contract.outputs?.length ? ` and declares ${contract.outputs.length} outputs` : ""} and ${crossing} cross it (read from outside or written up): a group this wide hides no data; regroup by shared cells`,
         "warning",
       );
     }

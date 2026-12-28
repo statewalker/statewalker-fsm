@@ -1219,6 +1219,16 @@ export function strayRoute(p: Process, r: Route, at: number, event: string): Rou
   };
 }
 
+/** A route whose children do what they do on another. */
+export const withChild = (r: Route, from: Route): Route => ({
+  ...r,
+  name: `${r.name}-${kebab(from.child!.target.step)}`,
+  why: `${r.why}; a child sends \`${from.child!.target.event}\` at \`${from.child!.target.step}\``,
+  child: from.child,
+  none: from.none,
+  insteadOf: [r.name],
+});
+
 /** Whether two routes take the same steps with the same values. */
 export const sameWay = (a: Route, b: Route): boolean => {
   const way = (r: Route) =>

@@ -385,6 +385,72 @@ describe("a spawn's children", () => {
     expect(sent.some((x: string) => /^root\.\d+\/Pace:(isRushed|thrown)$/.test(x))).toBe(true);
   });
 
+  it("open a decision no answer of the parent leads to, and every answer after it has its path", async () => {
+    const m = talkModel();
+    const p = m.processes[0];
+    const bios = p.steps.find((s) => s.id === "Bios")!;
+    bios.spawn!.join.ends = ["given", "refused"];
+    delete bios.spawn!.missing;
+    bios.next = { collected: "Lacking" };
+    // a co-speaker who lets the time pass gives none
+    const ask = m.processes[1].steps[0];
+    ask.answers![1].event = "putOff";
+    ask.deadline = { after: "2d", event: "timeUp", description: "Two days passed.", set: {} };
+    ask.next = { answered: "Publish", putOff: "Ask", timeUp: "refused" };
+    p.steps.push(
+      {
+        id: "Lacking",
+        kind: "decision",
+        src: SRC,
+        description: "See whether every co-speaker gave a bio.",
+        outcome: "Whether a bio is lacking is known.",
+        reads: ["coSpeakers"],
+        branches: [
+          {
+            event: "lacking",
+            description: "The decision found a co-speaker without a bio.",
+            when: 'vars.coSpeakers.exists(s, !(("bios/" + slug(s) + ".md") in shared))',
+          },
+          { event: "allThere", description: "The decision found every bio.", when: "true" },
+        ],
+        next: { lacking: "AskAgain", allThere: "Assemble" },
+      },
+      {
+        id: "AskAgain",
+        kind: "form",
+        role: "chair",
+        src: SRC,
+        description: "Say whether to ask the co-speakers again.",
+        outcome: "The chair said whether to ask again.",
+        form: {
+          kind: "choice",
+          message: "Ask again?",
+          options: [
+            { value: "again", label: "Again" },
+            { value: "without", label: "Without" },
+          ],
+        },
+        answers: [
+          {
+            event: "without",
+            description: "The chair goes on without.",
+            when: { choice: "without" },
+          },
+          { event: "again", description: "The chair asks again.", when: { choice: "again" } },
+          { event: "putOff", declined: true, description: "The chair did not answer." },
+        ],
+        next: { without: "Assemble", again: "Bios", putOff: "AskAgain" },
+      },
+    );
+    const { paths } = await compiled(m);
+    const after = Object.values(paths).filter((x) => x.route?.includes("Lacking:lacking"));
+    const sent = new Set(after.flatMap((x) => x.route.filter((h: string) => /^AskAgain:/.test(h))));
+    expect(sent).toEqual(new Set(["AskAgain:without", "AskAgain:again", "AskAgain:putOff"]));
+    // asked again, the co-speakers answer
+    const again = after.find((x) => x.route.includes("AskAgain:again"));
+    expect(again?.route).toContain("Lacking:allThere");
+  });
+
   it("all end short of the join where the parent counts what came back", async () => {
     const m = orders();
     const [all] = m.processes;

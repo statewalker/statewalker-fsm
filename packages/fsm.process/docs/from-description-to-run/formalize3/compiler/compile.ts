@@ -61,6 +61,7 @@ import {
   setChildCanFail,
   setDecides,
   strayRoute,
+  withChild,
 } from "./routes.ts";
 import { validateSchema } from "./schema-check.ts";
 import { timersOf } from "./short.ts";
@@ -269,16 +270,36 @@ export async function compile(
     if (back && !strays.some((y) => sameWay(y, back))) strays.push(back);
   }
   // a way followed may stray again at a later decision
-  for (let round = 0, next = strays; next.length && round < 4; round++) {
-    const more = generatePaths(m, root, decide, next);
-    const again = simulate(engine, m, raw, more.paths);
-    proposed.paths.push(...more.paths);
-    proposed.routes.push(...next);
-    sim.kept.push(...again.kept);
-    sim.notes.push(...again.notes);
-    sim.findings.push(...again.findings.filter((f) => !sim.findings.includes(f)));
-    next = again.strayed.flatMap(follow);
-  }
+  const playAll = (routes: typeof strays) => {
+    for (let round = 0, next = routes; next.length && round < 4; round++) {
+      const more = generatePaths(m, root, decide, next);
+      const again = simulate(engine, m, raw, more.paths);
+      proposed.paths.push(...more.paths);
+      proposed.routes.push(...next);
+      sim.kept.push(...again.kept);
+      sim.notes.push(...again.notes);
+      sim.findings.push(...again.findings.filter((f) => !sim.findings.includes(f)));
+      next = again.strayed.flatMap(follow);
+    }
+  };
+  playAll(strays);
+  // a way no answer of this process opens, but a child does (a team that did not confirm in time): with that child
+  const lent = sim.strayed.flatMap((x) => {
+    const r = proposed.routes.find((y) => y.name === x.path)!;
+    const wanted = `${root.name}/${x.step}:${r.hops[x.at].e.event}`;
+    if (r.child) return [];
+    const by = sim.kept.find((g) => {
+      const child = proposed.routes.find((y) => y.name === g.name)?.child;
+      return (
+        child &&
+        g.went?.includes(wanted) &&
+        r.hops.slice(0, x.at).some((h) => h.e.step === child.step)
+      );
+    });
+    const from = proposed.routes.find((y) => y.name === by?.name);
+    return from ? [withChild(r, from)] : [];
+  });
+  playAll(lent);
   // the way the example parameters themselves lead: each replay tells the next decision, until all agree
   const sent: Record<string, string> = {};
   let given: GenPath | undefined;

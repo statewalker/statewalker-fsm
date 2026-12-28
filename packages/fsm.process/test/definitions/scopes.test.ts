@@ -135,6 +135,38 @@ describe("scope rules", () => {
     ]);
   });
 
+  it("D5: a cell one leaf of a group writes and another reads is shared, whoever else reads it", () => {
+    const group = (states: Record<string, unknown>[]) => ({
+      "P/process.json": json({ name: "P", version: 1, description: "A test." }),
+      "P/process.fsm.json": json({
+        key: "P",
+        cells: { variables: [{ name: "x" }] },
+        transitions: [
+          ["", "*", "G"],
+          ["G", "done", "B"],
+          ["B", "done", ""],
+        ],
+        states: [
+          {
+            key: "G",
+            transitions: [
+              ["", "*", "A"],
+              ["A", "done", "C"],
+              ["C", "done", ""],
+            ],
+            states,
+            events: { done: "Done." },
+          },
+          reader,
+        ],
+      }),
+    });
+    expect(issues(group([writer, { ...reader, key: "C" }]))).toEqual([]);
+    expect(issues(group([writer, { ...writer, key: "C" }]))).toContain(
+      'warning D5 P/G: "G" groups states that share no cell (1 cross it): ungroup them, or group the states that share data',
+    );
+  });
+
   it("D5: a phase composite that declares the outputs its leaves write hides them; one declaring nothing does not", () => {
     const phase = (declared: Record<string, unknown>) => ({
       "P/process.json": json({ name: "P", version: 1, description: "A test." }),
