@@ -39,7 +39,7 @@ The LLM writes **one model, once**, in one session that sees the whole source; c
 
 ```sh
 F=packages/fsm.process/docs/from-description-to-run/formalize3
-node $F/formalize.mjs <source.md> <target> [--no-trial] [--no-review] [--light]   # prints the owner's questions, if any, and stops
+node $F/formalize.mjs <source.md> <target> [--no-trial] [--no-review] [--no-interview] [--light]   # prints the owner's questions, if any, and stops
 node $F/formalize.mjs <source.md> <target> --answers a.txt  # `<id>: <answer>` lines; empty: every default
 ```
 
@@ -69,6 +69,12 @@ The compiler reads only the model (and the skill's fixed stand-in player, copied
 
 A finding the writer judges wrong is a departure with `finding: "<id>"`: it is not sent again, and stays in the list as contested. `check: ok` means nothing is left for the writer or the compiler.
 
+## How the model is written
+
+1. **Interview** (`--no-interview` leaves it out): the writer reads the source and asks its owner, once, up to twelve questions that change where a run goes or how it ends, each with a recommended answer. The answers hold as the source does.
+2. **Storylines and scenes:** `plots.json` holds the life of each aspect on its own, then the scenes that move several at once, each with a contract. `kit/plots.mjs` plays every order of the scenes.
+3. **The inside of each scene**, one after another, in `model.json`. `kit/held.mjs` holds the model to its scenes.
+
 ## Goals and acceptance criteria
 
 The process, each phase, each form and each agent step has a `goal` (what it is for) and `acceptance`: facts that must hold, each with the step that proves it (`by`). For the steps code does, the outcome is the criterion. All of it stands in the compiled chart (`goal`, `acceptance`), in the agents' prompts ("When it is done") and in MAPPING.md. A finding for the writer: a stage without them, an agent's word for its own work, a proof that is not there, a route to a successful end that passes the proving step of a process's criterion by. RESULT.md lists the criteria nothing proves (`by: "none"`).
@@ -83,7 +89,7 @@ A library that passes its checks is read by three readers who did not write it, 
 
 Most grave faults lie between two states or processes, each right by itself. On three first drafts with 51 real faults, 12 of them grave, these readers found 32 and 11, with 14 false alarms; readers of one process each against its contract found 24 and 6, with 34 (one run each, judged by one strong reader). A library too large for one reader would need the latter again.
 
-- **critical** findings, and any with a **simple** fix, go to the writer at once, in one round with whatever the checks left; the rest is listed in RESULT.md, each worth an issue. A finding that quotes words the source does not have is dropped.
+- **critical** and **high** findings, and any with a **simple** fix, go to the writer at once, in one round with whatever the checks left; the rest is listed in RESULT.md, each worth an issue. A finding that quotes words the source does not have is dropped.
 - At most two reviews (`maxReviews`); in the second only the readers who sent something back read again, with what they sent, what the writer contests and what changed.
 - `--light`: the writer hands in a draft that compiles after two full checks, and fixes what the checks and the review found together.
 

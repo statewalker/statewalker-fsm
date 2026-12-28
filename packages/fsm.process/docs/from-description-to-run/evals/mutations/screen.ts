@@ -115,7 +115,13 @@ process.stdout.write(r.stdout + r.stderr); process.exit(r.status ?? 1);
     const kit = Object.entries({ ...files, ...next }).filter(([, t]) => t !== null);
     const asked = Object.fromEntries(kit) as Record<string, string>;
     for (const x of ["seams.mjs", "cast.mjs", "plots.mjs", "grown.mjs", "held.mjs"])
-      asked[`kit/${x}`] = readFileSync(join(process.env.MUTATIONS_DIR!, x), "utf8");
+      asked[`kit/${x}`] = readFileSync(
+        join(
+          process.env.MUTATIONS_DIR!,
+          existsSync(join(process.env.MUTATIONS_DIR!, x)) ? x : `../../formalize3/writer/${x}`,
+        ),
+        "utf8",
+      );
     // a block alone: compiled by the version under test
     asked["kit/scene.mjs"] =
       `// Checks one scene alone: scene.mjs <id>, in the folder of contracts.json.

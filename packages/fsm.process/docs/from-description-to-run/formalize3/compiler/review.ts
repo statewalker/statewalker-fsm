@@ -4,8 +4,8 @@
 //   words     what people say: requests, answers, reasons, refusals
 //   bounds    what is promised or bounded: limits, deadlines, orders, exceptions
 //   results   what the work finds or makes: documents, decisions, records, messages
-// Most grave faults lie between two states or processes, each right by itself. Critical findings and those with a simple
-// fix go to the writer at once, the rest is listed in RESULT.md.
+// Most grave faults lie between two states or processes, each right by itself. Critical and high findings and those with a
+// simple fix go to the writer at once, the rest is listed in RESULT.md.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Json, Model } from "./model.ts";
@@ -153,7 +153,7 @@ export function sorted(
       .map(plain)
       .filter(Boolean);
     if (!parts.every((x) => has.includes(x))) out.unfounded.push(f);
-    else if (f.severity === "critical" || f.simple) out.fix.push(f);
+    else if (["critical", "high"].includes(f.severity) || f.simple) out.fix.push(f);
     else out.open.push(f);
   }
   return out;

@@ -1,4 +1,4 @@
-// formalize.mjs <source.md> <target> [--no-trial] [--no-review] [--light] [--home <dir>] [--answers <file>] runs this file: the host of the Formalize3 process. Its model writer is the claude CLI, in one conversation over the run
+// formalize.mjs <source.md> <target> [--no-trial] [--no-review] [--no-interview] [--light] [--home <dir>] [--answers <file>] runs this file: the host of the Formalize3 process. Its model writer is the claude CLI, in one conversation over the run
 // (`agent.session`); its code states (`agent.adapter: "code"`) are the functions below, over the compiler and
 // check.sh. A run stops when it asks the owner: its questions are printed, and the same command with
 // `--answers <file>` (`<id>: <answer>` lines, empty for the defaults) goes on. So does the same command after an
@@ -50,6 +50,8 @@ export type FormalizeOptions = {
   trial?: boolean;
   /** Whether a library that passes its checks is reviewed against the source by a new conversation (default: true). */
   review?: boolean;
+  /** Whether the owner is interviewed before anything is written (default: true). */
+  interview?: boolean;
   /** Whether the writer hands in a draft that compiles, and fixes the rest with the review's findings (default: false). */
   light?: boolean;
   /** Answers a round of questions: `<id>: <answer>` lines, "" for the defaults; undefined stops the run there. */
@@ -144,6 +146,7 @@ function codeStates(opts: {
         ["model.schema.json", "model.schema.json"],
         ["examples/talk/source.md", "talk/source.md"],
         ["examples/talk/model.json", "talk/model.json"],
+        ...["plots", "seams", "held"].map((x) => [`writer/${x}.mjs`, `${x}.mjs`]),
       ])
         await write(call, `kit/${to}`, await readFile(join(HERE, from), "utf8"));
       // a draft for each folder it is run in: the writer checks copies of the model at once
@@ -347,6 +350,7 @@ export async function formalize(options: FormalizeOptions): Promise<Formalized> 
           target,
           trial: options.trial ?? true,
           review: options.review ?? true,
+          interview: options.interview ?? true,
           light: options.light ?? false,
         },
       });
@@ -378,11 +382,12 @@ export async function main(args: string[]) {
   const answers = take("--answers", true);
   const trial = take("--no-trial") === undefined;
   const review = take("--no-review") === undefined;
+  const interview = take("--no-interview") === undefined;
   const light = take("--light") !== undefined;
   const [source, target] = args;
   if (!target) {
     console.log(
-      "usage: formalize.mjs <source.md> <target> [--no-trial] [--no-review] [--light] [--home <dir>] [--answers <file>]",
+      "usage: formalize.mjs <source.md> <target> [--no-trial] [--no-review] [--no-interview] [--light] [--home <dir>] [--answers <file>]",
     );
     process.exit(2);
   }
@@ -392,6 +397,7 @@ export async function main(args: string[]) {
     target,
     trial,
     review,
+    interview,
     light,
     ...(home ? { home } : {}),
     // one round's answers: a later round stops the run again

@@ -87,7 +87,16 @@
   },
   "transitions": [
     ["", "*", "Read"],
+    ["Read", "toInterview", "Interview"],
     ["Read", "ready", "Model"],
+    ["Interview", "asked", "Settle"],
+    ["Interview", "clear", "Model"],
+    ["Interview", "revise", "Interview"],
+    ["Interview", "checkFailed", "Model"],
+    ["Interview", "failed", ""],
+    ["Settle", "answered", "Model"],
+    ["Settle", "defaults", "Model"],
+    ["Settle", "cancelled", ""],
     ["Read", "unreadable", ""],
     ["Read", "failed", ""],
     ["Model", "modelled", "Compile"],
@@ -173,6 +182,21 @@
             "path": "kit/talk/model.json",
             "description": "The example's model.",
             "required": false
+          },
+          {
+            "path": "kit/plots.mjs",
+            "description": "The storylines' check.",
+            "required": false
+          },
+          {
+            "path": "kit/seams.mjs",
+            "description": "What it shares with others.",
+            "required": false
+          },
+          {
+            "path": "kit/held.mjs",
+            "description": "The check that the model keeps its scenes.",
+            "required": false
           }
         ],
         "variables": [
@@ -189,6 +213,11 @@
       },
       "events": [
         {
+          "event": "toInterview",
+          "description": "The source and the kit are in the run, and the owner can be asked.",
+          "when": "outputs.event == \"ready\" && params.interview"
+        },
+        {
           "event": "ready",
           "description": "The source and the kit are in the run.",
           "when": "outputs.event == \"ready\""
@@ -201,8 +230,137 @@
       ]
     },
     {
+      "key": "Interview",
+      "description": "Ask the owner what the source leaves open and a run depends on, before anything is written.",
+      "outcome": "questions.json holds up to twelve questions, each with the answer the writer recommends, or none when the source settles every route.",
+      "goal": "The writer models the process as its owner means it, instead of guessing and changing it later.",
+      "acceptance": [
+        {
+          "says": "Each question changes what happens in some case and names a recommended answer.",
+          "provenBy": "Formalize3/Settle",
+          "how": "the owner judges it at Settle"
+        }
+      ],
+      "roles": ["model writer"],
+      "inputs": {
+        "files": [
+          {
+            "path": "source.md",
+            "description": "The written process, word for word."
+          }
+        ]
+      },
+      "agent": {
+        "tools": ["Read", "Write"],
+        "session": "writer",
+        "timeout": 1200000
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "questions.json",
+            "description": "This round's questions to the owner: id, question, options, default, src.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "asked",
+            "description": "How many questions questions.json holds; 0 when the source settles every route.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 12
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "asked",
+          "description": "The owner has questions to answer.",
+          "when": "outputs.asked > 0 && \"questions.json\" in files && parse(files[\"questions.json\"]).all(q, has(q.id) && has(q.question) && has(q.default))",
+          "message": "questions.json must hold the array of the questions, each with id, question and default."
+        },
+        {
+          "event": "clear",
+          "description": "The source settles every route.",
+          "when": "outputs.asked == 0"
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "checkFailed"
+      }
+    },
+    {
+      "key": "Settle",
+      "description": "The owner answers the interview.",
+      "outcome": "answers holds the owner's answers, or the writer's defaults stand.",
+      "roles": ["process owner"],
+      "inputs": {
+        "files": [
+          {
+            "path": "questions.json",
+            "description": "This round's questions to the owner: id, question, options, default, src."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "answers",
+            "description": "The owner's answers, one line per question: `<id>: <answer>`.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "questions": {
+          "kind": "questions",
+          "message": "Before the process is modelled, settle these. A question left out keeps its default:\n\n${join(parse(files[\"questions.json\"]).map(q, \"**\" + q.id + \"**: \" + q.question + (has(q.options) ? \" Options: \" + join(q.options, \"; \") + \".\" : \"\") + (has(q.default) ? \" Default: \" + q.default : \"\")), \"\\n\\n\")}",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "answers": {
+                "type": "string",
+                "title": "Answers",
+                "description": "One line per question, `<id>: <answer>`. A question left out keeps its default; leave the field empty to keep them all."
+              }
+            }
+          },
+          "addressee": {
+            "kinds": ["person"]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "answered",
+          "description": "The owner answered.",
+          "when": "forms.questions.status == \"answered\" && has(forms.questions.value.answers) && trim(forms.questions.value.answers) != \"\"",
+          "set": {
+            "answers": "forms.questions.value.answers"
+          }
+        },
+        {
+          "event": "defaults",
+          "description": "The owner leaves every question to its default.",
+          "when": "forms.questions.status == \"answered\""
+        },
+        {
+          "event": "cancelled",
+          "description": "The owner gives the work up.",
+          "when": "forms.questions.status in [\"declined\", \"expired\"]"
+        }
+      ]
+    },
+    {
       "key": "Model",
-      "description": "Write the model of the process the source describes, and what the source leaves open.",
+      "description": "Write the storylines of the process, the scenes that join them, and the model scene by scene.",
       "outcome": "model.json models every sentence of the source, as a step, a route, an end or a note, and passes the model's check.",
       "roles": ["model writer"],
       "inputs": {
@@ -210,6 +368,21 @@
           {
             "path": "source.md",
             "description": "The written process, word for word."
+          },
+          {
+            "path": "questions.json",
+            "description": "This round's questions to the owner: id, question, options, default, src.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "answers",
+            "description": "The owner's answers, one line per question: `<id>: <answer>`.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
           }
         ]
       },
@@ -223,6 +396,11 @@
           {
             "path": "model.json",
             "description": "The intermediate model of the process, valid against kit/model.schema.json."
+          },
+          {
+            "path": "plots.json",
+            "description": "The storylines and the scenes the model was written from.",
+            "required": false
           }
         ],
         "variables": [

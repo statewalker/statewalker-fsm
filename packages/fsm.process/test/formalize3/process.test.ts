@@ -111,6 +111,7 @@ describe("Formalize3", () => {
       source,
       target,
       trial: false,
+      interview: false,
       review: false,
       writer: writer([asked, talk()], said),
       commands,
@@ -132,6 +133,7 @@ describe("Formalize3", () => {
       source,
       target: join(dir, "t"),
       review: false,
+      interview: false,
       writer: writer([small()], said),
       commands: {
         check: checked("FAIL       accepted (ended rejected)", "PASS       accepted (accepted)"),
@@ -163,7 +165,8 @@ describe("Formalize3", () => {
       const findings = [
         { ...finding, source: "The chair reads the proposal" },
         { ...finding, source: "The chair sings the proposal" },
-        { ...finding, severity: "high", source: "" },
+        { ...finding, severity: "high", source: "", text: "z" },
+        { ...finding, severity: "medium", source: "" },
       ];
       return {
         outputs: { findings: kind === "words" && seen.words.length === 1 ? findings : [] },
@@ -174,13 +177,14 @@ describe("Formalize3", () => {
       source,
       target,
       trial: false,
+      interview: false,
       writer: scriptedAdapter({ standIns: { ...plays([talk()], said), Judge } }),
       commands: { check: checked("PASS       accepted (accepted)") },
     });
     expect(out.end).toBe("formalized");
     expect(said.map((s) => s.state)).toEqual(["Model", "Fix"]);
     expect(String(said[1]?.findings).trim()).toBe(
-      '[review:1.words.1] critical, Talk/Chair: x The source: "The chair reads the proposal". Suggested: y',
+      '[review:1.words.1] critical, Talk/Chair: x The source: "The chair reads the proposal". Suggested: y\n[review:1.words.2] high, Talk/Chair: z Suggested: y',
     );
     // the two who found nothing are not asked again
     expect(seen.other).toHaveLength(2);
@@ -194,7 +198,44 @@ describe("Formalize3", () => {
     expect(first).not.toContain("What the last review sent back");
     expect(again).toContain(".1] critical, Talk/Chair: x");
     const result = readFileSync(join(target, "RESULT.md"), "utf8");
-    expect(result).toContain("| 1 | words | 1 | 1 | 1 |");
+    expect(result).toContain("| 1 | words | 2 | 1 | 1 |");
+  });
+
+  it("interviews the owner in the writer's conversation before the model is written", async () => {
+    const said: Said[] = [];
+    let given: unknown;
+    const { Model, ...rest } = plays([talk()], said);
+    const opts = {
+      source,
+      target: join(dir, "t"),
+      trial: false,
+      review: false,
+      writer: scriptedAdapter({
+        standIns: {
+          ...rest,
+          Interview: async (call: AgentCall) => {
+            expect(call.agent.session).toBe("writer");
+            const asked = [{ id: "i1", question: "Who decides?", default: "the chair" }];
+            await call.files.write("/questions.json", [
+              new TextEncoder().encode(JSON.stringify(asked)),
+            ]);
+            return { outputs: { asked: 1 } };
+          },
+          Model: async (call: AgentCall) => {
+            given = call.inputs.answers;
+            expect(await call.files.exists("/questions.json")).toBe(true);
+            return Model(call);
+          },
+        },
+      }),
+      commands: { check: checked("PASS       accepted (accepted)") },
+    };
+    const first = await formalize(opts);
+    expect(first.end).toBe("waiting");
+    expect(first.questions?.map((q) => q.id)).toEqual(["i1"]);
+    const out = await formalize({ ...opts, answer: async () => "i1: the speaker" });
+    expect(out.end).toBe("formalized");
+    expect(given).toBe("i1: the speaker");
   });
 
   it("sends a model that does not compile back at most twice, then ends unverified", async () => {
@@ -205,6 +246,7 @@ describe("Formalize3", () => {
       source,
       target: join(dir, "t"),
       trial: false,
+      interview: false,
       writer: writer([bad], said),
     });
     expect(out.end).toBe("unverified");
