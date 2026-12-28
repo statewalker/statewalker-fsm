@@ -4,9 +4,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { readAhead } from "../../docs/from-description-to-run/formalize3/compiler/children.ts";
 import { realPath } from "../../docs/from-description-to-run/formalize3/compiler/compile.ts";
 import { completeness } from "../../docs/from-description-to-run/formalize3/compiler/completeness.ts";
-import type { Json, Model } from "../../docs/from-description-to-run/formalize3/compiler/model.ts";
+import type {
+  Json,
+  Model,
+  Process,
+} from "../../docs/from-description-to-run/formalize3/compiler/model.ts";
 import { compiled, dropCache, talkModel } from "./helpers.ts";
 
 afterAll(dropCache);
@@ -175,6 +180,58 @@ function orders(): Model {
     ],
   } as unknown as Model;
 }
+
+describe("what tells two states of a child apart", () => {
+  const cell = (name: string) => ({
+    name,
+    kind: "var",
+    schema: { type: "string" },
+    description: name,
+  });
+  const p = {
+    name: "Job",
+    cells: ["verdict", "copied", "note", "log", "early"].map(cell),
+    steps: [
+      {
+        id: "First",
+        kind: "decision",
+        branches: [{ event: "go", when: "true" }],
+        next: { go: "Copy" },
+      },
+      {
+        id: "Copy",
+        kind: "decision",
+        branches: [{ event: "copy", when: "true" }],
+        next: { copy: "Judge" },
+      },
+      {
+        id: "Judge",
+        kind: "decision",
+        branches: [{ event: "done", when: "true" }],
+        next: { done: "done" },
+      },
+    ],
+    ends: [{ event: "done" }],
+  } as unknown as Process;
+  const rules: Record<string, object[]> = {
+    First: [{ when: "vars.early == 'x'" }],
+    Copy: [{ when: "true", set: { copied: "vars.verdict", log: "vars.log + vars.note" } }],
+    Judge: [{ when: "vars.copied == 'ok'", reason: "vars.note" }],
+  };
+  const tables = (_: string, step: string) => ({ says: { rules: rules[step] } });
+
+  it("is what a rule ahead decides on, or is set from, and no text passed on", () => {
+    expect([...readAhead(tables, p, "Copy").read].sort()).toEqual(["copied", "verdict"]);
+    expect([...readAhead(tables, p, "First").read].sort()).toEqual(["copied", "early", "verdict"]);
+  });
+
+  it("is refused where the rules' text is missing: every value would count for nothing", () => {
+    const bare = () => ({ rules: [() => true] });
+    expect(() => readAhead(bare, p, "First")).toThrow(
+      "Job/First: its rules came without their text",
+    );
+  });
+});
 
 describe("a spawn's children", () => {
   it("give the parent the event their ends lead to", async () => {

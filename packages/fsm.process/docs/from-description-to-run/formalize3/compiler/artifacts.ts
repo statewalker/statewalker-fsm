@@ -132,7 +132,7 @@ export function promptOf(m: Model, p: Process, s: Step): string {
   for (const r of sys)
     lines.push(
       "",
-      `${r.description.trim().replace(/\.$/, "")} is reached with the \`${r.fake!.tool}\` command (Bash).`,
+      `Reach the ${r.id} with the \`${r.fake!.tool}\` command (Bash). ${r.description.trim()}`,
     );
   return `${lines.join("\n").trim()}\n`;
 }
@@ -248,6 +248,14 @@ function isFolder(m: Model, p: Process, name: string, seen = new Set<string>()):
     }),
   );
 }
+const folders = new WeakMap<Process, Map<string, boolean>>();
+/** `isFolder`, asked once for each parameter: a replay asks it at every step it tries. */
+function folderOf(m: Model, p: Process, name: string): boolean {
+  if (!folders.has(p)) folders.set(p, new Map());
+  const had = folders.get(p)!;
+  if (!had.has(name)) had.set(name, isFolder(m, p, name));
+  return had.get(name)!;
+}
 /** What a stand-in plays where no path says otherwise. */
 export const defaultRow = (m: Model, p: Process, s: Step): Row => {
   const row = outcomeRow(p, s, s.outcomes![0].event, "{{visit}}");
@@ -324,7 +332,7 @@ export function givenTo(
   for (const name of (s.reads ?? []).map((r) => r.replace(/\?$/, ""))) {
     const file = cellOf(p, name)?.kind === "file";
     const v = file ? now.files[name] : now.vars[name];
-    if (same(v) && !isFolder(m, p, name)) out[file ? `file:${name}` : name] = brief(plain(v));
+    if (same(v) && !folderOf(m, p, name)) out[file ? `file:${name}` : name] = brief(plain(v));
   }
   if (now.reason && same(now.reason)) out.reason = brief(now.reason);
   return out;

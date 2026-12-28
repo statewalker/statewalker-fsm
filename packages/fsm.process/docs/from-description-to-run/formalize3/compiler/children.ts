@@ -137,7 +137,8 @@ export function playChildren(
         (r.attempt === undefined || r.attempt === visit) &&
         (r.when?.instance === undefined || r.when.instance === id),
     );
-    return fill(hit ?? defaultRow(m, p, s), visit, st.vars);
+    if (!hit && !plays.has(s)) plays.set(s, defaultRow(m, p, s));
+    return fill(hit ?? plays.get(s), visit, st.vars);
   };
 
   /** The states one step leads to from `st0`, each with its price; an end closes the walk. */
@@ -413,21 +414,46 @@ export function playChildren(
   function search(p: Process, start: Found, goal: Goal, id: string): Found | undefined {
     const { target, failAgent, spendRounds } = goal;
     // the rows of the path change only between the children of the root
-    const key = JSON.stringify([
-      p.name,
-      id,
-      start.vars,
-      start.shared,
+    const wanted = [
       p.ends.map((e) => goal.ends(e.event)),
       ENGINE_EVENTS.map(goal.ends),
       target,
       failAgent,
       spendRounds,
-    ]);
+    ];
+    const key = JSON.stringify([p.name, id, start.vars, start.shared, wanted]);
     if (known.has(key)) return known.get(key);
+    // what one child cannot do, another cannot that differs only in what decides nothing, or in its number where no
+    // row is for one instance alone
+    const one = [...spawnsOf(m, p.name)].some((x) =>
+      Object.values(g.rows[x] ?? {}).some((rows) => rows.some((r) => r.when?.instance)),
+    );
+    const none = JSON.stringify(["none", p.name, one ? id : "", sameAs(p, start), wanted]);
+    if (known.has(none)) return undefined;
     const hit = searched(p, start, goal, id);
-    known.set(key, hit);
+    known.set(hit ? key : none, hit);
     return hit;
+  }
+
+  /**
+   * A state as the search tells it from others: by the values the rules of the steps ahead decide on, by which of the
+   * others are there at all, and by the steps still ahead that were visited. What no rule ahead reads only makes
+   * more ways that end alike.
+   */
+  function sameAs(p: Process, st: Found): string {
+    const { read, ahead, shared } = readAhead(tables, p, st.step);
+    const cells = (x: Json) =>
+      Object.keys(x)
+        .sort()
+        .map((k) => (read.has(k) ? [k, x[k]] : k));
+    return JSON.stringify([
+      st.step,
+      cells(st.vars),
+      cells(st.files),
+      shared ? st.shared : Object.keys(st.shared).sort(),
+      Object.entries(st.visits).filter(([k]) => ahead.has(k)),
+      st.taken,
+    ]);
   }
 
   function searched(p: Process, start: Found, goal: Goal, id: string): Found | undefined {
@@ -461,7 +487,7 @@ export function playChildren(
       const [{ st, cost }] = open.splice(at, 1);
       if (st.end) return st;
       if ((st.visits[st.step] ?? 0) >= most) continue;
-      const key = JSON.stringify([st.step, st.vars, st.files, st.shared, st.visits, st.taken]);
+      const key = sameAs(p, st);
       if (seen.has(key)) continue;
       seen.add(key);
       for (const nx of expand(p, st, goal, id)) {
@@ -578,6 +604,59 @@ export function playChildren(
     }
   }
   return { children: out as Child[], shared, emitted, given };
+}
+
+type Ahead = { read: Set<string>; ahead: Set<string>; shared: boolean };
+/** The default row of each agent step: `fill` copies it. */
+const plays = new WeakMap<Step, Row>();
+const aheadOf = new WeakMap<Tables, Map<string, Ahead>>();
+/**
+ * The steps from `step` on, and the cells whose values decide what they send: those a rule's condition or a spawn
+ * reads, and those a cell so read is set from. What a rule only passes on as text (a report, a reason) decides nothing.
+ */
+export function readAhead(tables: Tables, p: Process, step: string): Ahead {
+  if (!aheadOf.has(tables)) aheadOf.set(tables, new Map());
+  const memo = aheadOf.get(tables)!;
+  const key = `${p.name}/${step}`;
+  const had = memo.get(key);
+  if (had) return had;
+  const ahead = new Set<string>([step]);
+  for (const id of ahead)
+    for (const e of movesOf(p, stepOf(p, id)!)) {
+      const to = e.to && entryStep(p, e.to);
+      if (to) ahead.add(to);
+    }
+  const names = [...(p.cells ?? []), ...(p.parameters ?? [])].map((c) => c.name);
+  const named = (text: string) =>
+    names.filter((n) =>
+      new RegExp(
+        `(?<![\\w.-])(?:(?:vars|params|outputs)\\.)?${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`,
+      ).test(text),
+    );
+  const read = new Set<string>();
+  const sets: [string, string[]][] = [];
+  let shared = false;
+  for (const id of ahead) {
+    const table = tables(p.name, id);
+    if (!table) continue;
+    const says = table.says;
+    if (!says) throw new Error(`${p.name}/${id}: its rules came without their text`);
+    const texts = [
+      ...(says.rules ?? []).map((r: Json) => String(r.when ?? "")),
+      JSON.stringify(says.spawn ?? ""),
+    ];
+    for (const n of texts.flatMap(named)) read.add(n);
+    for (const r of says.rules ?? [])
+      for (const [cell, x] of Object.entries(r.set ?? {})) sets.push([cell, named(String(x))]);
+    if (/\bshared\b/.test(JSON.stringify(says))) shared = true;
+  }
+  for (let size = -1; size !== read.size; ) {
+    size = read.size;
+    for (const [cell, from] of sets) if (read.has(cell)) for (const n of from) read.add(n);
+  }
+  const out = { read, ahead, shared };
+  memo.set(key, out);
+  return out;
 }
 
 /** Every step a child and its own children took. */

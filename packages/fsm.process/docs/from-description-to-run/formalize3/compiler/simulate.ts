@@ -119,7 +119,8 @@ function tablesOf(engine: Json, raw: Lib) {
         variables: chartVariableSchemas(chart),
         constants: chart.constants,
       });
-      if (table) tables[k] = table;
+      // the compiled table holds functions: what its rules read is told by their text
+      if (table) tables[k] = { ...table, says: { rules: leaf.table, spawn: leaf.spawn } };
     }
     out[name] = { leaves, tables };
   }
@@ -219,6 +220,7 @@ export function simulate(
   const manifest = raw[root.name].manifest;
   const all = tablesOf(engine, raw);
   const { leaves, tables } = all[root.name];
+  const tableOf = (p: string, s: string) => all[p]?.tables[s];
   const defaults = Object.fromEntries(
     Object.entries(manifest.parameters?.properties ?? {})
       .map(([k, v]: [string, Json]) => [k, v.default])
@@ -361,16 +363,7 @@ export function simulate(
           broken = `${ps.step}: the spawn fails`;
           break;
         }
-        const played = playChildren(
-          engine,
-          (p, s) => all[p]?.tables[s],
-          m,
-          g,
-          ps,
-          plan.spawns,
-          shared,
-          spawned + 1,
-        );
+        const played = playChildren(engine, tableOf, m, g, ps, plan.spawns, shared, spawned + 1);
         if (played.stuck) {
           broken = `${ps.step}: ${played.stuck}`;
           break;
