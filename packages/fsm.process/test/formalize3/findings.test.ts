@@ -228,13 +228,18 @@ describe("the findings", () => {
     expect(to(findingsOf(talkModel(), { ...CLEAN, summary: "" }, []), "compiler").length).toBe(1);
   });
 
-  it("the writer contests are kept out of the next round, and named", () => {
+  it("the writer contests are kept out of the next round, and named: a failing path stays open", () => {
     const m = talkModel();
     const fail: Logs = { ...CLEAN, summary: "FAIL       late (expected late, got failed)" };
     m.departures = [{ what: "late", why: "the check misreads it", finding: "path:late" }];
     const fs = findingsOf(m, fail, []);
     expect(writerText(fs)).toBe("");
-    expect(fs[0]).toMatchObject({ to: "note", contested: "the check misreads it" });
+    // a right model with a path that fails is the compiler's fault: the run must not end as proven
+    expect(fs[0]).toMatchObject({ to: "compiler", contested: "the check misreads it" });
+    const other = findingsOf(m, { ...fail, summary: "RULE  NO CASE     Talk/Edit: x" }, []);
+    m.departures = [{ what: "x", why: "the check misreads it", finding: other[0].id }];
+    const kept = findingsOf(m, { ...fail, summary: "RULE  NO CASE     Talk/Edit: x" }, []);
+    expect(kept[0]).toMatchObject({ to: "note", contested: "the check misreads it" });
   });
 });
 

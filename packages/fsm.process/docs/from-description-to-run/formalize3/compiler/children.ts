@@ -318,7 +318,14 @@ export function playChildren(
         files: { ...st.files, ...(bad.files ?? {}) },
         given: { ...st.given, [`${id}/${s.id}#${visit}`]: givenTo(m, p, s, st) },
       };
-      if (wanted === "revise") go("revise", { ...kept, emitted: [...st.emitted, emit(bad)] });
+      // and tells the next visit, or the next step, what was wrong with it
+      const refused = () =>
+        String(
+          evaluateTable(table, base({ vars: kept.vars, files: kept.files })).proposal?.facts
+            ?.reason ?? "",
+        );
+      if (wanted === "revise")
+        go("revise", { ...kept, emitted: [...st.emitted, emit(bad)] }, 0, refused());
       if (wanted === "checkFailed" || goal.spendRounds) {
         const rounds = s.rounds ?? 3;
         const spent = Array.from({ length: rounds }, (_, i) => emit(bad, visit + i));
@@ -330,6 +337,7 @@ export function playChildren(
             visits: { ...st.visits, [s.id]: visit + rounds - 1 },
           },
           2 * WRITTEN_ROW,
+          refused(),
         );
       }
       for (const o of s.outcomes ?? []) {

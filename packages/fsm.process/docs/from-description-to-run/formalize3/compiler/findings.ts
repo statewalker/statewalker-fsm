@@ -131,7 +131,8 @@ export function findingsOf(m: Model, logs: Logs, items: Item[] = completeness(m)
   for (const f of out) {
     const because = contested.get(f.id);
     if (f.to !== "writer" || because === undefined) continue;
-    f.to = "note";
+    // a path that fails is a fact: where the model is right, the compiler is wrong, and nothing is proven
+    f.to = f.rule === "path" ? "compiler" : "note";
     f.contested = because;
   }
   return out;

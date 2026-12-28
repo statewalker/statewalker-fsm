@@ -608,6 +608,7 @@ describe("a spawn's children", () => {
     const first = fix.outcomes?.[0];
     if (!first) throw new Error("no outcome");
     first.check = 'outputs.text != "?"';
+    first.message = "Write a text.";
     first.counterExample = { text: "?", state: "bad" };
     const out = await compiled(m);
     expect(out.problems).toEqual([]);
@@ -619,6 +620,13 @@ describe("a spawn's children", () => {
         .map(([, v]) => (v as Json).state),
     );
     expect(second).toContain("bad");
+    // and what was wrong with it
+    const why = back.flatMap(([, x]) =>
+      Object.entries(x)
+        .filter(([k]) => k.endsWith("/Fix#2"))
+        .map(([, v]) => (v as Json).reason),
+    );
+    expect(why).toContain("Write a text.");
   });
 
   it("and the root's agents fail a path that hands them anything but what was made", async () => {
