@@ -35,6 +35,9 @@
 # (no form open, no job running, no timer armed on its active states: trace.mjs waits; NOT ENDED: waits on nothing: <state>,
 # inspect's lines indented below it in the summary). FSM_CLI: the CLI, when the script is
 # copied (a CLI run from source is bundled once, into <work>/.home/_cli). CHECK_JOBS: paths run at once (the CPUs less one).
+# Scripted paths run many at once in one process first (batch.mjs, about seven times faster), which only ever says PASS; a path
+# it leaves (another end, a check that fails, 4 quiet seconds) runs again on its own, so every other verdict comes from
+# there. logs/check/batch.log says which were left. CHECK_BATCH=0: every path on its own from the start.
 # Flags go in any position (check.sh <work> --static is check.sh --static <work>); an unknown --flag is a usage error (exit 2).
 # CHECK_FROM_STAGE=1: a Formalize stage's call: 1 or 2 named paths (else REFUSED, exit 2), CHECK_LIMIT 30 by default.
 set -u
@@ -213,8 +216,13 @@ flush() { local r; while [ "$printed" -lt ${#files[@]} ]; do
     r="$logs/$(basename "${files[$printed]}" .json).result"
     [ -f "$r.done" ] || break
     cat "$r"; grep -q "^PASS " "$r" || status=1; rm -f "$r" "$r.done"; printed=$((printed + 1)); done; }
+# Scripted paths first run many at once in one process (batch.mjs), which only says PASS; the rest run one by one below.
+if [ "$agent" = scripted ] && [ "${CHECK_BATCH:-1}" != 0 ] && [ ${#files[@]} -gt 1 ] && [ -f "$cli" ] && [ "$cli" != "$src_cli" ]; then
+  node "$here/batch.mjs" "$work" "$cli" "$logs" $((jobs_max * 4)) $(for f in "${files[@]}"; do basename "$f" .json; done) > "$logs/batch.log" 2>&1
+fi
 started=0   # polled, not wait -n: bash 3.2 has none, and a bare wait would also wait for the summary's tee
 for file in "${files[@]}"; do
+  [ -f "$logs/$(basename "$file" .json).result.done" ] && { started=$((started + 1)); continue; }
   while [ $((started - $(ls "$logs"/*.result.done 2>/dev/null | wc -l) - printed)) -ge "$jobs_max" ]; do sleep 0.2; flush; done
   ( check_one "$file"; : > "$logs/$(basename "$file" .json).result.done" ) &
   started=$((started + 1))
