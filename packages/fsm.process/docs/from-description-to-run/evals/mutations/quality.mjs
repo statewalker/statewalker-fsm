@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const [scenario, file, out] = process.argv.slice(2);
+// a fourth argument: the ground a grilling session settled, which holds as the source does
+const [scenario, file, out, ground] = process.argv.slice(2);
 const at = join(dirname(fileURLToPath(import.meta.url)), "../scenarios", scenario);
 const m = JSON.parse(readFileSync(file, "utf8"));
 // what only tests use says nothing of the process, and would tell the variants apart
@@ -65,7 +66,7 @@ The compiler sees to these, so they are no findings: a spawn's key on a later ro
 Name only what you can point at; an empty list is a good answer.
 
 <source>
-${readFileSync(join(at, "source.md"), "utf8")}
+${readFileSync(join(at, "source.md"), "utf8")}${ground ? `\n\nSettled with the process's owner, and holding as the text does (where the two differ, the owner is right):\n\n${readFileSync(ground, "utf8")}` : ""}
 </source>
 
 <expectations>

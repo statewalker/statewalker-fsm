@@ -16,11 +16,21 @@ import { layered } from "./layers.ts";
 import { numbered, VARIANTS } from "./variants.ts";
 
 const [name, scenario, out] = process.argv.slice(2);
-const v = VARIANTS[name];
+// `g-<variant>`: the variant starts from the ground a grilling session settled (grill.mjs)
+const grilled = name.startsWith("g-");
+const v = VARIANTS[grilled ? name.slice(2) : name];
 const EVALS = process.env.EVALS_DIR!;
 mkdirSync(out, { recursive: true });
 const source = join(out, "source.md");
-writeFileSync(source, readFileSync(join(EVALS, "scenarios", scenario, "source.md")));
+const ground = grilled
+  ? readFileSync(join(process.env.GROUND_DIR!, scenario, "ground.md"), "utf8")
+  : "";
+writeFileSync(
+  source,
+  readFileSync(join(EVALS, "scenarios", scenario, "source.md"), "utf8") +
+    (ground &&
+      `\n\n# What its owner settled in an interview\n\nThis holds as the text above does; "(owner)" marks what the text leaves open.\n\n${ground.replace(/^#/gm, "##")}`),
+);
 const target = join(out, "out");
 const tmp = join(out, "tmp");
 mkdirSync(tmp, { recursive: true });
@@ -84,7 +94,7 @@ async function* model(call: AgentCall, options: { signal: AbortSignal }) {
   const files: Record<string, string> = {};
   for (const p of paths) files[p] = await read(call, `/${p}`);
   const next: Record<string, string | null> = { ...(v.kit?.(files, scenario) ?? {}) };
-  if (name === "numbered")
+  if (name.endsWith("numbered"))
     next["kit/sentences.json"] = JSON.stringify(numbered(files["source.md"]).said);
   next["kit/check0.mjs"] = files["kit/check.mjs"];
   next["kit/check.mjs"] = `// Checks the model, in the folder it is run from.

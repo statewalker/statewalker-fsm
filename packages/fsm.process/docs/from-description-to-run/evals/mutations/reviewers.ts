@@ -94,7 +94,7 @@ const everything = () => {
   const files: Record<string, string> = {};
   for (const part of partsOf(library))
     for (const [p, t] of Object.entries(materialOf(library, m, part)))
-      if (part === CONTRACTS ? p !== "contracts.json" : !/^(contract|started)/.test(p))
+      if (part === CONTRACTS ? p !== "contracts.json" : !/^started/.test(p))
         files[part === CONTRACTS ? p : `${part}/${p}`] = t;
   return inline(files);
 };
@@ -134,10 +134,12 @@ if (strategy === "vote") {
   got.forEach((g, i) => {
     for (const f of g.findings) by.set(state(f), (by.get(state(f)) ?? new Set()).add(i));
   });
-  const once = new Set<string>();
-  findings = findings.filter(
-    (f) => (by.get(state(f))?.size ?? 0) > 1 && !once.has(state(f)) && once.add(state(f)),
-  );
+  // of the readers who named it, the one with most to say of it speaks: a state may hold two faults
+  findings = [...by].flatMap(([s, who]) => {
+    if (who.size < 2) return [];
+    const of = [...who].map((i) => got[i].findings.filter((f) => state(f) === s));
+    return of.sort((x, y) => y.length - x.length)[0];
+  });
 }
 const row = {
   strategy,

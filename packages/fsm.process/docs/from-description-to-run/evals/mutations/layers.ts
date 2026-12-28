@@ -187,6 +187,8 @@ export async function layered(
 export function merged(contracts: Json, file: (p: string) => Json | undefined): Json {
   const roles = new Map<string, Json>(contracts.roles.map((r: Json) => [r.id, r]));
   const more: Json[] = [];
+  // a criterion says a block proves it: the step that takes the block's exit does
+  const proofs = new Map<string, Map<string, string>>();
   const processes = contracts.processes.map((p: Json) => {
     const { blocks, start, ...rest } = p;
     const cells = [...(p.cells ?? [])];
@@ -219,12 +221,25 @@ export function merged(contracts: Json, file: (p: string) => Json | undefined): 
         );
         phases.push({ ...phase, steps: ids });
         entry.set(b.id, b.id);
+        const mine = new Map<string, string>();
+        for (const x of split.blocks)
+          for (const e of x.exits) {
+            const by = proofs.get(x.id)?.get(e.event);
+            if (by && !inner.has(e.to)) mine.set(e.to, by);
+          }
+        proofs.set(b.id, mine);
         return b.id;
       }
       if (!f) throw new Error(`the block ${b.id} was not written`);
       cells.push(...(f.cells ?? []));
       for (const r of f.roles ?? []) if (!roles.has(r.id)) roles.set(r.id, r);
       more.push(...(f.assumptions ?? []));
+      const mine = new Map<string, string>();
+      for (const x of f.steps)
+        for (const [event, at] of Object.entries<string>(x.next ?? {}))
+          if (at.startsWith("exit:") && !mine.has(at.slice(5)))
+            mine.set(at.slice(5), `${x.id}.${event}`);
+      proofs.set(b.id, mine);
       const to = (x: string) => (x.startsWith("exit:") ? out(x.slice(5)) : x);
       for (const s of f.steps)
         steps.push({
@@ -280,6 +295,17 @@ export function merged(contracts: Json, file: (p: string) => Json | undefined): 
       ...(stops.length ? { stops } : {}),
     };
   });
+  const proven = (at: Json) => {
+    for (const c of at.acceptance ?? []) {
+      const [, before = "", name, , event] = /^(\w+\/)?(\w+)(\.(\w+))?$/.exec(c.by) ?? [];
+      const exits = proofs.get(name);
+      if (!exits?.size || processes.some((p: Json) => p.steps.some((x: Json) => x.id === name)))
+        continue;
+      const by = (event && exits.get(event)) || [...exits.values()][0];
+      c.by = before + (event ? by : by.split(".")[0]);
+    }
+  };
+  for (const p of processes) for (const at of [p, ...(p.phases ?? []), ...p.steps]) proven(at);
   return {
     ...contracts,
     assumptions: [...(contracts.assumptions ?? []), ...more],

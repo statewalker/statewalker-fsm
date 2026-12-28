@@ -1,0 +1,137 @@
+## Purpose and ends
+- **Purpose:** take a problem raised by monitoring from alert to a recorded end: someone answers, the cause is diagnosed, service is restored, and serious incidents get a postmortem. Restoring service comes before completing the diagnosis (owner).
+- There are exactly three ends: resolved, false alarm, escalated. Merging is not a fourth end (owner).
+- **Resolved, SEV3:** the owner has confirmed the service is back; no postmortem.
+- **Resolved, SEV1/SEV2:** the service is confirmed back (by the commander, or the engineering manager in their place, for SEV1; by the owner for SEV2) and the owner has finished checking the postmortem. Recovery is recorded as its own moment, earlier than the end (owner).
+- **False alarm:** the owner closed it with a written reason; no service was actually affected; no commander confirmation and no postmortem (owner).
+- **Escalated:** the engineering manager has been sent the incident; it may well be unfixed. This is final: whatever follows, including any postmortem, is outside this process (owner).
+- Escalation happens when:
+  - neither engineer acknowledges, or the backup declines and the on-call engineer has not acknowledged (decline: owner);
+  - the owner makes no decision within 30 minutes of the diagnosis, having been reminded at 15 (owner);
+  - the owner misses two status requests in a row during mitigation (owner);
+  - the owner hands the incident to the manager with a reason, at any time (owner).
+
+## Roles
+- **On-call engineer**
+  - Goal: answer the alert and restore service.
+  - Behaviour: always paged first, even when busy with another incident (owner).
+  - Decides: to acknowledge or decline (owner).
+- **Backup engineer**
+  - Goal: cover when the on-call engineer does not answer.
+  - Behaviour: paged after 15 minutes without acknowledgement, or at once if the on-call engineer declines (owner).
+  - Decides: to acknowledge or decline (owner).
+- **Incident owner** (whichever engineer acknowledges first)
+  - Goal: carry the incident to its end.
+  - Behaviour: stays owner to the end; may bring in anyone to help while keeping ownership; may own several incidents, each with its own clocks (owner).
+  - Decides: mitigate, false alarm or rediagnose; the final severity; merging incidents and splitting off alerts; recovery for SEV2/SEV3; when the postmortem check is done; handing the incident to the manager (owner, beyond the text's three choices and SEV2/SEV3 confirmation).
+  - Never: hands ownership to a colleague; confirms a SEV1 alone; asks for more than two rediagnoses; closes as false alarm before reading the diagnosis, unless none arrived in time; lowers the severity after first reporting the service back (owner, except the rediagnosis limit).
+- **Assistant (AI agent)**
+  - Goal: supply the diagnosis and the postmortem draft.
+  - Decides: probable cause, affected services and a proposed severity; whether an alert belongs to an open incident, joining it only when it can state the reason and opening a new incident when in doubt (owner).
+  - Never: has the final word on severity; invents unknown facts, which it marks as unknown (owner).
+- **Incident commander**
+  - Goal: make sure a SEV1 is really over.
+  - Behaviour: a named person on a rota, notified as soon as the owner settles on SEV1 (owner).
+  - Decides: only whether the service is back; may refuse (owner).
+  - Never: is the engineer who did the mitigation; accepts the postmortem (owner).
+- **Engineering manager**
+  - Goal: receive what the runbook could not carry through.
+  - Decides: confirms a SEV1 when the commander stays silent; names another engineer to check the postmortem when the owner is unavailable (owner).
+  - Never: has to answer for an escalation to take effect (owner).
+- **Monitoring:** outside system that raises alerts and starts the process.
+
+## Entities and their lifecycles
+- **Incident:** one per problem, not one per alert (owner).
+  - *Awaiting acknowledgement:* on-call or backup paged. Moves on by acknowledgement or escalation.
+  - *Diagnosing:* starts only at acknowledgement, not when the alert arrives (owner). Moves on when the diagnosis is delivered or its time runs out; the owner may already start mitigating.
+  - *Awaiting decision:* moves on by mitigate, false alarm, rediagnose or escalation.
+  - *Mitigating:* moves on when the owner reports the service back; may also end as false alarm or escalated (owner).
+  - *Awaiting confirmation:* confirmed, or refused and returned to mitigation (owner). It does not escalate because confirmers are silent (owner).
+  - *Recovered, postmortem open (SEV1/SEV2):* stays open until the owner's check is done (owner).
+  - *Ended:* resolved, false alarm or escalated.
+- **Alert:** joined to an open incident for the same problem, or opens its own.
+  - It joins, without a new page, only until that incident's recovery is confirmed, whether it is a repeat or a different alert (owner).
+  - After recovery is confirmed or the incident has ended, an alert opens a new, paged incident, which refers to the old one if the problem is the same; an old postmortem continues separately (owner).
+  - A joined alert the owner splits off opens a new incident with its own page (owner).
+- **Merged incidents:** the newer one's alerts and history become part of the older, which gives both their single ending (owner).
+  - The older keeps its owner and the other owner is released. The higher severity applies unless the remaining owner corrects it (owner).
+  - Allowed to the owner of either incident, only while neither has confirmed recovery or ended (owner).
+  - The older continues from its stage, except that if it was awaiting confirmation it returns to mitigation (owner).
+  - If the older has no owner yet, the person merging becomes its owner, its paging stops, and any diagnosis from the newer one carries over (owner).
+- **Severity (SEV1 to SEV3):** proposed by the assistant, settled by the owner with a one-line reason for a change; changing it uses up no rediagnosis (owner).
+  - Freely changeable until the owner first reports the service back; afterwards it may only be raised (owner).
+  - Raised to SEV1 before recovery is confirmed: the commander is brought in. Raised after: only the record and postmortem change, with no new confirmation (owner).
+  - A SEV3 raised before it closes needs a postmortem (owner).
+- **Diagnosis:** first version, then at most two rediagnoses, each prompted by the owner's reason. A failed attempt does not count as a rediagnosis (owner).
+- **Postmortem:** drafted by the assistant, then checked by the owner, who corrects factual errors directly; then done (owner).
+
+## Interactions
+- **Monitoring → process:** an alert. It joins an open incident or opens a new one, which pages the on-call engineer.
+- **Process → on-call engineer:** a page. They acknowledge, decline (backup paged at once) or stay silent (backup paged after 15 minutes) (decline: owner).
+- **Process → backup engineer:** a page. They acknowledge, decline (escalates at once unless the on-call engineer has acknowledged) or stay silent (escalates after 15 minutes) (decline: owner).
+- **Late acknowledgement:** until escalation the first of the two to acknowledge owns the incident and the other is told they are not needed. After escalation, an acknowledger is directed to the manager and the runbook does not restart (owner).
+- **Assistant → owner:** the diagnosis. The owner chooses mitigate, false alarm or rediagnose.
+- **Owner → assistant:** rediagnose, saying why it is wrong. At most twice, and only before the owner has decided (timing: owner).
+- **Assistant → owner:** notice of every joined alert with the reason for joining. The owner may split it off (owner).
+- **Process → owner:** a status request every 30 minutes during mitigation. Two unanswered in a row escalate (owner).
+- **Owner → commander (SEV1):** report that the service is back. The commander confirms, refuses saying what is still broken, or stays silent (owner).
+- **Refusal or failed fix → owner:** back to mitigation with what is still broken, as many times as needed; the owner adds to the notes. It never returns to diagnosis (owner).
+- **Process → engineering manager (confirmation):** asked to confirm a SEV1 after 30 minutes of commander silence (owner).
+- **Process → engineering manager (escalation):** the escalation message. The incident ends when it is sent; no answer is awaited and nobody else is contacted (owner).
+- **Assistant → owner (SEV1/SEV2):** the postmortem draft. The owner corrects it directly; there is no send-back cycle (owner).
+- **Assistant → owner:** one question if the mitigation notes are too thin for the postmortem (owner).
+
+## Stages and their contracts
+- **Page**
+  - Needs: an alert not joined to an open incident.
+  - Gives: an owner.
+  - Goal: someone responsible, quickly.
+  - Acceptance: one named engineer has acknowledged, before escalation.
+  - Ways out: to Diagnose; escalated.
+- **Diagnose**
+  - Needs: an acknowledged incident and its alerts; for a rediagnosis, the owner's reason.
+  - Gives: `diagnosis.md`.
+  - Goal: an account the owner can decide on.
+  - Acceptance: it states probable cause, affected services and a severity; or it says no cause was found, lists what was checked and gives a best severity estimate (owner).
+  - Ways out: to Decide with a diagnosis; to Decide without one after 10 minutes, the owner being told and setting the severity (owner). If the owner is already mitigating, the diagnosis is still completed for the record (owner).
+- **Decide**
+  - Needs: the diagnosis, or notice that none arrived in time (owner). Mitigate may be chosen earlier, any time after acknowledgement (owner).
+  - Gives: one choice, with a reason for false alarm (owner) or rediagnose.
+  - Goal: the owner settles what the incident is and what happens next.
+  - Acceptance: exactly one choice is recorded; a false alarm has a written reason and no service was actually affected (owner).
+  - Ways out: to Mitigate; false alarm; back to Diagnose, at most twice; escalated. After two rediagnoses only mitigate or false alarm remain of the three choices (owner).
+- **Mitigate**
+  - Needs: the owner's decision to mitigate.
+  - Gives: mitigation notes, a settled severity (owner) and confirmed recovery.
+  - Goal: the service works again.
+  - Acceptance: every affected service works for its users; every joined alert has cleared, or the confirmer records why a remaining one does not matter; the severity was settled before confirmation; the right person confirmed (owner, except who confirms).
+  - A temporary workaround counts as back if the notes say it is temporary and the permanent fix is listed as a follow-up (owner).
+  - A real problem that cleared by itself passes through here as "recovered without action" and is resolved according to its severity (owner).
+  - Ways out: SEV3 resolved; SEV1/SEV2 to Postmortem; repeat Mitigate; false alarm; escalated (last three: owner).
+- **Postmortem (SEV1/SEV2)**
+  - Needs: confirmed recovery, the alerts, the diagnosis and the mitigation notes.
+  - Gives: a checked `postmortem.md`.
+  - Goal: a factually correct record of the incident.
+  - Acceptance: all required parts are present, unknown facts are marked, and the owner (or the engineer named in their place) has finished the check (owner).
+  - Ways out: resolved.
+
+## Artefacts
+- **`diagnosis.md`:** by the assistant; probable cause, affected services, severity SEV1 to SEV3. Read by the owner, who may reject it. If no cause is found: what was checked and a best severity estimate (owner).
+- **Mitigation notes:** by the owner; what was done, when, the result, and the real cause if it differs from the diagnosis. "Restarted it" alone is not enough (owner).
+- **`postmortem.md`:** drafted by the assistant from the alert, diagnosis and notes; summary, timeline, impact, cause, fix, and follow-up actions with proposed owners. Accepted by the incident owner only. Tracking the follow-ups is outside this process (owner).
+- **Escalation message:** to the engineering manager; the alerts, the reason, who was paged and when, and any diagnosis and notes so far (owner).
+- **Recorded reasons:** for a false alarm, a severity change, joining an alert, handing over to the manager, and accepting an alert that is still firing (owner); for a rediagnosis (text).
+
+## Limits and exceptions
+- **Acknowledgement:** 15 minutes for the on-call engineer, then 15 for the backup.
+- **Diagnosis:** 10 minutes per attempt (owner).
+- **Decision:** clock starts at the diagnosis, or when the owner is told there is none; reminder at 15 minutes, escalation after another 15. No handover to the other engineer (owner).
+- **Rediagnosis:** at most two. A third wrong diagnosis does not escalate; the owner may mitigate on their own written diagnosis (owner).
+- **Mitigation:** no fixed deadline and no limit on repeats; status request every 30 minutes (owner).
+- **Wrong cause found while mitigating:** the owner works from their own understanding and writes the real cause in the notes (owner).
+- **SEV1 confirmation:** commander reminded after 15 minutes; after another 15 the manager is asked too. If both are silent, both are reminded every 30 minutes and the first answer counts. Meanwhile there are no status requests and no escalation (owner).
+- **Postmortem draft:** due within 1 hour of confirmed recovery. If none arrives the assistant tries once more; if that fails the owner is told and writes it, with the same reminders as for the check (owner).
+- **Thin notes:** the assistant asks the owner once, then marks the gaps as unknown for the owner to fill during the check (owner).
+- **Postmortem check:** no hard deadline; a reminder every 2 working days for as long as it takes, never escalation. If the owner is unavailable the manager names another engineer (owner).
+- **Alert joining after the diagnosis:** the owner is told and it is added to the record; the diagnosis stays as written and clocks do not restart. The owner may rediagnose if not yet decided, or adjust the severity (owner).
+- **Owner cannot continue:** they may get help, or hand the incident to the manager with a reason, which ends it as escalated (owner).
