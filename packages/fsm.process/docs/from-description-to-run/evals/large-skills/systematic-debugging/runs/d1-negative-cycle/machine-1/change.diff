@@ -1,0 +1,88 @@
+diff --git a/networkx/algorithms/shortest_paths/tests/test_weighted.py b/networkx/algorithms/shortest_paths/tests/test_weighted.py
+index 84db8a6..8f2de98 100644
+--- a/networkx/algorithms/shortest_paths/tests/test_weighted.py
++++ b/networkx/algorithms/shortest_paths/tests/test_weighted.py
+@@ -659,6 +659,18 @@ class TestBellmanFordAndGoldbergRadzik(WeightedTestBase):
+         G.add_edge(0, 0, weight=-1)
+         assert nx.find_negative_cycle(G, 0) == [0, 0]
+ 
++    def test_find_negative_cycle_downstream_of_cycle(self):
++        # Detection stops at node 3, which is reached from the negative cycle
++        # but does not lie on it.
++        G = nx.DiGraph()
++        G.add_weighted_edges_from(
++            [(1, 0, -1), (0, 3, -1), (2, 3, -1), (0, 2, -1), (2, 1, -1)]
++        )
++        cycle = nx.find_negative_cycle(G, 0)
++        assert cycle[0] == cycle[-1]
++        assert nx.is_simple_path(G, cycle[:-1])
++        assert nx.path_weight(G, cycle, "weight") < 0
++
+     def test_negative_weight(self):
+         G = nx.cycle_graph(5, create_using=nx.DiGraph())
+         G.add_edge(1, 2, weight=-3)
+diff --git a/networkx/algorithms/shortest_paths/weighted.py b/networkx/algorithms/shortest_paths/weighted.py
+index 9ebcaaf..f45440f 100644
+--- a/networkx/algorithms/shortest_paths/weighted.py
++++ b/networkx/algorithms/shortest_paths/weighted.py
+@@ -1391,6 +1391,32 @@ def _bellman_ford(
+     return dist
+ 
+ 
++def _node_on_negative_cycle(u, v, pred, pred_edge):
++    """Returns a node on the negative cycle detected while relaxing edge (u, v).
++
++    The node at which a negative cycle is detected need not lie on the cycle:
++    it may only be reached from it. So follow the predecessors back from `v`
++    until a node repeats. That node is on the cycle. The entries of `pred`
++    for the nodes on the cycle are reduced to their predecessor on the cycle,
++    so that following `pred` from the returned node traces that cycle.
++    """
++    pred_edge[v] = u
++    node = v
++    seen = set()
++    while node is not None and node not in seen:
++        seen.add(node)
++        node = pred_edge[node]
++    if node is None:
++        return v
++
++    head = node
++    while True:
++        pred[node] = [pred_edge[node]]
++        node = pred_edge[node]
++        if node == head:
++            return head
++
++
+ def _inner_bellman_ford(
+     G,
+     sources,
+@@ -1434,7 +1460,7 @@ def _inner_bellman_ford(
+     Returns
+     -------
+     node or None
+-        Return a node `v` where processing discovered a negative cycle.
++        Return a node on the negative cycle that processing discovered.
+         If no negative cycle found, return None.
+ 
+     Raises
+@@ -1487,8 +1513,7 @@ def _inner_bellman_ford(
+                     if heuristic:
+                         if v in recent_update[u]:
+                             # Negative cycle found!
+-                            pred[v].append(u)
+-                            return v
++                            return _node_on_negative_cycle(u, v, pred, pred_edge)
+ 
+                         # Transfer the recent update info from u to v if the
+                         # same source node is the head of the update path.
+@@ -1505,7 +1530,7 @@ def _inner_bellman_ford(
+                         count_v = count.get(v, 0) + 1
+                         if count_v == n:
+                             # Negative cycle found!
+-                            return v
++                            return _node_on_negative_cycle(u, v, pred, pred_edge)
+ 
+                         count[v] = count_v
+                     dist[v] = dist_v

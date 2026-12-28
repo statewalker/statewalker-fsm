@@ -1,0 +1,118 @@
+diff --git a/benchmarks/pyproject.toml b/benchmarks/pyproject.toml
+index bcbed3a..ac43208 120000
+--- a/benchmarks/pyproject.toml
++++ b/benchmarks/pyproject.toml
+@@ -1 +1 @@
+-../pyproject.toml
++/tmp/claude-0/s/485425336028/scratchpad/material/d1-negative-cycle/repo/pyproject.toml
+diff --git a/networkx/algorithms/shortest_paths/tests/test_weighted.py b/networkx/algorithms/shortest_paths/tests/test_weighted.py
+index 84db8a6..a12e1de 100644
+--- a/networkx/algorithms/shortest_paths/tests/test_weighted.py
++++ b/networkx/algorithms/shortest_paths/tests/test_weighted.py
+@@ -659,6 +659,25 @@ class TestBellmanFordAndGoldbergRadzik(WeightedTestBase):
+         G.add_edge(0, 0, weight=-1)
+         assert nx.find_negative_cycle(G, 0) == [0, 0]
+ 
++    @pytest.mark.parametrize(
++        "edges",
++        [
++            # the node where detection stops is downstream of the cycle
++            [(1, 0, -1), (0, 3, -1), (2, 3, -1), (0, 2, -1), (2, 1, -1)],
++            [(0, 1, 2), (0, 2, -3), (2, 1, 1), (2, 3, 1), (3, 0, -3)],
++            # an equal-distance predecessor closes a zero weight cycle
++            [(0, 0, 0), (0, 1, -3), (1, 0, 1)],
++        ],
++    )
++    def test_find_negative_cycle_returns_negative_cycle(self, edges):
++        G = nx.DiGraph()
++        G.add_weighted_edges_from(edges)
++        cycle = nx.find_negative_cycle(G, 0)
++        assert cycle[0] == cycle[-1]
++        assert nx.is_simple_path(G, cycle[:-1])
++        assert G.has_edge(*cycle[-2:])
++        assert nx.path_weight(G, cycle, "weight") < 0
++
+     def test_negative_weight(self):
+         G = nx.cycle_graph(5, create_using=nx.DiGraph())
+         G.add_edge(1, 2, weight=-3)
+diff --git a/networkx/algorithms/shortest_paths/weighted.py b/networkx/algorithms/shortest_paths/weighted.py
+index 9ebcaaf..9c9a358 100644
+--- a/networkx/algorithms/shortest_paths/weighted.py
++++ b/networkx/algorithms/shortest_paths/weighted.py
+@@ -1435,6 +1435,8 @@ def _inner_bellman_ford(
+     -------
+     node or None
+         Return a node `v` where processing discovered a negative cycle.
++        `v` is not necessarily on the cycle. ``pred[v][0]`` is
++        the predecessor from the relaxation that triggered the detection.
+         If no negative cycle found, return None.
+ 
+     Raises
+@@ -1487,7 +1489,7 @@ def _inner_bellman_ford(
+                     if heuristic:
+                         if v in recent_update[u]:
+                             # Negative cycle found!
+-                            pred[v].append(u)
++                            pred[v] = [u]
+                             return v
+ 
+                         # Transfer the recent update info from u to v if the
+@@ -1505,6 +1507,7 @@ def _inner_bellman_ford(
+                         count_v = count.get(v, 0) + 1
+                         if count_v == n:
+                             # Negative cycle found!
++                            pred[v] = [u]
+                             return v
+ 
+                         count[v] = count_v
+@@ -2294,36 +2297,20 @@ def find_negative_cycle(G, source, weight="weight"):
+     if v is None:
+         raise nx.NetworkXError("No negative cycles detected.")
+ 
+-    # negative cycle detected... find it
+-    neg_cycle = []
+-    stack = [(v, list(pred[v]))]
+-    seen = {v}
+-    while stack:
+-        node, preds = stack[-1]
+-        if v in preds:
+-            # found the cycle
+-            neg_cycle.extend([node, v])
+-            neg_cycle = list(reversed(neg_cycle))
+-            return neg_cycle
+-
+-        if preds:
+-            nbr = preds.pop()
+-            if nbr not in seen:
+-                stack.append((nbr, list(pred[nbr])))
+-                neg_cycle.append(node)
+-                seen.add(nbr)
+-        else:
+-            stack.pop()
+-            if neg_cycle:
+-                neg_cycle.pop()
+-            else:
+-                if v in G[v] and weight(v, v, G[v][v]) < 0:
+-                    return [v, v]
+-                # should not reach here
+-                raise nx.NetworkXError("Negative cycle is detected but not found")
+-    # should not get here...
+-    msg = "negative cycle detected but not identified"
+-    raise nx.NetworkXUnbounded(msg)
++    # Follow predecessors back from v until a node repeats; v itself need not
++    # be on the cycle. pred[n][0] is the last strict improvement of n (later
++    # entries are ties, which may close zero weight cycles), so any cycle
++    # formed by these edges has negative weight.
++    path = {}  # node -> position in the walk
++    node = v
++    while node not in path:
++        if not pred[node]:
++            # should not reach here
++            raise nx.NetworkXError("Negative cycle is detected but not found")
++        path[node] = len(path)
++        node = pred[node][0]
++    cycle = list(path)[path[node] :] + [node]
++    return cycle[::-1]
+ 
+ 
+ @nx._dispatchable(edge_attrs="weight")

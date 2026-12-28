@@ -1,0 +1,2619 @@
+{
+  "title": "Systematic debugging",
+  "roles": [
+    {
+      "id": "human partner",
+      "kind": "person",
+      "starts": true,
+      "description": "The person who made the request: gives data and help, and discusses the architecture.",
+      "src": "Discuss with your human partner before attempting more fixes"
+    },
+    {
+      "id": "debugger",
+      "kind": "agent",
+      "tier": "normal",
+      "effort": "medium",
+      "description": "Investigates the issue, tests hypotheses, and fixes and verifies the root cause.",
+      "src": "Every agent works on that folder by its absolute path"
+    },
+    {
+      "id": "workspace",
+      "kind": "system",
+      "description": "The folder holding the material the request names, and the skill's technique documents under skill/.",
+      "src": "the absolute path of a folder that holds the material the request names",
+      "fake": {
+        "param": "folder",
+        "at": "repo",
+        "git": "repo",
+        "files": {
+          "repo/README.md": "# shop\n\nOrder totals. `node test.js` runs the tests.\n",
+          "repo/src/config.js": "module.exports = { discounts: { SAVE10: 10 }, shippingRate: \"5%\" };\n",
+          "repo/src/discount.js": "const { discounts } = require(\"./config\");\n\nfunction discountFor(code) {\n  return discounts[code] || 0;\n}\n\nmodule.exports = { discountFor };\n",
+          "repo/src/shipping.js": "const { shippingRate } = require(\"./config\");\n\nfunction shippingFor(amount) {\n  return amount * parseFloat(shippingRate) / 100;\n}\n\nmodule.exports = { shippingFor };\n",
+          "repo/src/order.js": "const { discountFor } = require(\"./discount\");\nconst { shippingFor } = require(\"./shipping\");\n\nfunction total(amount, code) {\n  const net = amount - amount * discountFor(code) / 100;\n  return net + shippingFor(net);\n}\n\nmodule.exports = { total };\n",
+          "repo/test.js": "const assert = require(\"assert\");\nconst { total } = require(\"./src/order\");\n\nassert.strictEqual(total(100), 105);\nassert.strictEqual(total(100, \"SAVE10\"), 94.5);\nconsole.log(\"ok\");\n",
+          "repo/skill/root-cause-tracing.md": "# Root cause tracing\n\nTrace bugs backward through the call stack: observe the symptom, find the immediate cause, ask what called this with the bad value, keep tracing up to the original trigger, and fix there.\n",
+          "repo/skill/defense-in-depth.md": "# Defense in depth\n\nAfter finding the root cause, validate at each layer the bad data passes through: entry point, business logic, environment guards, debug instrumentation.\n",
+          "repo/skill/condition-based-waiting.md": "# Condition-based waiting\n\nReplace arbitrary timeouts with polling for the condition you wait for, with an overall timeout and a clear error.\n"
+        },
+        "commits": [
+          {
+            "message": "Write discounts as percentages, like the shipping rate",
+            "files": {
+              "src/config.js": "module.exports = { discounts: { SAVE10: \"10%\" }, shippingRate: \"5%\" };\n"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "processes": [
+    {
+      "name": "SystematicDebugging",
+      "description": "Find the root cause of a technical issue in four phases, and only then fix it, or handle it where it is external.",
+      "outcome": "report.md says whether the issue is resolved, handled as external or left unresolved, and on what evidence.",
+      "goal": "The caller can rely on the issue being fixed at its root cause, or knows what was found and what stands in the way.",
+      "src": "ALWAYS find root cause before attempting fixes",
+      "acceptance": [
+        {
+          "says": "Before any fix, the investigation was completed and a test confirmed the hypothesis about the root cause.",
+          "by": "TestHypothesis.confirmed",
+          "src": "NO FIXES WITHOUT ROOT CAUSE INVESTIGATION FIRST",
+          "when": "a fix was attempted, whatever the end"
+        },
+        {
+          "says": "A test case for the issue failed before any fix.",
+          "by": "WriteFailingTest.testFails",
+          "src": "MUST have before fixing",
+          "when": "a fix was attempted, whatever the end"
+        },
+        {
+          "says": "The fix addresses the confirmed root cause, not a symptom.",
+          "by": "VerifyFix.verified",
+          "src": "Fix the root cause, not the symptom",
+          "when": "the issue ends resolved"
+        },
+        {
+          "says": "The error messages, the exact reproduction steps and how reliably they trigger the issue were recorded before a hypothesis was formed.",
+          "by": "Reproduce.reproduced",
+          "src": "Read Error Messages Carefully",
+          "when": "a hypothesis was formed"
+        },
+        {
+          "says": "The recent changes that could cause the issue were checked before a hypothesis was formed.",
+          "by": "CheckChanges.changesChecked",
+          "src": "Check Recent Changes",
+          "when": "a hypothesis was formed"
+        },
+        {
+          "says": "What crosses each component boundary was recorded and the failing component named before a hypothesis was formed.",
+          "by": "GatherEvidence.evidenceGathered",
+          "src": "Gather Evidence in Multi-Component Systems",
+          "when": "the system has multiple components and a hypothesis was formed"
+        },
+        {
+          "says": "The bad value was traced to its source before a hypothesis was formed.",
+          "by": "TraceDataFlow.traced",
+          "src": "Keep tracing up until you find the source",
+          "when": "the error is deep in the call stack and a hypothesis was formed"
+        },
+        {
+          "says": "The working examples, or that there is none, every difference found, and the dependencies, settings and assumptions were listed before a hypothesis was formed.",
+          "by": "AnalyzePattern.compared",
+          "src": "List every difference, however small",
+          "when": "a hypothesis was formed"
+        },
+        {
+          "says": "A reference implementation of the pattern was read completely.",
+          "by": "none",
+          "src": "read reference implementation COMPLETELY",
+          "when": "the broken code implements a pattern"
+        },
+        {
+          "says": "Each hypothesis was tested by changing one variable, and the change was undone before the next step.",
+          "by": "TestHypothesis",
+          "src": "One variable at a time",
+          "when": "a hypothesis was tested"
+        },
+        {
+          "says": "Each fix attempted, failed ones included, was judged against the confirmed root cause, and one addressing only a symptom counted as failed.",
+          "by": "VerifyFix",
+          "src": "Address the root cause identified",
+          "when": "a fix was attempted and its verification completed, whatever the end"
+        },
+        {
+          "says": "Each fix attempted, failed ones included, was one single change: no unrelated improvement or refactoring was left bundled in it.",
+          "by": "VerifyFix",
+          "src": "ONE change at a time",
+          "when": "a fix was attempted and its verification completed, whatever the end"
+        },
+        {
+          "says": "Each fix that failed was undone before further work.",
+          "by": "VerifyFix",
+          "src": "DON'T add more fixes on top",
+          "when": "a fix failed"
+        },
+        {
+          "says": "After the fix the test passes, no other test is broken and the issue no longer occurs, over repeated runs where it showed only sometimes.",
+          "by": "VerifyFix.verified",
+          "src": "Bug resolved, tests pass",
+          "when": "the issue ends resolved"
+        },
+        {
+          "says": "After the first and after the second failed fix the issue was investigated again with the new information before another fix was attempted.",
+          "by": "Reproduce",
+          "src": "If < 3: Return to Phase 1, re-analyze with new information",
+          "when": "a fix failed and the work was not stopped, however many failed in the end"
+        },
+        {
+          "says": "The report counts the failed fixes.",
+          "by": "WriteReport",
+          "src": "Count: How many fixes have you tried?"
+        },
+        {
+          "says": "From the third failed fix on, the human partner decided on the architecture after each failed fix and before any further one.",
+          "by": "DiscussArchitecture",
+          "src": "DON'T attempt Fix #4 without architectural discussion",
+          "when": "three or more fixes failed"
+        },
+        {
+          "says": "A refactoring the human partner chose was made in this run as the next single change and verified against the same failing test.",
+          "by": "VerifyFix",
+          "src": "Should we refactor architecture vs. continue fixing symptoms?",
+          "when": "the human partner chose to refactor and the work was not stopped before the change"
+        },
+        {
+          "says": "The human partner was told what is missing or not understood and asked for help, and their answer or redirection started the investigation again.",
+          "by": "AskHelp",
+          "src": "Ask for help",
+          "when": "the issue stays unreproducible, or research gives no new hypothesis"
+        },
+        {
+          "says": "Evidence rules the code out and shows the cause to be environmental, timing-dependent or external, not merely not found.",
+          "by": "TestHypothesis.externalCause",
+          "src": "95% of \"no root cause\" cases are incomplete investigation",
+          "when": "the issue ends handled"
+        },
+        {
+          "says": "An issue without a root cause in the code has its investigation documented, handling implemented and monitoring added.",
+          "by": "HandleExternal.externalHandled",
+          "when": "the issue is environmental, timing-dependent or external",
+          "src": "Document what you investigated"
+        },
+        {
+          "says": "The files the request asks for are in the folder, or the report says why they are not.",
+          "by": "Deliver",
+          "src": "The files the request asks for are written in that folder, as the request says"
+        },
+        {
+          "says": "The report names any unverified change that may still be in the folder.",
+          "by": "WriteReport",
+          "src": "(assumed) the caller must know what an interrupted step left",
+          "when": "the work stopped after an interrupted step"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "request",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The text of what is asked: the bug, test failure or unexpected behavior.",
+          "example": "`node test.js` fails: the total of an order with the discount code SAVE10 is NaN. Find out why, fix it, and write what you found to ROOT_CAUSE.md.",
+          "src": "It gets `request`, the text of what is asked"
+        },
+        {
+          "name": "folder",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The absolute path of the folder holding the material the request names.",
+          "example": "/work/shop",
+          "src": "`folder`, the absolute path of a folder"
+        }
+      ],
+      "cells": [
+        {
+          "name": "reproduction.md",
+          "kind": "file",
+          "headings": [
+            "Errors",
+            "Reproduction"
+          ],
+          "description": "The errors read in full, and the exact steps that trigger the issue and how often.",
+          "example": "## Errors\n\ntest.js:5 AssertionError: NaN !== 94.5\n\n## Reproduction\n\nRun `node test.js` in the folder: fails 3 times out of 3.\n",
+          "src": "Read Error Messages Carefully"
+        },
+        {
+          "name": "howOften",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "always",
+              "sometimes",
+              "never"
+            ]
+          },
+          "description": "How often the recorded steps trigger the issue.",
+          "example": "always",
+          "src": "Does it happen every time?"
+        },
+        {
+          "name": "question",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the human partner is asked: the data that is missing, or what is not understood.",
+          "example": "I don't understand which discount code the failing order used: can you give the failing input?",
+          "src": "Say \"I don't understand X\""
+        },
+        {
+          "name": "help",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the human partner answered so far, every answer kept.",
+          "src": "Ask for help"
+        },
+        {
+          "name": "changes.md",
+          "kind": "file",
+          "headings": [
+            "Recent changes",
+            "Environment"
+          ],
+          "description": "The recent commits, dependency and config changes that could cause the issue, and environmental differences.",
+          "example": "## Recent changes\n\nThe last commit turned discounts.SAVE10 from 10 into \"10%\".\n\n## Environment\n\nNo differences found.\n",
+          "src": "Check Recent Changes"
+        },
+        {
+          "name": "multiComponent",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether the failing system has multiple components.",
+          "example": true,
+          "src": "WHEN system has multiple components"
+        },
+        {
+          "name": "deepError",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether the error shows deep in the call stack.",
+          "example": true,
+          "src": "WHEN error is deep in call stack"
+        },
+        {
+          "name": "evidence.md",
+          "kind": "file",
+          "headings": [
+            "Boundaries",
+            "Failing component"
+          ],
+          "description": "What enters and exits each component, and the component where it breaks.",
+          "example": "## Boundaries\n\nconfig -> discount: \"10%\"; discount -> order: \"10%\".\n\n## Failing component\n\nThe discount component hands on a string.\n",
+          "src": "Gather Evidence in Multi-Component Systems"
+        },
+        {
+          "name": "trace.md",
+          "kind": "file",
+          "headings": [
+            "Trace",
+            "Origin"
+          ],
+          "description": "The bad value followed up the call stack to its source.",
+          "example": "## Trace\n\ntotal() <- discountFor(\"SAVE10\") <- config.discounts.\n\n## Origin\n\ndiscountFor returns \"10%\" unparsed.\n",
+          "src": "Trace Data Flow"
+        },
+        {
+          "name": "pattern.md",
+          "kind": "file",
+          "headings": [
+            "Working examples",
+            "References",
+            "Differences",
+            "Dependencies"
+          ],
+          "description": "Similar working code, the references read, every difference from the broken code, and what the code depends on.",
+          "example": "## Working examples\n\nsrc/shipping.js parses its percentage.\n\n## References\n\nNone is implemented here.\n\n## Differences\n\nsrc/discount.js does not call parseFloat.\n\n## Dependencies\n\nBoth read src/config.js.\n",
+          "src": "Phase 2: Pattern Analysis"
+        },
+        {
+          "name": "hypothesis",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The single hypothesis: \"I think X is the root cause because Y\".",
+          "example": "I think the unparsed discount is the root cause because discountFor returns \"10%\" and the total becomes NaN.",
+          "src": "I think X is the root cause because Y"
+        },
+        {
+          "name": "experiment.md",
+          "kind": "file",
+          "headings": [
+            "Change",
+            "Result",
+            "Verdict"
+          ],
+          "description": "The one minimal change made to test the hypothesis, what was seen, and the verdict as a single word.",
+          "src": "Test Minimally"
+        },
+        {
+          "name": "hypothesisVerdict",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "confirmed",
+              "refuted",
+              "external",
+              "untested"
+            ]
+          },
+          "description": "What the test showed: the hypothesis holds, does not hold, or the cause is environmental, timing-dependent or external. Untested until its test is accepted.",
+          "src": "Did it work?"
+        },
+        {
+          "name": "finding",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the last test or fix showed, in a sentence or two.",
+          "example": "The change made no difference: the total is still NaN.",
+          "src": "re-analyze with new information"
+        },
+        {
+          "name": "tried",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Every hypothesis refuted and every fix that failed so far, one per line.",
+          "src": "Count: How many fixes have you tried?"
+        },
+        {
+          "name": "testCommand",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The command that runs the test case for the issue.",
+          "example": "node test-discount.js",
+          "src": "Create Failing Test Case"
+        },
+        {
+          "name": "testExitBefore",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The exit code of the test case before the fix.",
+          "example": 1,
+          "src": "MUST have before fixing"
+        },
+        {
+          "name": "fix",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The one change made, and how it addresses the root cause.",
+          "example": "discountFor parses the configured percentage with parseFloat.",
+          "src": "Implement Single Fix"
+        },
+        {
+          "name": "changedFiles",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The files the fix changed.",
+          "example": [
+            "src/discount.js"
+          ],
+          "src": "ONE change at a time"
+        },
+        {
+          "name": "verification.md",
+          "kind": "file",
+          "headings": [
+            "Test",
+            "Other tests",
+            "Issue"
+          ],
+          "description": "The commands run after the fix and their output: the test case, the other tests, the issue's own steps.",
+          "example": "## Test\n\n`node test-discount.js`: exit 0.\n\n## Other tests\n\n`node test.js`: ok.\n\n## Issue\n\nThe total with SAVE10 is 94.5.\n",
+          "src": "Verify Fix"
+        },
+        {
+          "name": "testExitAfter",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The exit code of the test case after the fix.",
+          "src": "Test passes now?"
+        },
+        {
+          "name": "brokenTests",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The other tests the fix broke.",
+          "src": "No other tests broken?"
+        },
+        {
+          "name": "issueResolved",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether the issue's own steps no longer trigger it.",
+          "src": "Issue actually resolved?"
+        },
+        {
+          "name": "fixRounds",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The failed fixes that led back to Phase 1.",
+          "src": "Count: How many fixes have you tried?"
+        },
+        {
+          "name": "architecture.md",
+          "kind": "file",
+          "headings": [
+            "Failed fixes",
+            "Pattern",
+            "Soundness",
+            "Inertia",
+            "Refactor or continue"
+          ],
+          "description": "The case for the discussion: what the failed fixes show, and whether the pattern is sound.",
+          "example": "## Failed fixes\n\nThree fixes, each in another module.\n\n## Pattern\n\nEach revealed another reader of the raw config.\n\n## Soundness\n\nSharing raw config is not sound.\n\n## Inertia\n\nIt is kept because every module already does it.\n\n## Refactor or continue\n\nRefactor: parse the config once, on load.\n",
+          "src": "Question Architecture"
+        },
+        {
+          "name": "architectureVerdict",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "refactor",
+              "continue",
+              "stop",
+              "unanswered",
+              "none"
+            ]
+          },
+          "description": "What the human partner decided on the architecture; unanswered when they turned the form down. None once later help has sent the work back to Phase 1.",
+          "src": "Should we refactor architecture vs. continue fixing symptoms?"
+        },
+        {
+          "name": "direction",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the discussion settled: what to refactor, or how to go on.",
+          "src": "Discuss with your human partner before attempting more fixes"
+        },
+        {
+          "name": "no-root-cause.md",
+          "kind": "file",
+          "headings": [
+            "Investigated",
+            "External evidence",
+            "Handling",
+            "Monitoring"
+          ],
+          "description": "What was investigated, the handling implemented and the monitoring added for an external cause.",
+          "example": "## Investigated\n\nThe rate service drops one call in twenty; nothing in this code causes it.\n\n## External evidence\n\nWith a fixed answer in place of the service 100 runs passed.\n\n## Handling\n\nThe call is retried three times, then fails with a clear message.\n\n## Monitoring\n\nEach retry is logged with its time and status.\n",
+          "src": "Document what you investigated"
+        },
+        {
+          "name": "resolution",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "resolved",
+              "handled",
+              "unresolved"
+            ]
+          },
+          "description": "How the issue stands at the end.",
+          "src": "Bug resolved, tests pass"
+        },
+        {
+          "name": "deliveredFiles",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The files the request asks for, as written, by their paths relative to the folder.",
+          "src": "The files the request asks for are written in that folder",
+          "example": [
+            "ROOT_CAUSE.md"
+          ]
+        },
+        {
+          "name": "delivery",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Which requested files were written, that none was asked for, or why they are missing.",
+          "src": "The files the request asks for are written in that folder"
+        },
+        {
+          "name": "testFinding",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the test of the current hypothesis showed; empty while it is untested.",
+          "src": "Did it work?"
+        },
+        {
+          "name": "experimentVariables",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The variables the experiment changed: exactly one.",
+          "src": "One variable at a time",
+          "example": [
+            "how discountFor reads the percentage"
+          ]
+        },
+        {
+          "name": "experimentUndone",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether the change made for the experiment is undone.",
+          "src": "DON'T add more fixes on top",
+          "example": true
+        },
+        {
+          "name": "ruledOut",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The evidence that the cause is not in the code but environmental, timing-dependent or external.",
+          "src": "truly environmental, timing-dependent, or external",
+          "example": "With the rate service replaced by a fixed answer 100 runs passed; the same code fails only with the live service."
+        },
+        {
+          "name": "issueRuns",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "How many times the issue's own steps were run after the fix.",
+          "src": "Issue actually resolved?",
+          "example": 3
+        },
+        {
+          "name": "fixAtCause",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether the diff of the fix addresses the confirmed root cause, not a symptom.",
+          "src": "Address the root cause identified",
+          "example": true
+        },
+        {
+          "name": "unrelatedChanges",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "Changes left in the diff that are no part of the one fix.",
+          "src": "No \"while I'm here\" improvements",
+          "example": []
+        },
+        {
+          "name": "fixUndone",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether the fix that failed is undone.",
+          "src": "DON'T add more fixes on top",
+          "example": true
+        },
+        {
+          "name": "failedFixes",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "How many fixes have failed in this run.",
+          "src": "Count: How many fixes have you tried?"
+        },
+        {
+          "name": "caseNote",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "A warning that the debugger gave no complete case on the architecture this round; empty when it did.",
+          "src": "STOP and question fundamentals"
+        },
+        {
+          "name": "missingFiles",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The requested files not written, each with its reason.",
+          "src": "The files the request asks for are written in that folder",
+          "example": []
+        },
+        {
+          "name": "listing",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The directory listing showing each delivered file.",
+          "src": "The files the request asks for are written in that folder",
+          "example": "-rw-r--r-- 1 dev dev 412 ROOT_CAUSE.md"
+        },
+        {
+          "name": "baseline.md",
+          "kind": "file",
+          "headings": [
+            "State",
+            "How to compare"
+          ],
+          "description": "The state of the folder before the run changed anything, and how to compare with it and restore it.",
+          "src": "(engine) an interrupted change can be undone only against a known state",
+          "example": "## State\n\nCommit 1a2b3c4 on main, no uncommitted changes.\n\n## How to compare\n\n`git diff 1a2b3c4` and `git status --short` in the folder.\n"
+        },
+        {
+          "name": "leftover",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The change an interrupted step may have left in the folder; empty once it is undone.",
+          "src": "DON'T add more fixes on top"
+        },
+        {
+          "name": "leftoverUndone",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether the folder was compared with baseline.md and any interrupted change undone.",
+          "src": "DON'T add more fixes on top",
+          "example": true
+        },
+        {
+          "name": "decisions",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Every decision the human partner took on the architecture, with its direction, one per line.",
+          "src": "Discuss with your human partner before attempting more fixes"
+        },
+        {
+          "name": "report.md",
+          "kind": "file",
+          "result": true,
+          "description": "How the issue stands, the cause, the fix or handling with its evidence, what was tried, and the requested files.",
+          "src": "Document what you investigated"
+        }
+      ],
+      "phases": [
+        {
+          "id": "Investigation",
+          "description": "Phase 1: investigate the root cause before attempting any fix.",
+          "outcome": "reproduction.md and changes.md, and evidence.md and trace.md where they apply, hold the evidence on the issue.",
+          "goal": "What happens and why is understood well enough to compare and to form a hypothesis.",
+          "acceptance": [
+            {
+              "says": "The issue was triggered by recorded steps.",
+              "by": "Reproduce.reproduced",
+              "src": "Reproduce Consistently"
+            },
+            {
+              "says": "The recent changes that could cause the issue are listed.",
+              "by": "CheckChanges.changesChecked",
+              "src": "What changed that could cause this?"
+            }
+          ],
+          "steps": [
+            "Reproduce",
+            "CheckChanges",
+            "Components",
+            "GatherEvidence",
+            "Depth",
+            "TraceDataFlow"
+          ],
+          "src": "Phase 1: Root Cause Investigation"
+        },
+        {
+          "id": "Hypothesis",
+          "description": "Phase 3: form one hypothesis at a time and test it minimally.",
+          "outcome": "hypothesis holds one hypothesis and hypothesisVerdict what its test showed.",
+          "goal": "The fix can address a confirmed root cause instead of a guess.",
+          "acceptance": [
+            {
+              "says": "The hypothesis was tested by an experiment whose result is recorded.",
+              "by": "TestHypothesis",
+              "src": "Confirmed or new hypothesis"
+            }
+          ],
+          "steps": [
+            "FormHypothesis",
+            "TestHypothesis"
+          ],
+          "src": "Phase 3: Hypothesis and Testing"
+        },
+        {
+          "id": "Implementation",
+          "description": "Phase 4: fix the root cause, not the symptom, behind a failing test.",
+          "outcome": "The test case, the single fix and verification.md show whether the issue is resolved.",
+          "goal": "The issue is gone and stays gone, or the next analysis has new information.",
+          "acceptance": [
+            {
+              "says": "The test case, the other tests and the issue itself were checked after the fix.",
+              "by": "VerifyFix",
+              "src": "Create test, fix, verify"
+            }
+          ],
+          "steps": [
+            "WriteFailingTest",
+            "ImplementFix",
+            "VerifyFix"
+          ],
+          "src": "Phase 4: Implementation"
+        },
+        {
+          "id": "Architecture",
+          "description": "Stop fixing after three failed fixes and question the architecture with the human partner.",
+          "outcome": "architectureVerdict and direction hold what the human partner decided.",
+          "goal": "Further work rests on a decision about the architecture, not on one more try.",
+          "acceptance": [
+            {
+              "says": "The human partner decided whether to refactor, continue or stop.",
+              "by": "DiscussArchitecture",
+              "src": "Discuss with your human partner before attempting more fixes"
+            }
+          ],
+          "steps": [
+            "QuestionArchitecture",
+            "DiscussArchitecture"
+          ],
+          "src": "If 3+ Fixes Failed: Question Architecture"
+        }
+      ],
+      "start": "Reproduce",
+      "trial": {
+        "Components": "single"
+      },
+      "steps": [
+        {
+          "id": "Reproduce",
+          "kind": "agent",
+          "role": "debugger",
+          "uses": [
+            "workspace"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Bash"
+          ],
+          "src": "Reproduce Consistently",
+          "description": "Read the error messages in full and reproduce the issue consistently.",
+          "outcome": "reproduction.md holds the errors and the exact steps; howOften holds how often they trigger the issue.",
+          "goal": "Every later test of a cause or a fix can be judged against steps that trigger the issue.",
+          "acceptance": [
+            {
+              "says": "The recorded steps trigger the issue at least some of the time.",
+              "by": "Reproduce.reproduced"
+            },
+            {
+              "says": "Errors are recorded with their line numbers, file paths and error codes.",
+              "by": "none"
+            }
+          ],
+          "reads": [
+            "request",
+            "folder",
+            "help?",
+            "tried?",
+            "direction?",
+            "leftover?",
+            "baseline.md?",
+            "experiment.md?",
+            "hypothesis?"
+          ],
+          "writes": [
+            "reproduction.md",
+            "howOften",
+            "question",
+            "baseline.md",
+            "leftoverUndone",
+            "leftover"
+          ],
+          "brief": "Before anything else, if baseline.md is not there yet, record in it the state of the folder: the commit, and any uncommitted changes with their diff; without git, copy the folder to a place outside it and name the place. Never change baseline.md in a later round. When leftover is given, a step was interrupted and an experiment, instrumentation, a fix or handling may still be in the folder: compare the folder with baseline.md, undo what is left of it, and keep the test case, the requested files and whatever was there before the run. Return leftoverUndone (true also when nothing was left). Then: Work in the folder by its absolute path. Read the request, then every error message, warning and stack trace completely: note line numbers, file paths and error codes. Trigger the issue: find the exact steps, repeat them, and see whether it happens every time. Where help, tried or direction is given, analyze again with that new information. Record it in reproduction.md. An issue that shows only sometimes counts as reproduced: give its rate and return howOften sometimes. If you cannot trigger it, gather more data (logs, inputs, instrumentation) and do not guess; if it still never shows, say in question which data you need from the human partner. Propose and make no fix.",
+          "outcomes": [
+            {
+              "event": "reproduced",
+              "description": "The debugger's reproduction of the issue passed the check.",
+              "requires": [
+                "reproduction.md",
+                "howOften",
+                "baseline.md"
+              ],
+              "check": "outputs.howOften != \"never\" && has(outputs.leftoverUndone) && outputs.leftoverUndone",
+              "message": "Steps that never trigger the issue do not reproduce it: gather more data, or send notReproduced with your question. Undo any interrupted change named in leftover first, and return leftoverUndone.",
+              "example": {
+                "howOften": "always",
+                "leftoverUndone": true
+              },
+              "counterExample": {
+                "howOften": "never",
+                "leftoverUndone": true
+              },
+              "set": {
+                "leftover": "\"\""
+              }
+            },
+            {
+              "event": "notReproduced",
+              "description": "The debugger could not trigger the issue.",
+              "requires": [
+                "reproduction.md",
+                "howOften",
+                "question",
+                "baseline.md"
+              ],
+              "check": "outputs.howOften == \"never\" && has(outputs.leftoverUndone) && outputs.leftoverUndone",
+              "message": "Send notReproduced only when the issue never showed. Undo any interrupted change named in leftover first, and return leftoverUndone.",
+              "example": {
+                "howOften": "never",
+                "question": "The issue does not show here: which input and which version did it fail with?",
+                "leftoverUndone": true
+              },
+              "set": {
+                "leftover": "\"\""
+              }
+            }
+          ],
+          "next": {
+            "reproduced": "CheckChanges",
+            "notReproduced": "AskHelp",
+            "failed": "AskHelp",
+            "checkFailed": "AskHelp"
+          },
+          "failures": {
+            "failed": {
+              "set": {
+                "question": "\"Reproduce stopped: \" + state.reason"
+              }
+            },
+            "checkFailed": {
+              "set": {
+                "question": "\"Reproduce stopped: \" + state.reason"
+              }
+            }
+          }
+        },
+        {
+          "id": "CheckChanges",
+          "kind": "agent",
+          "role": "debugger",
+          "uses": [
+            "workspace"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Glob",
+            "Grep",
+            "Bash"
+          ],
+          "src": "Check Recent Changes",
+          "description": "Check what changed recently that could cause the issue.",
+          "outcome": "changes.md holds the changes and environmental differences; multiComponent and deepError say what further evidence is needed.",
+          "goal": "The investigation knows where to look and which evidence is still missing.",
+          "acceptance": [
+            {
+              "says": "Whether the system has multiple components and whether the error is deep in the call stack are both answered.",
+              "by": "CheckChanges.changesChecked"
+            }
+          ],
+          "reads": [
+            "request",
+            "folder",
+            "reproduction.md",
+            "help?"
+          ],
+          "writes": [
+            "changes.md",
+            "multiComponent",
+            "deepError"
+          ],
+          "brief": "Look for what changed that could cause this: the git diff and recent commits, new dependencies, config changes, environmental differences. Without a git history, say so and compare what there is. Then return multiComponent (true when the failure crosses several components, as CI, build and signing, or API, service and database) and deepError (true when the error shows deep in the call stack, away from where the bad value came in).",
+          "outcomes": [
+            {
+              "event": "changesChecked",
+              "description": "The debugger's list of changes passed the check.",
+              "requires": [
+                "changes.md",
+                "multiComponent",
+                "deepError"
+              ],
+              "check": "has(outputs.multiComponent) && has(outputs.deepError)",
+              "message": "Return both multiComponent and deepError.",
+              "example": {
+                "multiComponent": true,
+                "deepError": true
+              }
+            }
+          ],
+          "next": {
+            "changesChecked": "Components",
+            "failed": "AskHelp",
+            "checkFailed": "AskHelp"
+          },
+          "failures": {
+            "failed": {
+              "set": {
+                "question": "\"CheckChanges stopped: \" + state.reason"
+              }
+            },
+            "checkFailed": {
+              "set": {
+                "question": "\"CheckChanges stopped: \" + state.reason"
+              }
+            }
+          }
+        },
+        {
+          "id": "Components",
+          "kind": "decision",
+          "src": "WHEN system has multiple components",
+          "description": "Route by whether the system has multiple components.",
+          "outcome": "multiComponent is true on `multiple` and false on `single`.",
+          "reads": [
+            "multiComponent"
+          ],
+          "branches": [
+            {
+              "event": "multiple",
+              "description": "The decision read that the system has multiple components.",
+              "when": "vars.multiComponent",
+              "example": {
+                "multiComponent": true
+              }
+            },
+            {
+              "event": "single",
+              "description": "The decision read that the system has one component.",
+              "when": "true",
+              "example": {
+                "multiComponent": false
+              }
+            }
+          ],
+          "next": {
+            "multiple": "GatherEvidence",
+            "single": "Depth"
+          }
+        },
+        {
+          "id": "GatherEvidence",
+          "kind": "agent",
+          "role": "debugger",
+          "uses": [
+            "workspace"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Bash"
+          ],
+          "src": "BEFORE proposing fixes, add diagnostic instrumentation",
+          "description": "Instrument every component boundary and find the component that fails.",
+          "outcome": "evidence.md holds what crosses each boundary and names the failing component.",
+          "goal": "The investigation can concentrate on the one component where it breaks.",
+          "acceptance": [
+            {
+              "says": "evidence.md names the failing component and the boundaries observed.",
+              "by": "GatherEvidence.evidenceGathered"
+            }
+          ],
+          "reads": [
+            "folder",
+            "reproduction.md",
+            "changes.md"
+          ],
+          "writes": [
+            "evidence.md"
+          ],
+          "brief": "For each component boundary add diagnostic instrumentation: log what data enters and what data exits the component, verify that environment and config propagate, check the state at each layer. Run once to gather evidence showing where it breaks, then analyze it to identify the failing component, then investigate that component. Record what each boundary showed. Remove the instrumentation afterwards. Fix nothing.",
+          "outcomes": [
+            {
+              "event": "evidenceGathered",
+              "description": "The debugger's evidence from the boundaries passed the check.",
+              "requires": [
+                "evidence.md"
+              ]
+            }
+          ],
+          "next": {
+            "evidenceGathered": "Depth",
+            "failed": "AskHelp",
+            "checkFailed": "AskHelp"
+          },
+          "failures": {
+            "failed": {
+              "set": {
+                "question": "\"GatherEvidence stopped: \" + state.reason + \" A change it made may still be in the folder; it is undone first if the work goes on.\"",
+                "leftover": "\"GatherEvidence was interrupted: a change it did not record may still be in the folder.\""
+              }
+            },
+            "checkFailed": {
+              "set": {
+                "question": "\"GatherEvidence stopped: \" + state.reason + \" A change it made may still be in the folder; it is undone first if the work goes on.\"",
+                "leftover": "\"GatherEvidence was interrupted: a change it did not record may still be in the folder.\""
+              }
+            }
+          }
+        },
+        {
+          "id": "Depth",
+          "kind": "decision",
+          "src": "WHEN error is deep in call stack",
+          "description": "Route by whether the error is deep in the call stack.",
+          "outcome": "deepError is true on `deep` and false on `shallow`.",
+          "reads": [
+            "deepError"
+          ],
+          "branches": [
+            {
+              "event": "deep",
+              "description": "The decision read that the error is deep in the call stack.",
+              "when": "vars.deepError",
+              "example": {
+                "deepError": true
+              }
+            },
+            {
+              "event": "shallow",
+              "description": "The decision read that the error shows where it arises.",
+              "when": "true",
+              "example": {
+                "deepError": false
+              }
+            }
+          ],
+          "next": {
+            "deep": "TraceDataFlow",
+            "shallow": "AnalyzePattern"
+          }
+        },
+        {
+          "id": "TraceDataFlow",
+          "kind": "agent",
+          "role": "debugger",
+          "uses": [
+            "workspace"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Bash"
+          ],
+          "src": "Keep tracing up until you find the source",
+          "description": "Trace the bad value backward through the call stack to its source.",
+          "outcome": "trace.md holds the calls the bad value came through and where it originates.",
+          "goal": "The fix can be made at the source, not at the symptom.",
+          "acceptance": [
+            {
+              "says": "trace.md names the place the bad value originates.",
+              "by": "TraceDataFlow.traced"
+            }
+          ],
+          "reads": [
+            "folder",
+            "reproduction.md",
+            "changes.md",
+            "evidence.md?",
+            "multiComponent"
+          ],
+          "writes": [
+            "trace.md"
+          ],
+          "brief": "Read skill/root-cause-tracing.md in the folder for the complete backward tracing technique; if it is missing, go by this quick version. Where does the bad value originate? What called this with the bad value? Keep tracing up until you find the source. Fix nothing. Use evidence.md only when multiComponent is true: otherwise it is left from an earlier round.",
+          "outcomes": [
+            {
+              "event": "traced",
+              "description": "The debugger's trace to the source passed the check.",
+              "requires": [
+                "trace.md"
+              ]
+            }
+          ],
+          "next": {
+            "traced": "AnalyzePattern",
+            "failed": "AskHelp",
+            "checkFailed": "AskHelp"
+          },
+          "failures": {
+            "failed": {
+              "set": {
+                "question": "\"TraceDataFlow stopped: \" + state.reason + \" A change it made may still be in the folder; it is undone first if the work goes on.\"",
+                "leftover": "\"TraceDataFlow was interrupted: a change it did not record may still be in the folder.\""
+              }
+            },
+            "checkFailed": {
+              "set": {
+                "question": "\"TraceDataFlow stopped: \" + state.reason + \" A change it made may still be in the folder; it is undone first if the work goes on.\"",
+                "leftover": "\"TraceDataFlow was interrupted: a change it did not record may still be in the folder.\""
+              }
+            }
+          }
+        },
+        {
+          "id": "AnalyzePattern",
+          "kind": "agent",
+          "role": "debugger",
+          "uses": [
+            "workspace"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Glob",
+            "Grep",
+            "Bash"
+          ],
+          "src": "Find the pattern before fixing",
+          "description": "Phase 2: compare the broken code with working examples and references.",
+          "outcome": "pattern.md holds the working examples, the references read, every difference and the dependencies.",
+          "goal": "The hypothesis can start from what really differs between working and broken.",
+          "acceptance": [
+            {
+              "says": "pattern.md lists the differences between working and broken code.",
+              "by": "AnalyzePattern.compared",
+              "src": "List every difference, however small"
+            }
+          ],
+          "reads": [
+            "folder",
+            "reproduction.md",
+            "changes.md",
+            "evidence.md?",
+            "trace.md?",
+            "multiComponent",
+            "deepError"
+          ],
+          "writes": [
+            "pattern.md"
+          ],
+          "brief": "Locate similar working code in the same codebase. If the broken code implements a pattern, read the reference implementation completely, every line, and understand it before applying it. List every difference between working and broken, however small; do not assume that one cannot matter. Note what other components, settings, config and environment the code needs and what assumptions it makes. Where there is no working example or no reference, say where you looked. Use evidence.md only when multiComponent is true and trace.md only when deepError is true: otherwise they are left from an earlier round.",
+          "outcomes": [
+            {
+              "event": "compared",
+              "description": "The debugger's comparison passed the check.",
+              "requires": [
+                "pattern.md"
+              ]
+            }
+          ],
+          "next": {
+            "compared": "Hypothesis",
+            "failed": "AskHelp",
+            "checkFailed": "AskHelp"
+          },
+          "failures": {
+            "failed": {
+              "set": {
+                "question": "\"AnalyzePattern stopped: \" + state.reason"
+              }
+            },
+            "checkFailed": {
+              "set": {
+                "question": "\"AnalyzePattern stopped: \" + state.reason"
+              }
+            }
+          }
+        },
+        {
+          "id": "FormHypothesis",
+          "kind": "agent",
+          "role": "debugger",
+          "uses": [
+            "workspace"
+          ],
+          "tools": [
+            "Read",
+            "Glob",
+            "Grep",
+            "Bash"
+          ],
+          "tier": "big",
+          "effort": "high",
+          "src": "Form Single Hypothesis",
+          "description": "Form a single, specific hypothesis about the root cause.",
+          "outcome": "hypothesis holds one statement \"I think X is the root cause because Y\", or question what is not understood.",
+          "goal": "One claim can be tested and found true or false.",
+          "acceptance": [
+            {
+              "says": "The hypothesis names a root cause and the reason for it.",
+              "by": "FormHypothesis.formed",
+              "src": "State clearly"
+            }
+          ],
+          "reads": [
+            "request",
+            "folder",
+            "reproduction.md",
+            "changes.md",
+            "evidence.md?",
+            "trace.md?",
+            "pattern.md",
+            "tried?",
+            "help?",
+            "direction?",
+            "multiComponent",
+            "deepError"
+          ],
+          "writes": [
+            "hypothesis",
+            "question",
+            "hypothesisVerdict",
+            "testFinding"
+          ],
+          "brief": "From the evidence, state one hypothesis in the form \"I think X is the root cause because Y\": specific, not vague. Never repeat one listed in tried: form a new one. There is no set number of hypotheses: after a refuted one, form the next. If you do not understand something, do not pretend to: research more. Only when that research gives you no new hypothesis to test, say \"I don't understand X\" in question, with what you researched, and ask for the help you need. Change no code. Use evidence.md only when multiComponent is true and trace.md only when deepError is true: otherwise they are left from an earlier round.",
+          "outcomes": [
+            {
+              "event": "formed",
+              "description": "The debugger's hypothesis passed the check.",
+              "requires": [
+                "hypothesis"
+              ],
+              "check": "outputs.hypothesis.contains(\"root cause because\")",
+              "message": "State it as \"I think X is the root cause because Y\".",
+              "example": {
+                "hypothesis": "I think the unparsed discount is the root cause because discountFor returns \"10%\" and the total becomes NaN."
+              },
+              "counterExample": {
+                "hypothesis": "Probably something in the discount code."
+              },
+              "set": {
+                "hypothesisVerdict": "\"untested\"",
+                "testFinding": "\"\""
+              }
+            },
+            {
+              "event": "notUnderstood",
+              "description": "The debugger said what it does not understand after research gave no new hypothesis.",
+              "requires": [
+                "question"
+              ]
+            }
+          ],
+          "next": {
+            "formed": "TestHypothesis",
+            "notUnderstood": "AskHelp",
+            "failed": "AskHelp",
+            "checkFailed": "AskHelp"
+          },
+          "failures": {
+            "failed": {
+              "set": {
+                "question": "\"FormHypothesis stopped: \" + state.reason"
+              }
+            },
+            "checkFailed": {
+              "set": {
+                "question": "\"FormHypothesis stopped: \" + state.reason"
+              }
+            }
+          }
+        },
+        {
+          "id": "TestHypothesis",
+          "kind": "agent",
+          "role": "debugger",
+          "uses": [
+            "workspace"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Bash"
+          ],
+          "src": "Make the SMALLEST possible change to test hypothesis",
+          "description": "Test the hypothesis with the smallest possible change.",
+          "outcome": "experiment.md holds the change, its result and the verdict; hypothesisVerdict holds the same verdict.",
+          "goal": "Only a cause that an experiment bears out goes on to a fix.",
+          "acceptance": [
+            {
+              "says": "The recorded verdict is the one that routes the work.",
+              "by": "TestHypothesis"
+            },
+            {
+              "says": "The experiment changed one variable.",
+              "by": "TestHypothesis",
+              "src": "One variable at a time"
+            }
+          ],
+          "reads": [
+            "folder",
+            "hypothesis",
+            "reproduction.md",
+            "pattern.md",
+            "experiment.md?",
+            "tried?",
+            "howOften"
+          ],
+          "writes": [
+            "experiment.md",
+            "hypothesisVerdict",
+            "finding",
+            "experimentVariables",
+            "experimentUndone",
+            "ruledOut",
+            "testFinding"
+          ],
+          "brief": "Make the smallest possible change that tests the hypothesis, one variable at a time; do not fix several things at once. Run the recorded reproduction steps and see whether it worked. When howOften is sometimes, repeat them often enough, given the recorded rate, for the absence of the issue to mean something, and record the number of runs. Then undo the change, whatever it showed: the fix comes later, behind a failing test. Record it in experiment.md, with one word under Verdict: confirmed, refuted, or external. External means the investigation shows the issue is truly environmental, timing-dependent or outside this code; most such cases are incomplete investigation, so say it only with evidence that rules the code out. Return the same word in hypothesisVerdict, and in finding what the test showed. Name the one variable you changed in experimentVariables, return experimentUndone, and for external give in ruledOut the evidence that rules the code out: not having found a cause is no such evidence.",
+          "outcomes": [
+            {
+              "event": "confirmed",
+              "description": "The debugger's test confirmed the hypothesis.",
+              "requires": [
+                "experiment.md",
+                "hypothesisVerdict",
+                "finding"
+              ],
+              "check": "outputs.hypothesisVerdict == \"confirmed\" && files[\"experiment.md\"].matches(\"## Verdict\\\\s+confirmed\") && has(outputs.experimentVariables) && size(outputs.experimentVariables) == 1 && has(outputs.experimentUndone) && outputs.experimentUndone",
+              "message": "Send confirmed only when hypothesisVerdict and the Verdict section both say confirmed. Change exactly one variable, name it in experimentVariables, and undo the change.",
+              "example": {
+                "experiment.md": "## Change\n\nParsed the discount in discountFor.\n\n## Result\n\nThe total is 94.5.\n\n## Verdict\n\nconfirmed\n",
+                "hypothesisVerdict": "confirmed",
+                "finding": "With the discount parsed the total is 94.5.",
+                "experimentVariables": [
+                  "one variable"
+                ],
+                "experimentUndone": true
+              },
+              "counterExample": {
+                "hypothesisVerdict": "refuted"
+              },
+              "set": {
+                "testFinding": "outputs.finding"
+              }
+            },
+            {
+              "event": "refuted",
+              "description": "The debugger's test refuted the hypothesis.",
+              "requires": [
+                "experiment.md",
+                "hypothesisVerdict",
+                "finding"
+              ],
+              "check": "outputs.hypothesisVerdict == \"refuted\" && files[\"experiment.md\"].matches(\"## Verdict\\\\s+refuted\") && has(outputs.experimentVariables) && size(outputs.experimentVariables) == 1 && has(outputs.experimentUndone) && outputs.experimentUndone",
+              "message": "Send refuted only when hypothesisVerdict and the Verdict section both say refuted. Change exactly one variable, name it in experimentVariables, and undo the change.",
+              "example": {
+                "experiment.md": "## Change\n\nRounded the amount.\n\n## Result\n\nThe total is still NaN.\n\n## Verdict\n\nrefuted\n",
+                "hypothesisVerdict": "refuted",
+                "finding": "The change made no difference: the total is still NaN.",
+                "experimentVariables": [
+                  "one variable"
+                ],
+                "experimentUndone": true
+              },
+              "set": {
+                "tried": "(has(vars.tried) ? vars.tried : \"\") + \"- Refuted: \" + vars.hypothesis + \" \" + outputs.finding + \"\\n\"",
+                "testFinding": "outputs.finding"
+              },
+              "reason": "outputs.finding"
+            },
+            {
+              "event": "externalCause",
+              "description": "The debugger's test showed a cause outside the code.",
+              "requires": [
+                "experiment.md",
+                "hypothesisVerdict",
+                "finding",
+                "ruledOut"
+              ],
+              "check": "outputs.hypothesisVerdict == \"external\" && files[\"experiment.md\"].matches(\"## Verdict\\\\s+external\") && has(outputs.experimentVariables) && size(outputs.experimentVariables) == 1 && has(outputs.experimentUndone) && outputs.experimentUndone",
+              "message": "Send externalCause only when hypothesisVerdict and the Verdict section both say external. Change exactly one variable, name it in experimentVariables, and undo the change.",
+              "example": {
+                "experiment.md": "## Change\n\nReplaced the rate service by a fixed answer.\n\n## Result\n\nThe failure is gone in 100 runs.\n\n## Verdict\n\nexternal\n",
+                "hypothesisVerdict": "external",
+                "finding": "The rate service drops calls; with a fixed answer nothing fails.",
+                "experimentVariables": [
+                  "one variable"
+                ],
+                "experimentUndone": true,
+                "ruledOut": "With a fixed answer in place of the rate service 100 runs passed; the same code fails only with the live service."
+              },
+              "set": {
+                "testFinding": "outputs.finding"
+              }
+            }
+          ],
+          "next": {
+            "confirmed": "Implementation",
+            "refuted": "FormHypothesis",
+            "externalCause": "HandleExternal",
+            "failed": "AskHelp",
+            "checkFailed": "AskHelp"
+          },
+          "failures": {
+            "failed": {
+              "set": {
+                "question": "\"TestHypothesis stopped: \" + state.reason + \" A change it made may still be in the folder; it is undone first if the work goes on.\"",
+                "leftover": "\"TestHypothesis was interrupted: a change it did not record may still be in the folder.\""
+              }
+            },
+            "checkFailed": {
+              "set": {
+                "question": "\"TestHypothesis stopped: \" + state.reason + \" A change it made may still be in the folder; it is undone first if the work goes on.\"",
+                "leftover": "\"TestHypothesis was interrupted: a change it did not record may still be in the folder.\""
+              }
+            }
+          }
+        },
+        {
+          "id": "AskHelp",
+          "kind": "form",
+          "role": "human partner",
+          "src": "Ask for help",
+          "description": "Give the data or the help the debugger asks for.",
+          "outcome": "help holds what the human partner answered, or resolution holds unresolved.",
+          "goal": "The investigation starts again with information it did not have.",
+          "acceptance": [
+            {
+              "says": "The human partner answered the question or stopped the work.",
+              "by": "AskHelp"
+            }
+          ],
+          "reads": [
+            "request",
+            "question",
+            "tried?",
+            "help?",
+            "architectureVerdict?",
+            "direction?"
+          ],
+          "writes": [
+            "help",
+            "resolution",
+            "architectureVerdict",
+            "direction"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Debugging: ${params.request}\n\nThe debugger needs your help:\n${vars.question}\n\nTried so far:\n${has(vars.tried) ? vars.tried : \"nothing yet\"}\n\nYour answer sends the work back to Phase 1, the root cause investigation. Decline to stop here.",
+            "fields": [
+              {
+                "name": "help",
+                "type": "string",
+                "description": "The data, the explanation or the correction (what was assumed, guessed or left without evidence).",
+                "example": "It fails with the code SAVE10, since yesterday's commit."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "helped",
+              "description": "The human partner answered the question.",
+              "require": [
+                "help"
+              ],
+              "message": "Write your answer, or decline to stop the work.",
+              "set": {
+                "help": "(has(vars.help) ? vars.help : \"\") + \"- \" + trim(answer.help) + \"\\n\"",
+                "architectureVerdict": "\"none\"",
+                "direction": "has(vars.direction) && !(has(vars.architectureVerdict) && vars.architectureVerdict == \"refactor\") ? vars.direction : \"\""
+              },
+              "reason": "answer.help"
+            },
+            {
+              "event": "helpDeclined",
+              "declined": true,
+              "description": "The human partner stopped the work.",
+              "set": {
+                "resolution": "\"unresolved\""
+              }
+            }
+          ],
+          "next": {
+            "helped": "Investigation",
+            "helpDeclined": "Deliver"
+          },
+          "enters": {
+            "helpDeclined": "issue.unresolved"
+          }
+        },
+        {
+          "id": "WriteFailingTest",
+          "kind": "agent",
+          "role": "debugger",
+          "uses": [
+            "workspace"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Bash",
+            "Skill"
+          ],
+          "src": "Create Failing Test Case",
+          "description": "Create the simplest test case that fails because of the root cause.",
+          "outcome": "testCommand holds the command running the test case, and testExitBefore its failing exit code.",
+          "goal": "The fix can be proven by a test that failed without it.",
+          "acceptance": [
+            {
+              "says": "The test case fails before the fix.",
+              "by": "WriteFailingTest.testFails",
+              "src": "MUST have before fixing"
+            }
+          ],
+          "reads": [
+            "folder",
+            "hypothesis",
+            "reproduction.md",
+            "testCommand?",
+            "architectureVerdict?"
+          ],
+          "writes": [
+            "testCommand",
+            "testExitBefore",
+            "question"
+          ],
+          "brief": "Use the superpowers:test-driven-development skill for writing a proper failing test; if it is not available, go on without it. Write the simplest possible reproduction of the issue in the folder: an automated test if possible, a one-off test script if there is no framework. A test case kept from an earlier round (testCommand) may serve if it fits the hypothesis; when architectureVerdict is refactor, keep that same test case and only run it again to see it fail. Run it before any fix and see it fail for the reason the hypothesis gives. Return the command and its exit code. If no test can be made to fail, say in question what you tried and what you do not understand. Do not fix the issue.",
+          "outcomes": [
+            {
+              "event": "testFails",
+              "description": "The debugger's failing test case passed the check.",
+              "requires": [
+                "testCommand",
+                "testExitBefore"
+              ],
+              "check": "outputs.testExitBefore != 0",
+              "message": "The test case must fail before the fix: its exit code may not be 0.",
+              "example": {
+                "testCommand": "node test-discount.js",
+                "testExitBefore": 1
+              },
+              "counterExample": {
+                "testExitBefore": 0
+              }
+            },
+            {
+              "event": "noFailingTest",
+              "description": "The debugger could not make a test case fail.",
+              "requires": [
+                "question"
+              ]
+            }
+          ],
+          "next": {
+            "testFails": "ImplementFix",
+            "noFailingTest": "AskHelp",
+            "failed": "AskHelp",
+            "checkFailed": "AskHelp"
+          },
+          "failures": {
+            "failed": {
+              "set": {
+                "question": "\"WriteFailingTest stopped: \" + state.reason"
+              }
+            },
+            "checkFailed": {
+              "set": {
+                "question": "\"WriteFailingTest stopped: \" + state.reason"
+              }
+            }
+          }
+        },
+        {
+          "id": "ImplementFix",
+          "kind": "agent",
+          "role": "debugger",
+          "uses": [
+            "workspace"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Bash"
+          ],
+          "tier": "big",
+          "effort": "high",
+          "src": "Implement Single Fix",
+          "description": "Implement one fix that addresses the root cause.",
+          "outcome": "fix holds the one change made and changedFiles the files it touched.",
+          "goal": "There is exactly one change whose effect can be verified.",
+          "acceptance": [
+            {
+              "says": "The fix changed at least one file.",
+              "by": "ImplementFix.implemented"
+            },
+            {
+              "says": "The fix removes the cause the test case shows.",
+              "by": "VerifyFix",
+              "src": "Address the root cause identified"
+            }
+          ],
+          "reads": [
+            "folder",
+            "hypothesis",
+            "testCommand",
+            "trace.md?",
+            "pattern.md",
+            "architectureVerdict?",
+            "direction?",
+            "deepError"
+          ],
+          "writes": [
+            "fix",
+            "changedFiles"
+          ],
+          "brief": "Address the root cause identified, at its source and not at the symptom. Make one change at a time: no improvements while you are here, no bundled refactoring. Only when architectureVerdict is refactor is the one change the refactoring agreed in direction. Where they fit this root cause, use the techniques in the folder: skill/defense-in-depth.md (validation at the layers the bad value passes) and skill/condition-based-waiting.md (condition polling in place of an arbitrary timeout). Leave the test case as it is. Say in fix what you changed and why it addresses the root cause; list the files in changedFiles. Use trace.md only when deepError is true: otherwise it is left from an earlier round.",
+          "outcomes": [
+            {
+              "event": "implemented",
+              "description": "The debugger's single fix passed the check.",
+              "requires": [
+                "fix",
+                "changedFiles"
+              ],
+              "check": "size(outputs.changedFiles) > 0",
+              "message": "A fix changes at least one file: list each in changedFiles.",
+              "example": {
+                "fix": "discountFor parses the configured percentage with parseFloat.",
+                "changedFiles": [
+                  "src/discount.js"
+                ]
+              },
+              "counterExample": {
+                "changedFiles": []
+              }
+            }
+          ],
+          "next": {
+            "implemented": "VerifyFix",
+            "failed": "AskHelp",
+            "checkFailed": "AskHelp"
+          },
+          "failures": {
+            "failed": {
+              "set": {
+                "question": "\"ImplementFix stopped: \" + state.reason + \" A change it made may still be in the folder; it is undone first if the work goes on.\"",
+                "leftover": "\"ImplementFix was interrupted: a change it did not record may still be in the folder.\""
+              }
+            },
+            "checkFailed": {
+              "set": {
+                "question": "\"ImplementFix stopped: \" + state.reason + \" A change it made may still be in the folder; it is undone first if the work goes on.\"",
+                "leftover": "\"ImplementFix was interrupted: a change it did not record may still be in the folder.\""
+              }
+            }
+          }
+        },
+        {
+          "id": "VerifyFix",
+          "kind": "agent",
+          "role": "debugger",
+          "uses": [
+            "workspace"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Bash",
+            "Skill"
+          ],
+          "src": "Verify Fix",
+          "description": "Verify that the fix resolves the issue and breaks nothing.",
+          "outcome": "verification.md holds the runs; testExitAfter, brokenTests and issueResolved hold their results.",
+          "goal": "Success is claimed only on evidence, and a failed fix gives new information.",
+          "acceptance": [
+            {
+              "says": "The test case passes, no other test is broken and the issue is gone.",
+              "by": "VerifyFix.verified"
+            }
+          ],
+          "reads": [
+            "folder",
+            "testCommand",
+            "fix",
+            "changedFiles",
+            "reproduction.md",
+            "tried?",
+            "howOften",
+            "hypothesis",
+            "failedFixes?"
+          ],
+          "writes": [
+            "verification.md",
+            "testExitAfter",
+            "brokenTests",
+            "issueResolved",
+            "finding",
+            "resolution",
+            "tried",
+            "issueRuns",
+            "fixAtCause",
+            "unrelatedChanges",
+            "fixUndone",
+            "failedFixes"
+          ],
+          "brief": "Use the superpowers:verification-before-completion skill before claiming success; if it is not available, go on without it. First read the diff of the fix: does it address the root cause in hypothesis rather than a symptom (fixAtCause)? Take out anything that is no part of the one change, and list in unrelatedChanges what is left of it (empty when none). Run testCommand afresh: does it pass now? Run the other tests: did the fix break any (one that failed before for another reason is not broken by it)? Run the recorded reproduction steps: is the issue actually resolved? When howOften is sometimes, repeat them often enough, given the recorded rate, for the absence of the issue to mean something. Return the number of runs in issueRuns. Record commands and output in verification.md, and return testExitAfter, brokenTests (empty when none) and issueResolved. If the fix does not work, stop: do not add another fix on top. Undo the fix (fixUndone), keep the test case, and say in finding what failed and what it reveals, such as a new problem in a different place.",
+          "outcomes": [
+            {
+              "event": "verified",
+              "description": "The debugger's evidence that the issue is resolved passed the check.",
+              "requires": [
+                "verification.md",
+                "testExitAfter",
+                "issueResolved"
+              ],
+              "check": "outputs.testExitAfter == 0 && has(outputs.brokenTests) && size(outputs.brokenTests) == 0 && outputs.issueResolved && has(outputs.fixAtCause) && outputs.fixAtCause && has(outputs.unrelatedChanges) && size(outputs.unrelatedChanges) == 0 && has(outputs.issueRuns) && outputs.issueRuns >= (vars.howOften == \"sometimes\" ? 2 : 1)",
+              "message": "Verified needs the test case at exit 0, an empty brokenTests, issueResolved and fixAtCause true, an empty unrelatedChanges, and issueRuns (more than one run for an issue that shows only sometimes); if the fix does not work, send fixFailed.",
+              "example": {
+                "testExitAfter": 0,
+                "brokenTests": [],
+                "issueResolved": true,
+                "fixAtCause": true,
+                "unrelatedChanges": [],
+                "issueRuns": 3
+              },
+              "counterExample": {
+                "testExitAfter": 0,
+                "brokenTests": [
+                  "test.js"
+                ],
+                "issueResolved": true,
+                "fixAtCause": true,
+                "unrelatedChanges": [],
+                "issueRuns": 3
+              },
+              "set": {
+                "resolution": "\"resolved\""
+              }
+            },
+            {
+              "event": "fixFailed",
+              "description": "The debugger found that the fix does not work.",
+              "requires": [
+                "verification.md",
+                "testExitAfter",
+                "finding"
+              ],
+              "check": "has(outputs.brokenTests) && has(outputs.issueResolved) && has(outputs.fixAtCause) && has(outputs.fixUndone) && outputs.fixUndone && (outputs.testExitAfter != 0 || size(outputs.brokenTests) > 0 || !outputs.issueResolved || !outputs.fixAtCause) && has(outputs.unrelatedChanges) && size(outputs.unrelatedChanges) == 0",
+              "message": "Send fixFailed only when the test case fails, another test broke, the issue is still there or the fix addresses only a symptom; return every result, take out changes that are no part of the fix, and undo the fix.",
+              "example": {
+                "testExitAfter": 1,
+                "brokenTests": [],
+                "issueResolved": false,
+                "finding": "The total is still NaN: another module reads the raw discount.",
+                "fixAtCause": true,
+                "fixUndone": true,
+                "unrelatedChanges": []
+              },
+              "set": {
+                "tried": "(has(vars.tried) ? vars.tried : \"\") + \"- Failed fix: \" + vars.fix + \" \" + outputs.finding + \"\\n\"",
+                "failedFixes": "(has(vars.failedFixes) ? vars.failedFixes : 0) + 1"
+              },
+              "reason": "outputs.finding"
+            }
+          ],
+          "next": {
+            "verified": "Deliver",
+            "fixFailed": "Investigation",
+            "threeFixesFailed": "Architecture",
+            "failed": "AskHelp",
+            "checkFailed": "AskHelp"
+          },
+          "enters": {
+            "verified": "issue.resolved"
+          },
+          "failures": {
+            "failed": {
+              "set": {
+                "question": "\"VerifyFix stopped: \" + state.reason + \" A change it made may still be in the folder; it is undone first if the work goes on.\"",
+                "leftover": "\"The unverified fix may still be in the folder: \" + vars.fix + \" Files: \" + join(vars.changedFiles, \", \")"
+              }
+            },
+            "checkFailed": {
+              "set": {
+                "question": "\"VerifyFix stopped: \" + state.reason + \" A change it made may still be in the folder; it is undone first if the work goes on.\"",
+                "leftover": "\"The unverified fix may still be in the folder: \" + vars.fix + \" Files: \" + join(vars.changedFiles, \", \")"
+              }
+            }
+          }
+        },
+        {
+          "id": "QuestionArchitecture",
+          "kind": "agent",
+          "role": "debugger",
+          "uses": [
+            "workspace"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Glob",
+            "Grep",
+            "Bash"
+          ],
+          "tier": "big",
+          "effort": "high",
+          "src": "STOP and question fundamentals",
+          "description": "Question the architecture behind the failed fixes.",
+          "outcome": "architecture.md holds what the failed fixes show and whether to refactor or continue.",
+          "goal": "The human partner can decide on the architecture with the case laid out.",
+          "acceptance": [
+            {
+              "says": "architecture.md covers the failed fixes, soundness, inertia, and refactoring against continuing.",
+              "by": "QuestionArchitecture.questioned"
+            }
+          ],
+          "reads": [
+            "request",
+            "folder",
+            "tried",
+            "pattern.md",
+            "verification.md"
+          ],
+          "writes": [
+            "architecture.md",
+            "caseNote"
+          ],
+          "brief": "Stop fixing. From the failed fixes in tried, look for the pattern of an architectural problem: each fix reveals new shared state, coupling or a problem in a different place; fixes need massive refactoring; each fix creates new symptoms elsewhere. Then question the fundamentals: is this pattern fundamentally sound? Are we sticking with it through sheer inertia? Should we refactor the architecture or continue fixing symptoms? Give a recommendation. Change no code.",
+          "outcomes": [
+            {
+              "event": "questioned",
+              "description": "The debugger's case on the architecture passed the check.",
+              "requires": [
+                "architecture.md"
+              ],
+              "set": {
+                "caseNote": "\"\""
+              }
+            }
+          ],
+          "next": {
+            "questioned": "DiscussArchitecture",
+            "failed": "DiscussArchitecture",
+            "checkFailed": "DiscussArchitecture"
+          },
+          "failures": {
+            "failed": {
+              "set": {
+                "caseNote": "\"The debugger gave no complete case on the architecture this round (\" + state.reason + \"). Any case shown may be old or incomplete.\""
+              }
+            },
+            "checkFailed": {
+              "set": {
+                "caseNote": "\"The debugger gave no complete case on the architecture this round (\" + state.reason + \"). Any case shown may be old or incomplete.\""
+              }
+            }
+          }
+        },
+        {
+          "id": "DiscussArchitecture",
+          "kind": "form",
+          "role": "human partner",
+          "src": "Discuss with your human partner before attempting more fixes",
+          "description": "Decide on the architecture: refactor, continue fixing, or stop.",
+          "outcome": "architectureVerdict holds what the human partner decided, and direction what is to be done.",
+          "goal": "No further fix is attempted without a decision on the architecture.",
+          "acceptance": [
+            {
+              "says": "The human partner chose to refactor, to continue or to stop.",
+              "by": "DiscussArchitecture"
+            }
+          ],
+          "reads": [
+            "request",
+            "tried",
+            "architecture.md?",
+            "caseNote",
+            "failedFixes",
+            "decisions?"
+          ],
+          "writes": [
+            "architectureVerdict",
+            "direction",
+            "resolution",
+            "decisions"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Debugging: ${params.request}\n\n${string(vars.failedFixes)} fixes failed. This points to a wrong architecture, not to a failed hypothesis.\n\nTried so far:\n${vars.tried}\n\n${vars.caseNote}\n\n${files[\"architecture.md\"]}\n\nShould we refactor, continue fixing, or stop?",
+            "fields": [
+              {
+                "name": "verdict",
+                "type": "string",
+                "enum": [
+                  "refactor",
+                  "continue",
+                  "stop"
+                ],
+                "description": "Refactor the architecture, continue fixing from Phase 1, or stop."
+              },
+              {
+                "name": "direction",
+                "type": "string",
+                "required": false,
+                "description": "What to refactor, or how to go on.",
+                "example": "Parse the config once, on load."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "refactorAgreed",
+              "description": "The human partner chose to refactor the architecture.",
+              "when": {
+                "verdict": "refactor"
+              },
+              "require": [
+                "direction"
+              ],
+              "message": "Say what to refactor.",
+              "set": {
+                "architectureVerdict": "answer.verdict",
+                "direction": "trim(answer.direction)",
+                "decisions": "(has(vars.decisions) ? vars.decisions : \"\") + \"- \" + answer.verdict + \": \" + trim(answer.direction) + \"\\n\""
+              }
+            },
+            {
+              "event": "continueAgreed",
+              "description": "The human partner chose to continue fixing.",
+              "when": {
+                "verdict": "continue"
+              },
+              "require": [
+                "direction"
+              ],
+              "message": "Say how to go on.",
+              "set": {
+                "architectureVerdict": "answer.verdict",
+                "direction": "trim(answer.direction)",
+                "decisions": "(has(vars.decisions) ? vars.decisions : \"\") + \"- \" + answer.verdict + \": \" + trim(answer.direction) + \"\\n\""
+              },
+              "reason": "answer.direction"
+            },
+            {
+              "event": "fixingStopped",
+              "description": "The human partner agreed to no further fix.",
+              "when": {
+                "verdict": "stop"
+              },
+              "set": {
+                "architectureVerdict": "answer.verdict",
+                "direction": "has(answer.direction) ? trim(answer.direction) : \"\"",
+                "resolution": "\"unresolved\"",
+                "decisions": "(has(vars.decisions) ? vars.decisions : \"\") + \"- \" + \"stop\" + (has(answer.direction) && trim(answer.direction) != \"\" ? \": \" + trim(answer.direction) : \"\") + \"\\n\""
+              }
+            },
+            {
+              "event": "fixingStopped",
+              "declined": true,
+              "description": "The human partner agreed to no further fix.",
+              "set": {
+                "architectureVerdict": "\"unanswered\"",
+                "direction": "\"\"",
+                "resolution": "\"unresolved\"",
+                "decisions": "(has(vars.decisions) ? vars.decisions : \"\") + \"- \" + \"unanswered\" + \"\\n\""
+              }
+            }
+          ],
+          "next": {
+            "refactorAgreed": "Implementation",
+            "continueAgreed": "Investigation",
+            "fixingStopped": "Deliver"
+          },
+          "enters": {
+            "fixingStopped": "issue.unresolved"
+          }
+        },
+        {
+          "id": "HandleExternal",
+          "kind": "agent",
+          "role": "debugger",
+          "uses": [
+            "workspace"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Bash"
+          ],
+          "src": "Implement appropriate handling (retry, timeout, error message)",
+          "description": "Document the investigation, and handle and monitor the external cause.",
+          "outcome": "no-root-cause.md holds what was investigated, the handling implemented and the monitoring added.",
+          "goal": "The code copes with the external cause, and the next occurrence leaves evidence.",
+          "acceptance": [
+            {
+              "says": "The investigation, the handling and the monitoring are each documented, and code changed for them.",
+              "by": "HandleExternal.externalHandled"
+            }
+          ],
+          "reads": [
+            "folder",
+            "hypothesis",
+            "finding",
+            "reproduction.md",
+            "changes.md",
+            "evidence.md?",
+            "trace.md?",
+            "experiment.md",
+            "tried?",
+            "multiComponent",
+            "deepError",
+            "ruledOut"
+          ],
+          "writes": [
+            "no-root-cause.md",
+            "changedFiles",
+            "resolution"
+          ],
+          "brief": "The investigation found the issue environmental, timing-dependent or external. Document what you investigated and, from ruledOut and experiment.md, the evidence that the cause is not in the code. Implement appropriate handling in the folder: a retry, a timeout or an error message; for a wait on something timing-dependent, skill/condition-based-waiting.md in the folder shows condition polling. Add monitoring or logging for future investigation. Run the tests there are. List the files you changed in changedFiles. Use evidence.md only when multiComponent is true and trace.md only when deepError is true: otherwise they are left from an earlier round.",
+          "outcomes": [
+            {
+              "event": "externalHandled",
+              "description": "The debugger's handling of the external cause passed the check.",
+              "requires": [
+                "no-root-cause.md",
+                "changedFiles"
+              ],
+              "check": "size(outputs.changedFiles) > 0",
+              "message": "Handling and monitoring change at least one file: list each in changedFiles.",
+              "example": {
+                "changedFiles": [
+                  "src/rates.js"
+                ]
+              },
+              "counterExample": {
+                "changedFiles": []
+              },
+              "set": {
+                "resolution": "\"handled\""
+              }
+            }
+          ],
+          "next": {
+            "externalHandled": "Deliver",
+            "failed": "AskHelp",
+            "checkFailed": "AskHelp"
+          },
+          "enters": {
+            "externalHandled": "issue.handled"
+          },
+          "failures": {
+            "failed": {
+              "set": {
+                "question": "\"HandleExternal stopped: \" + state.reason + \" A change it made may still be in the folder; it is undone first if the work goes on.\"",
+                "leftover": "\"HandleExternal was interrupted: a change it did not record may still be in the folder.\""
+              }
+            },
+            "checkFailed": {
+              "set": {
+                "question": "\"HandleExternal stopped: \" + state.reason + \" A change it made may still be in the folder; it is undone first if the work goes on.\"",
+                "leftover": "\"HandleExternal was interrupted: a change it did not record may still be in the folder.\""
+              }
+            }
+          }
+        },
+        {
+          "id": "Deliver",
+          "kind": "agent",
+          "role": "debugger",
+          "uses": [
+            "workspace"
+          ],
+          "tools": [
+            "Read",
+            "Write",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Bash"
+          ],
+          "src": "The files the request asks for are written in that folder, as the request says",
+          "description": "Write the files the request asks for in the folder.",
+          "outcome": "deliveredFiles lists the requested files written and missingFiles those not written; delivery says both, or that none was asked for.",
+          "goal": "The human partner finds what they asked for where they asked for it.",
+          "acceptance": [
+            {
+              "says": "Every requested file is shown in the folder, or named as missing with its reason.",
+              "by": "Deliver"
+            },
+            {
+              "says": "Each requested file has the content the request asks for.",
+              "by": "none"
+            }
+          ],
+          "reads": [
+            "request",
+            "folder",
+            "resolution",
+            "reproduction.md?",
+            "changes.md?",
+            "evidence.md?",
+            "trace.md?",
+            "pattern.md?",
+            "hypothesis?",
+            "experiment.md?",
+            "tried?",
+            "testCommand?",
+            "fix?",
+            "verification.md?",
+            "architecture.md?",
+            "direction?",
+            "no-root-cause.md?",
+            "multiComponent?",
+            "deepError?",
+            "hypothesisVerdict?",
+            "testFinding?",
+            "failedFixes?"
+          ],
+          "writes": [
+            "deliveredFiles",
+            "delivery",
+            "missingFiles",
+            "listing"
+          ],
+          "brief": "Read which files the request asks for, by name, place and form. Write each that is not there yet in the folder, from the findings you are given, and check those already made by the fix. Say only what the evidence shows: when resolution is unresolved, say so, and name no root cause or fix as established. Return in deliveredFiles their paths relative to the folder. If the request asks for no file, send nothingAsked. Use evidence.md only when multiComponent is true and trace.md only when deepError is true: otherwise they are left from an earlier round. Name each requested file you could not write in missingFiles, with the reason (empty when none), and return in listing the output of `ls -l` run in the folder on the delivered paths.",
+          "outcomes": [
+            {
+              "event": "delivered",
+              "description": "The debugger's list of requested files passed the check.",
+              "requires": [
+                "deliveredFiles"
+              ],
+              "check": "size(outputs.deliveredFiles) > 0 && outputs.deliveredFiles.all(f, trim(f) != \"\" && !f.startsWith(\"/\") && !f.contains(\"..\") && has(outputs.listing) && outputs.listing.contains(f)) && has(outputs.missingFiles) && size(outputs.missingFiles) == 0",
+              "message": "List at least one file, each by its path relative to the folder (no leading /, no `..`) and shown in listing; with a requested file missing, send partlyDelivered.",
+              "example": {
+                "deliveredFiles": [
+                  "ROOT_CAUSE.md"
+                ],
+                "missingFiles": [],
+                "listing": "-rw-r--r-- 1 dev dev 412 ROOT_CAUSE.md"
+              },
+              "counterExample": {
+                "deliveredFiles": [
+                  "ROOT_CAUSE.md"
+                ],
+                "missingFiles": [
+                  "notes.md: no data for it"
+                ],
+                "listing": "-rw-r--r-- 1 dev dev 412 ROOT_CAUSE.md"
+              },
+              "set": {
+                "delivery": "\"Written in the request's folder: \" + join(outputs.deliveredFiles, \", \")"
+              }
+            },
+            {
+              "event": "partlyDelivered",
+              "description": "The debugger named requested files it could not write.",
+              "requires": [
+                "missingFiles"
+              ],
+              "check": "size(outputs.missingFiles) > 0 && has(outputs.deliveredFiles) && outputs.deliveredFiles.all(f, trim(f) != \"\" && !f.startsWith(\"/\") && !f.contains(\"..\") && has(outputs.listing) && outputs.listing.contains(f))",
+              "message": "Name each missing file with its reason in missingFiles, and list in deliveredFiles only files that listing shows (empty when none).",
+              "example": {
+                "deliveredFiles": [
+                  "ROOT_CAUSE.md"
+                ],
+                "missingFiles": [
+                  "timing.csv: the issue was never timed"
+                ],
+                "listing": "-rw-r--r-- 1 dev dev 412 ROOT_CAUSE.md"
+              },
+              "set": {
+                "delivery": "\"Written in the request's folder: \" + (size(outputs.deliveredFiles) > 0 ? join(outputs.deliveredFiles, \", \") : \"none\") + \". Not written: \" + join(outputs.missingFiles, \"; \")"
+              }
+            },
+            {
+              "event": "nothingAsked",
+              "description": "The debugger found no file asked for in the request.",
+              "set": {
+                "delivery": "\"The request asks for no file.\""
+              }
+            }
+          ],
+          "failures": {
+            "failed": {
+              "set": {
+                "delivery": "\"The requested files are not confirmed: \" + state.reason"
+              }
+            },
+            "checkFailed": {
+              "set": {
+                "delivery": "\"The requested files are not confirmed: \" + state.reason"
+              }
+            }
+          },
+          "next": {
+            "delivered": "WriteReport",
+            "nothingAsked": "WriteReport",
+            "failed": "WriteReport",
+            "checkFailed": "WriteReport",
+            "partlyDelivered": "WriteReport"
+          }
+        },
+        {
+          "id": "WriteReport",
+          "kind": "write",
+          "src": "Document what you investigated",
+          "description": "Write the report of how the issue stands and on what evidence.",
+          "outcome": "report.md holds the resolution, the cause, the fix or handling, what was tried and the requested files.",
+          "reads": [
+            "request",
+            "resolution",
+            "delivery",
+            "hypothesis?",
+            "hypothesisVerdict?",
+            "testFinding?",
+            "experiment.md?",
+            "fix?",
+            "tried?",
+            "failedFixes?",
+            "question?",
+            "verification.md?",
+            "no-root-cause.md?",
+            "reproduction.md?",
+            "changes.md?",
+            "multiComponent?",
+            "evidence.md?",
+            "deepError?",
+            "trace.md?",
+            "architectureVerdict?",
+            "direction?",
+            "caseNote?",
+            "architecture.md?",
+            "decisions?",
+            "leftover?",
+            "baseline.md?",
+            "changedFiles?"
+          ],
+          "writes": [
+            "report.md"
+          ],
+          "files": [
+            {
+              "path": "report.md",
+              "content": "# Debugging report\n\nRequest: ${params.request}\n\nStatus: ${vars.resolution}\n\n## Cause\n\n${vars.resolution == \"resolved\" ? vars.hypothesis : (vars.resolution == \"handled\" ? \"External: \" + vars.testFinding + \"\\n\\nHypothesis tested: \" + vars.hypothesis : \"Not fixed and not verified by a fix. Last hypothesis: \" + (has(vars.hypothesis) ? vars.hypothesis + \"\\nVerdict of its test: \" + (has(vars.hypothesisVerdict) ? vars.hypothesisVerdict : \"untested\") + \"\\n\" + (has(vars.testFinding) ? vars.testFinding : \"\") : \"No hypothesis was formed.\"))}\n\n${has(vars.hypothesisVerdict) && vars.hypothesisVerdict != \"untested\" ? files[\"experiment.md\"] : \"\"}\n\n## Fix or handling\n\n${vars.resolution == \"resolved\" ? vars.fix + \"\\n\\n\" + files[\"verification.md\"] : (vars.resolution == \"handled\" ? files[\"no-root-cause.md\"] : \"No verified fix or handling is in place.\")}\n\n## What stands in the way\n\n${vars.resolution != \"unresolved\" ? \"Nothing.\" : (has(vars.architectureVerdict) && (vars.architectureVerdict == \"stop\" || vars.architectureVerdict == \"unanswered\") ? \"The human partner agreed to no further fix when the architecture was discussed.\" : \"The human partner stopped the work at this question: \" + (has(vars.question) ? vars.question : \"none\"))}\n\n${vars.resolution == \"unresolved\" && has(vars.leftover) && vars.leftover != \"\" ? vars.leftover + \"\\n\\nCompare with the folder as it was before the run:\\n\\n\" + files[\"baseline.md\"] : \"\"}\n\n## Investigation\n\n${files[\"reproduction.md\"]}\n\n${files[\"changes.md\"]}\n\n${has(vars.multiComponent) && vars.multiComponent ? files[\"evidence.md\"] : \"\"}\n\n${has(vars.deepError) && vars.deepError ? files[\"trace.md\"] : \"\"}\n\n## Tried without success\n\nFailed fixes: ${string(has(vars.failedFixes) ? vars.failedFixes : 0)}\n\n${has(vars.tried) ? vars.tried : \"Nothing.\"}\n\n## Architecture\n\n${has(vars.decisions) && has(vars.caseNote) ? \"Decisions taken:\\n\" + vars.decisions + \"\\n\" + vars.caseNote + \"\\n\\n\" + files[\"architecture.md\"] : \"Not discussed.\"}\n\n## Requested files\n\n${vars.delivery}\n"
+            }
+          ],
+          "event": "reported",
+          "eventDescription": "The handler wrote report.md.",
+          "next": {
+            "reported": "Close"
+          }
+        },
+        {
+          "id": "Close",
+          "kind": "decision",
+          "src": "Bug resolved, tests pass",
+          "description": "End the run by how the issue stands.",
+          "outcome": "resolution is resolved on `resolved`, handled on `handled` and unresolved on `unresolved`.",
+          "reads": [
+            "resolution"
+          ],
+          "branches": [
+            {
+              "event": "resolved",
+              "description": "The decision read that the issue is resolved.",
+              "when": "vars.resolution == \"resolved\"",
+              "example": {
+                "resolution": "resolved"
+              }
+            },
+            {
+              "event": "handled",
+              "description": "The decision read that the external cause is handled.",
+              "when": "vars.resolution == \"handled\"",
+              "example": {
+                "resolution": "handled"
+              }
+            },
+            {
+              "event": "unresolved",
+              "description": "The decision read that the issue is unresolved.",
+              "when": "true",
+              "example": {
+                "resolution": "unresolved"
+              }
+            }
+          ],
+          "next": {
+            "resolved": "resolved",
+            "handled": "handled",
+            "unresolved": "unresolved"
+          }
+        }
+      ],
+      "loops": [
+        {
+          "id": "fixRounds",
+          "step": "VerifyFix",
+          "event": "fixFailed",
+          "bound": 2,
+          "exhausted": {
+            "event": "threeFixesFailed",
+            "description": "The check found that three fixes have failed.",
+            "set": {
+              "tried": "(has(vars.tried) ? vars.tried : \"\") + \"- Failed fix: \" + vars.fix + \" \" + outputs.finding + \"\\n\"",
+              "failedFixes": "(has(vars.failedFixes) ? vars.failedFixes : 0) + 1"
+            },
+            "src": "If ≥ 3: STOP and question the architecture"
+          },
+          "src": "If < 3: Return to Phase 1, re-analyze with new information"
+        }
+      ],
+      "ends": [
+        {
+          "event": "resolved",
+          "description": "The root cause is fixed and verified; report.md says how.",
+          "success": true,
+          "src": "Bug resolved, tests pass",
+          "outputs": [
+            "report.md"
+          ]
+        },
+        {
+          "event": "handled",
+          "description": "The cause is external; it is documented, handled and monitored.",
+          "success": true,
+          "src": "When Process Reveals \"No Root Cause\"",
+          "outputs": [
+            "report.md"
+          ]
+        },
+        {
+          "event": "unresolved",
+          "description": "The human partner stopped the work before the issue was resolved; report.md says what was found.",
+          "success": false,
+          "src": "(assumed) the human partner gives no help or agrees to no further fix",
+          "outputs": [
+            "report.md"
+          ]
+        }
+      ],
+      "entities": [
+        {
+          "id": "issue",
+          "description": "The bug, test failure or unexpected behavior the request names.",
+          "src": "Use for ANY technical issue",
+          "states": [
+            {
+              "id": "reported",
+              "fact": "The request describes the issue.",
+              "src": "the text of what is asked"
+            },
+            {
+              "id": "resolved",
+              "fact": "The test case passes, no other test is broken and the issue no longer occurs.",
+              "src": "Bug resolved, tests pass"
+            },
+            {
+              "id": "handled",
+              "fact": "The code handles and logs the external cause.",
+              "src": "Implement appropriate handling (retry, timeout, error message)"
+            },
+            {
+              "id": "unresolved",
+              "fact": "The human partner stopped the work with the issue still there.",
+              "src": "(assumed) the human partner gives no help or agrees to no further fix"
+            }
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "name": "report.md",
+          "src": "Document what you investigated"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "hypothesisLimit",
+      "question": "How many hypotheses may be refuted before the debugger asks for help?",
+      "options": [
+        "Ask on the fourth refuted hypothesis in a row",
+        "Ask on the second",
+        "Go back to Phase 1 without asking"
+      ],
+      "default": "Ask on the fourth refuted hypothesis in a row",
+      "src": "Didn't work? Form NEW hypothesis"
+    },
+    {
+      "id": "notReproducible",
+      "question": "When the issue still cannot be reproduced after the debugger gathered what data it could, who supplies more?",
+      "options": [
+        "The human partner is asked, and the investigation starts again",
+        "The debugger documents it and handles it as having no root cause",
+        "The run ends unresolved"
+      ],
+      "default": "The human partner is asked, and the investigation starts again",
+      "src": "If not reproducible → gather more data, don't guess"
+    },
+    {
+      "id": "refactorWhere",
+      "question": "When the human partner chooses to refactor the architecture, is the refactoring done in this run?",
+      "options": [
+        "Yes, as the next single change, verified against the same failing test",
+        "No, the run ends and the refactoring is work of its own",
+        "Yes, but starting again from Phase 1"
+      ],
+      "default": "Yes, as the next single change, verified against the same failing test",
+      "src": "Should we refactor architecture vs. continue fixing symptoms?"
+    },
+    {
+      "id": "afterFourthFix",
+      "question": "After the architectural discussion, what happens when a further fix fails too?",
+      "options": [
+        "The architecture is discussed again after every further failed fix",
+        "Three more fixes are allowed before the next discussion"
+      ],
+      "default": "The architecture is discussed again after every further failed fix",
+      "src": "DON'T attempt Fix #4 without architectural discussion"
+    }
+  ],
+  "departures": [
+    {
+      "what": "The human partner's redirections (\"Stop guessing\", \"Is that not happening?\") are heard only where the human partner is asked: each answer giving help returns the work to Phase 1.",
+      "why": "The model has no event for a remark made while an agent is working.",
+      "src": "When you see these:"
+    },
+    {
+      "what": "The red flags are not watched as thoughts: the order of the steps, the failing test required before a fix, and the count of failed fixes rule out what they describe.",
+      "why": "No rule can read what an agent is thinking; a debugger that does not understand says so and the work returns to Phase 1 through the human partner.",
+      "src": "ALL of these mean: STOP. Return to Phase 1."
+    }
+  ],
+  "outOfScope": [
+    {
+      "what": "When to use the skill, and when not to skip it",
+      "why": "It decides whether the process is started, which the caller has done; no issue takes a shorter way through it.",
+      "src": "Use for ANY technical issue"
+    },
+    {
+      "what": "The table of common rationalizations",
+      "why": "It argues for the process and asks for no work of its own.",
+      "src": "Common Rationalizations"
+    },
+    {
+      "what": "The shell example of instrumenting a signing pipeline",
+      "why": "It illustrates the instrumentation the GatherEvidence brief asks for.",
+      "src": "Example (multi-layer system)"
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "The experiment is undone after each test, and a fix that failed is undone before the next analysis",
+      "why": "The failing test must come before the fix, and no fix may be added on top of another.",
+      "src": "DON'T add more fixes on top"
+    },
+    {
+      "what": "Fixes tried before the run are not counted; the request tells the debugger about them",
+      "why": "The run can count only the fixes it verified itself.",
+      "src": "You've already tried multiple fixes"
+    },
+    {
+      "what": "An issue that shows only sometimes counts as reproduced, with its rate recorded",
+      "why": "Timing-dependent issues must be able to reach the handling the source gives them.",
+      "src": "Does it happen every time?"
+    },
+    {
+      "what": "An agent step that gives no accepted result asks the human partner for help; the case on the architecture goes to the discussion without its document",
+      "why": "The source tells the debugger to ask for help rather than pretend, and no fix may pass the discussion by.",
+      "src": "Ask for help"
+    },
+    {
+      "what": "Every end leaves a report.md in the run's results, beside the files the request asks for",
+      "why": "The caller needs to know how the issue stands, also when the request asks for no file.",
+      "src": "Document what you investigated"
+    }
+  ],
+  "answers": [
+    {
+      "id": "hypothesisLimit",
+      "question": "How many hypotheses may be refuted before the debugger asks for help?",
+      "answer": "No set number. Each refuted hypothesis is followed by a new one, and the debugger asks for help when it doesn't understand something and further research gives it no new hypothesis to test. The limit of 3 counts failed fixes, not refuted hypotheses.",
+      "kind": "owner",
+      "applied": "TestHypothesis.refuted always leads to FormHypothesis, with no bound; FormHypothesis.notUnderstood leads to AskHelp; the only counted loop is fixRounds, on VerifyFix.fixFailed."
+    },
+    {
+      "id": "notReproducible",
+      "question": "When the issue still cannot be reproduced after the debugger gathered what data it could, who supplies more?",
+      "answer": "The human partner is asked, and the investigation starts again",
+      "kind": "owner",
+      "applied": "Reproduce.notReproduced leads to AskHelp, whose answer helped leads to Investigation."
+    },
+    {
+      "id": "refactorWhere",
+      "question": "When the human partner chooses to refactor the architecture, is the refactoring done in this run?",
+      "answer": "Yes, as the next single change, verified against the same failing test",
+      "kind": "owner",
+      "applied": "DiscussArchitecture.refactorAgreed leads to Implementation: WriteFailingTest keeps the same test case and sees it fail, ImplementFix makes the refactoring in direction the one change, VerifyFix runs the test."
+    },
+    {
+      "id": "afterFourthFix",
+      "question": "After the architectural discussion, what happens when a further fix fails too?",
+      "answer": "The architecture is discussed again after every further failed fix",
+      "kind": "owner",
+      "applied": "The loop fixRounds is never reset: once spent, every failed fix sends threeFixesFailed to Architecture."
+    }
+  ]
+}
