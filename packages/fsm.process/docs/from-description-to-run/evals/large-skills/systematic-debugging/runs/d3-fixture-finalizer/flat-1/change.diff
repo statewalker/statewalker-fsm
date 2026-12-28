@@ -1,0 +1,285 @@
+diff --git a/src/_pytest/fixtures.py b/src/_pytest/fixtures.py
+index 61427c7..649816e 100644
+--- a/src/_pytest/fixtures.py
++++ b/src/_pytest/fixtures.py
+@@ -313,6 +313,46 @@ def get_param_argkeys(item: nodes.Item, scope: Scope) -> Iterator[ParamArgKey]:
+         yield ParamArgKey(argname, param_key, scoped_item_path, item_cls)
+ 
+ 
++def iter_outdated_fixtures(nextitem: nodes.Item) -> Iterator[Callable[[], object]]:
++    """Yield finalizers of the live fixtures which ``nextitem`` is going to
++    replace, because it requests them with a different parameter.
++
++    ``FixtureDef.execute`` would tear these down during the setup of
++    ``nextitem``; running the finalizers during the teardown of the current
++    item instead attributes their output and errors to the right test.
++    Only statically known requests are considered, anything requested
++    dynamically is still handled by ``FixtureDef.execute``.
++    """
++    fixtureinfo: FuncFixtureInfo | None = getattr(nextitem, "_fixtureinfo", None)
++    if fixtureinfo is None:
++        return
++    callspec: CallSpec | None = getattr(nextitem, "callspec", None)
++    params = callspec.params if callspec is not None else {}
++    # Reversed closure order, to tear down narrower scopes first.
++    for argname in reversed(fixtureinfo.names_closure):
++        # The last definition is the one used. The ones it overrides are only
++        # used if it requests its own name.
++        for fixturedef in reversed(fixtureinfo.name2fixturedefs.get(argname, ())):
++            # Checked lazily: a previous finalizer may have finished this one.
++            if fixturedef.cached_result is not None and not _is_cache_hit(
++                params.get(argname), fixturedef.cached_result[1]
++            ):
++                assert fixturedef._finalizer is not None
++                yield fixturedef._finalizer
++            if argname not in fixturedef.argnames:
++                break
++
++
++def _is_cache_hit(request_cache_key: object, cache_key: object) -> bool:
++    try:
++        # Attempt to make a normal == check: this might fail for objects
++        # which do not implement the standard comparison (like numpy arrays -- #6497).
++        return bool(request_cache_key == cache_key)
++    except (ValueError, RuntimeError):
++        # If the comparison raises, use 'is' as fallback.
++        return request_cache_key is cache_key
++
++
+ def reorder_items(items: Sequence[nodes.Item]) -> list[nodes.Item]:
+     # Only parametrized items can contribute keys. Keep their collection
+     # order and visit each item once per distinct high scope.
+@@ -1210,6 +1250,8 @@ class FixtureDef(Generic[FixtureValue]):
+         # Can change if the fixture is executed with different parameters.
+         self.cached_result: _FixtureCachedResult[FixtureValue] | None = None
+         self._finalizers: Final[list[Callable[[], object]]] = []
++        # Calls finish() with the request which executed the fixture.
++        self._finalizer: Callable[[], object] | None = None
+ 
+         # Whether this fixture was defined with autouse=True.
+         self._autouse: Final = _autouse
+@@ -1245,6 +1287,7 @@ class FixtureDef(Generic[FixtureValue]):
+         # value and remove all finalizers because they may be bound methods
+         # which will keep instances alive.
+         self.cached_result = None
++        self._finalizer = None
+         self._finalizers.clear()
+         if len(exceptions) == 1:
+             raise exceptions[0]
+@@ -1274,15 +1317,7 @@ class FixtureDef(Generic[FixtureValue]):
+         if self.cached_result is not None:
+             request_cache_key = self.cache_key(request)
+             cache_key = self.cached_result[1]
+-            try:
+-                # Attempt to make a normal == check: this might fail for objects
+-                # which do not implement the standard comparison (like numpy arrays -- #6497).
+-                cache_hit = bool(request_cache_key == cache_key)
+-            except (ValueError, RuntimeError):
+-                # If the comparison raises, use 'is' as fallback.
+-                cache_hit = request_cache_key is cache_key
+-
+-            if cache_hit:
++            if _is_cache_hit(request_cache_key, cache_key):
+                 if self.cached_result[2] is not None:
+                     exc, exc_tb = self.cached_result[2]
+                     raise exc.with_traceback(exc_tb)
+@@ -1297,6 +1332,7 @@ class FixtureDef(Generic[FixtureValue]):
+         # We make sure to do this after checking for cached value to avoid
+         # adding our finalizer multiple times. (#12135)
+         finalizer = functools.partial(self.finish, request=request)
++        self._finalizer = finalizer
+         # Function-scoped fixtures are always torn down by SetupState at the end
+         # of each test, before any higher-scoped fixture can be torn down or
+         # invalidated, so registering with requested fixtures is not needed and
+diff --git a/src/_pytest/runner.py b/src/_pytest/runner.py
+index 16a3406..04c7f01 100644
+--- a/src/_pytest/runner.py
++++ b/src/_pytest/runner.py
+@@ -649,6 +649,9 @@ class SetupState:
+ 
+         When nextitem is None (meaning we're at the last item), the entire
+         stack is torn down.
++
++        Fixtures which nextitem requests with a different parameter are also
++        torn down, after the nodes.
+         """
+         needed_collectors = (nextitem and nextitem.listchain()) or []
+         exceptions: list[BaseException] = []
+@@ -670,6 +673,16 @@ class SetupState:
+                 msg = f"errors while tearing down {node!r}"
+                 exceptions.append(BaseExceptionGroup(msg, these_exceptions[::-1]))
+ 
++        if nextitem is not None:
++            # Imported here to avoid an import cycle.
++            from _pytest.fixtures import iter_outdated_fixtures
++
++            for fin in iter_outdated_fixtures(nextitem):
++                try:
++                    fin()
++                except TEST_OUTCOME as e:
++                    exceptions.append(e)
++
+         if len(exceptions) == 1:
+             raise exceptions[0]
+         elif exceptions:
+diff --git a/testing/python/fixtures.py b/testing/python/fixtures.py
+index 391dcac..2e867a4 100644
+--- a/testing/python/fixtures.py
++++ b/testing/python/fixtures.py
+@@ -6456,3 +6456,156 @@ def test_classmethod_above_fixture_warning_inherited(pytester: Pytester) -> None
+     )
+     result.stdout.fnmatch_lines(["*fixture 'fixt' not found*"])
+     result.assert_outcomes(errors=1)
++
++
++class TestParamChangeTeardown:
++    """A fixture whose parameter changes for the next item is torn down during
++    the teardown of the current item, not during the setup of the next one."""
++
++    def test_output_and_errors_reported_with_owning_test(
++        self, pytester: Pytester
++    ) -> None:
++        pytester.makepyfile(
++            """
++            import pytest
++
++            @pytest.fixture(scope="module", params=["A", "B"])
++            def ola(request):
++                yield request.param
++                print(request.param, "finalizer")
++                assert 0, "error in " + request.param
++
++            def test_me(ola):
++                pass
++            """
++        )
++        reprec = pytester.inline_run()
++        reports = [
++            (r.nodeid.split("::")[1], r.when, r.outcome, r.capstdout)
++            for r in reprec.getreports("pytest_runtest_logreport")
++            if r.when != "call"
++        ]
++        assert reports == [
++            ("test_me[A]", "setup", "passed", ""),
++            ("test_me[A]", "teardown", "failed", "A finalizer\n"),
++            ("test_me[B]", "setup", "passed", ""),
++            ("test_me[B]", "teardown", "failed", "B finalizer\n"),
++        ]
++
++    @pytest.mark.parametrize("scope", ["class", "module", "package", "session"])
++    def test_order_and_no_extra_setups(self, pytester: Pytester, scope: str) -> None:
++        pytester.makepyfile(__init__="")
++        pytester.makepyfile(
++            f"""
++            import pytest
++
++            log = []
++
++            @pytest.fixture(scope="{scope}", params=["A", "B"])
++            def param(request):
++                log.append("setup " + request.param)
++                yield request.param
++                log.append("teardown " + request.param)
++
++            @pytest.fixture(scope="{scope}")
++            def dependent(param):
++                yield
++                log.append("teardown dependent " + param)
++
++            @pytest.fixture
++            def func(dependent):
++                yield
++                log.append("teardown func")
++
++            class TestIt:
++                def teardown_method(self):
++                    log.append("teardown_method")
++
++                def test_1(self, func):
++                    log.append("test_1")
++
++                def test_2(self, func):
++                    log.append("test_2")
++
++            def test_log():
++                expected = []
++                for p in ["A", "B"]:
++                    expected += [
++                        "setup " + p,
++                        "test_1", "teardown func", "teardown_method",
++                        "test_2", "teardown func", "teardown_method",
++                    ]
++                    if p == "A":
++                        expected += ["teardown dependent A", "teardown A"]
++                assert log[:len(expected)] == expected
++            """
++        )
++        result = pytester.runpytest()
++        result.assert_outcomes(passed=5)
++
++    def test_next_item_without_the_param_fixture_in_between(
++        self, pytester: Pytester
++    ) -> None:
++        """A test which doesn't use the fixture doesn't cause its teardown."""
++        pytester.makepyfile(
++            """
++            import pytest
++
++            log = []
++
++            @pytest.fixture(scope="module")
++            def fix(request):
++                param = getattr(request, "param", "default")
++                log.append("setup " + param)
++                yield
++                log.append("teardown " + param)
++
++            @pytest.mark.parametrize("fix", ["A"], indirect=True)
++            def test_1(fix): pass
++
++            def test_2(): log.append("test_2")
++
++            @pytest.mark.parametrize("fix", ["A"], indirect=True)
++            def test_3(fix): log.append("test_3")
++
++            def test_4(fix): log.append("test_4")
++
++            def test_log():
++                assert log == [
++                    "setup A", "test_3", "test_2", "teardown A",
++                    "setup default", "test_4",
++                ]
++            """
++        )
++        result = pytester.runpytest()
++        result.assert_outcomes(passed=5)
++
++    def test_same_name_override_is_not_torn_down(self, pytester: Pytester) -> None:
++        pytester.makepyfile(
++            """
++            import pytest
++
++            log = []
++
++            @pytest.fixture(scope="module", params=["A"])
++            def fix(request):
++                log.append("setup")
++                yield
++                log.append("teardown")
++
++            def test_1(fix): pass
++
++            class TestOverride:
++                @pytest.fixture
++                def fix(self):
++                    pass
++
++                def test_2(self, fix):
++                    assert log == ["setup"]
++
++            def test_3(fix):
++                assert log == ["setup"]
++            """
++        )
++        result = pytester.runpytest()
++        result.assert_outcomes(passed=3)
