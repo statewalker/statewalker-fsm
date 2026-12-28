@@ -1,0 +1,72 @@
+{
+  "scenario": "s8-onboarding",
+  "iteration": "f6",
+  "scores": {
+    "C1": 2,
+    "C2": 2,
+    "C3": 2,
+    "C4": 2,
+    "C5": 2,
+    "C6": 3,
+    "C7": 3,
+    "C8": 3
+  },
+  "total": 19,
+  "C9": "n/a (no agent states)",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "No generated path has a field really missing. In `check-request-returned` the request is complete all three times, while People Ops says \"The start date is missing.\" The two routes that would vary the request (`request-requested-sets`, `-sets-2`) were dropped as \"not realizable by the generated data\", and that shows only as a note in RESULT.md. My own path with the start date and buddy left out passes, so the chart is right and only the test is missing.",
+      "fix": "formalize3/compiler/routes.ts: when a set-variation route is blocked by a later guard that needs the field non-empty, continue it through the send-back answer (Request with a blank field → CheckRequest:returned → Request complete) instead of dropping it. formalize3/compiler/findings.ts: report a dropped route that leaves a loop untested as a finding, not a note."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "A guard over run data gets a wrong re-ask message. When People Ops answers `complete` for a request without a start date, or Payroll answers `registered` with no contract attached, the form says \"Fill in the answer: it may not be left blank.\" The answer was filled in; the missing data is elsewhere. `Escalate` has the same text for a new date that is not later than the present one. Seen in my probe runs (CheckRequest/2, root.3/RegisterContract/2).",
+      "fix": "formalize3/compiler/chart.ts:520-523: do not default to this text when `when` is a CEL string. Raise a finding for the writer when such an answer has no `message`, and say so under `answers` in formalize3/writer/GUIDE.md."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The three teams share one child type, `Prepare`, routed by `PickTeam` on `unit`. The schema's `spawn.process` is a single id, so three different children under one join cannot be written. Consequences: one generic `confirmation` cell stands for an asset tag, a desk number and a registration; every team gets the laptop and contract parameters; `shared/handback/facilities.md` holds the contract path. The limit is not listed as a departure.",
+      "fix": "formalize3/model.schema.json `$defs.spawn`: accept a list of children `{ key, process, parameters, ends }` beside `forEach`, all joined together; emit it in formalize3/compiler/children.ts and chart.ts; describe it under `spawn` in formalize3/writer/GUIDE.md."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The retry wait ignores the escalation time. `AwaitNextDay` has only `after: 1d`; `Teams` escalates once every child has ended, so a wait begun shortly before `escalateAt` delays the escalation by up to a day. This is not declared. The declared departure (one calendar day, not the next working day) comes from the same gap, although the model already computes working days for `escalateAt` and `sendAt` and `wait.at` could take such a time.",
+      "fix": "formalize3/compiler/completeness.ts: flag a wait in a process whose other steps have a deadline when the wait has none. formalize3/model.schema.json: allow `deadline` on a wait, or an `after` in working days. formalize3/writer/GUIDE.md: say that `wait.at` can hold a computed working day."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The withdrawal can be offered only once while the teams work. After People Ops declines `withdrawTeams`, the form does not come back (my probe path: answering it again leaves the run waiting on the three teams). The source allows a withdrawal \"at any point before day one\". RESULT.md declares this; MAPPING.md's departures table does not.",
+      "fix": "formalize3/compiler/chart.ts and compile.ts:504-510: offer the cancel so that a decline does not close it on a spawn step (for example a cancel form with no decline). formalize3/compiler/docs.ts: put compiler-made departures in MAPPING.md too."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The compiler's `…Late` states have outcomes that state no fact: \"What holds when nobody answered SetUpIt is recorded.\" There are six. The outcome of `RegisterContract` and the cell `confirmation` are also generic.",
+      "fix": "formalize3/compiler/model.ts:910 and 955-956: build the description and outcome from the deadline's `description` and the cells its `set` writes (\"confirmation is empty: IT did not confirm in time\")."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Some path checks tell little. `complete` and `as-given` differ only in the rating (3 or 4). `complete`'s checks also pass on `prepare-attach-contract-attached-twice` (AMBIGUOUS). In `prepare-choose-laptop-switched-twice` the second IT form is not checked for \"Linux\", and the switch happens twice, so the final model is Mac again. No path checks `laptop` or `contract` inside Prepare (NEEDED).",
+      "fix": "formalize3/compiler/simulate.ts: check in a child's form the cells its message shows, and add `visits` for the child's loops on the shortest path. formalize3/compiler/routes.ts: drop `as-given` when its route equals another path's."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "`validate` warns D5 on Prepare/Contract: \"shares 0 cells inside and declares 2 outputs and 5 cross it\". RegisterContract and AttachContract do share `contractFile`, but it crosses the phase and so is not counted. The writer contested it: \"the phase holds a loop of the source\".",
+      "fix": "In the D5 rule, count a cell that one leaf of the group writes and another reads as shared, or exempt a group that holds a loop."
+    },
+    {
+      "target": "scenario",
+      "severity": "low",
+      "text": "The expectations ask for \"three different children\" and also say \"Not one child type per item\". It is unclear whether one `Prepare` type with three branches is wrong or accepted.",
+      "fix": "In scenarios/s8-onboarding/expectations.md, say which shapes get full marks for C4."
+    }
+  ]
+}
