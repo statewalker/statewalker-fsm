@@ -141,6 +141,43 @@ function ownOutputs(p: Process): Process {
   return { ...p, steps };
 }
 
+/** The path real agents are tried on: one that ends well and on which each of them can do its work. */
+export function realPath(m: Model, paths: GenPath[], asGiven?: string): GenPath | undefined {
+  const root = m.processes[0];
+  // the route a real agent takes from the example parameters: every agent hop its first outcome (the guide asks the
+  // writer to put first the outcome those parameters lead to), else the first success route
+  const success = paths.filter((g) =>
+    root.ends.some((e) => e.event === g.json.expect && e.success !== false),
+  );
+  // the children's agents too: a path on which one is to fail has no answer for the run in which it works
+  const first = new Map<string, string | undefined>(
+    m.processes.flatMap((p) =>
+      p.steps
+        .filter((s) => s.kind === "agent")
+        .map((s) => [`${p.name}/${s.id}`, s.outcomes?.[0]?.event] as const),
+    ),
+  );
+  const firstOutcomes = (g: (typeof success)[0]) =>
+    (g.went ?? []).every((x) => {
+      const [step, event] = x.split(":");
+      return !first.has(step) || first.get(step) === event;
+    });
+  const baseParams = (g: (typeof success)[0]) =>
+    (root.parameters ?? []).every(
+      (prm) =>
+        prm.example === undefined ||
+        JSON.stringify(g.json.params?.[prm.name]) === JSON.stringify(prm.example),
+    );
+  return (
+    success.find((g) => g.name === asGiven && firstOutcomes(g)) ??
+    success.find((g) => firstOutcomes(g) && baseParams(g)) ??
+    success.find((g) => g.name === asGiven) ??
+    success.find(firstOutcomes) ??
+    success.find(baseParams) ??
+    success[0]
+  );
+}
+
 export async function compile(
   m0: Model,
   work: string,
@@ -349,28 +386,7 @@ export async function compile(
   for (const g of gen.paths) files[`paths/${g.name}.json`] = json(g.json);
   // a real-agent path (check.sh <work> claude real-…): the first success route, its answers, only its end checked
   const hasAgents = m.processes.some((p) => p.steps.some((s) => s.kind === "agent"));
-  // the route a real agent takes from the example parameters: every agent hop its first outcome (the guide asks the
-  // writer to put first the outcome those parameters lead to), else the first success route
-  const success = gen.paths.filter((g) =>
-    root.ends.some((e) => e.event === g.json.expect && e.success !== false),
-  );
-  const firstOutcomes = (g: (typeof success)[0]) =>
-    g.plan.every((ps) => {
-      const st = root.steps.find((x) => x.id === ps.step);
-      return st?.kind !== "agent" || ps.event === st.outcomes?.[0]?.event;
-    });
-  const baseParams = (g: (typeof success)[0]) =>
-    (root.parameters ?? []).every(
-      (prm) =>
-        prm.example === undefined ||
-        JSON.stringify(g.json.params?.[prm.name]) === JSON.stringify(prm.example),
-    );
-  const happy =
-    success.find((g) => g.name === asGiven) ??
-    success.find((g) => firstOutcomes(g) && baseParams(g)) ??
-    success.find(firstOutcomes) ??
-    success.find(baseParams) ??
-    success[0];
+  const happy = realPath(m, gen.paths, asGiven);
   if (hasAgents && happy) {
     // and an answer for every other form it may open, should the real agent go another way
     const answers = [...happy.json.answers];

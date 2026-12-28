@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { realPath } from "../../docs/from-description-to-run/formalize3/compiler/compile.ts";
 import { completeness } from "../../docs/from-description-to-run/formalize3/compiler/completeness.ts";
 import type { Json, Model } from "../../docs/from-description-to-run/formalize3/compiler/model.ts";
 import { compiled, dropCache, talkModel } from "./helpers.ts";
@@ -431,6 +432,21 @@ describe("a spawn's children", () => {
     return m;
   };
   const alike = (m: Model) => completeness(m).filter((x) => x.rule === "items-alike");
+
+  it("have real agents tried where the children's agents work too", () => {
+    const path = (name: string, went: string[], expect = "done") =>
+      ({ name, went, plan: [], json: { expect } }) as never;
+    const paths = [
+      path("not-done", ["Order/Fix:fixed"], "refused"),
+      // a child whose agent cannot work may still be joined: that path ends well too
+      path("child-agent-fails", ["Orders/CheckAll:allAccepted", "Order/Fix:failed"]),
+      path("all-work", ["Orders/CheckAll:allAccepted", "Order/Fix:fixed", "Order/Look:good"]),
+    ];
+    expect(realPath(orders(), paths)?.name).toBe("all-work");
+    expect(realPath(orders(), paths, "child-agent-fails")?.name).toBe("all-work");
+    // with no such path, the one the example parameters lead to
+    expect(realPath(orders(), paths.slice(0, 2))?.name).toBe("child-agent-fails");
+  });
 
   it("that read alike and would write one file are a finding, unless the list refuses them", async () => {
     const m = typed();
