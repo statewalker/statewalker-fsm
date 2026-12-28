@@ -1,0 +1,72 @@
+{
+  "scenario": "s2-incident-runbook",
+  "iteration": "e1a",
+  "scores": {
+    "C1": 3,
+    "C2": 3,
+    "C3": 3,
+    "C4": 2,
+    "C5": 2,
+    "C6": 3,
+    "C7": 3,
+    "C8": 3
+  },
+  "total": 22,
+  "C9": "pass",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The root process never gives back postmortem.md. processes/Incident/process.fsm.json:43-52 declares only diagnosis.md and escalation.md as output files, although the Postmortem composite declares postmortem.md (line 1914). model.json's end `resolved` omits it, and no check says so. Tried on scratch copies: adding it to ends[resolved].outputs is refused ([end-output] 'postmortem.md is not written on 1 of 2 routes into resolved'), because SEV3 has none; marking the cell `result: true` compiles, declares it at the root and gives `model: ok`.",
+      "fix": "formalize3/model.schema.json, compiler/model.ts and compiler/completeness.ts (end-output): accept an optional end output (`postmortem.md?`). Add a completeness finding for a file a phase's outcome names that is neither a result nor an output of any end. writer/GUIDE.md, ends[].outputs: a file made on only some routes is `result: true` (or `?`)."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "When an agent's check is spent, the text written for the agent is shown to the engineer. Rerun output of write-postmortem-postmortem-declined: 'The assistant gave no postmortem (Return event resolved with postmortem.md with ## Alert, ## Diagnosis, ## Mitigation. Sent back, the step must change postmortem.md where the reason asks.)'. The model sets assistantStopped to state.reason, which is the pattern GUIDE.md teaches.",
+      "fix": "formalize3/compiler/chart.ts: for checkFailed set the stop cell to a sentence for a person ('its answer failed the check 3 times'), and use state.reason only for failed and timedOut. writer/GUIDE.md: change the `stops` example to match."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "An event leading to an end is renamed to the end, so a fact is lost: `drafted`, `noPostmortem` and `postmortemRecorded` are all sent as `resolved` (logs/data.txt). The DraftPostmortem agent is told to return `resolved` for having drafted a document, with the description 'The assistant's postmortem passed the check.'",
+      "fix": "formalize3/compiler/model.ts (the rename near line 1127): keep the step's own event inside a phase and rename only on the transition that leaves the root, or keep the model's name in the agent's `event` output."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The library's own check.sh does not pass as delivered: 3 of 29 paths print NOT ENDED and the command exits 1, after 5 min 33 s, almost all of it three paths waiting out the 300 s limit. They pass in short-timer copies, and RESULT.md says so, but check.sh does not know that these paths wait for a clock.",
+      "fix": "scripts/check.sh and formalize3/compiler/short.ts: mark such a path (`clock: \"deadlines\"`) in its file, and have check.sh run marked paths on a shortened copy, so one command verifies the folder and exits 0."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "The completeness check ignores a process's `stops`. logs/check-sh.txt ends with three owner questions that the model already answers: 'the whole run ends failed' for Diagnose and DraftPostmortem, and 'no step writes' assistantStopped (twice). completeness.ts never reads the `stops` property.",
+      "fix": "formalize3/compiler/completeness.ts: expand `stops` into each step's next and writes before agent-failure and read-unwritten run."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "One cell, assistantStopped, serves two unrelated stops, so it is declared at the root and appears as an input of Diagnosis and Postmortem; both agents see `assistantStopped = null` under 'Where this state sits'. Nothing outside Diagnosis can have set it when Diagnosis is entered.",
+      "fix": "formalize3/compiler/chart.ts (phase inputs, near line 1134): make a cell a phase input only when an outside write can reach the inside read by some route."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "The outcome of PageOnCall and PageBackup, 'acknowledgedBy holds who acknowledged the page, or nobody', is false on the deadline exit: the cell is set only in the generated states PageOnCallLate and PageBackupLate.",
+      "fix": "formalize3/compiler/chart.ts: when a deadline's `set` moves to a <Step>Late state, put both in one composite carrying the step's outcome, or limit the leaf's outcome to an answered page."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Some generated checks tell nothing. Every path checks that the alert is in each form; every path keeping a diagnosis checks only its three headings, which the agent rule already requires. commander-confirm-not-back gives the same mitigation note three times, so a wrong order would pass. No path sends a malformed answer back after a rediagnosis, and the real-agent path never takes the rediagnose loop.",
+      "fix": "formalize3/compiler/routes.ts and artifacts.ts: vary the text of repeated answers (as rejections already do with '(2)'), check a file for its round's content rather than headings, and generate a second real path through the first bounded agent loop."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "The person who acknowledged cannot be the only addressee of the later forms: a chart's `addressee` takes fixed roles only, and requests.ts:333 says actors are named through ctx.form's `to`, in code. The model records this as its one departure and names the engineer in each message instead.",
+      "fix": "src/definitions/requests.ts: let addressee.roles take an expression over vars; then add it to formalize3/model.schema.json and compiler/chart.ts."
+    }
+  ]
+}
