@@ -656,7 +656,11 @@ describe("a spawn's children", () => {
     const key = async (x: Model) =>
       JSON.parse((await compiled(x)).files["processes/Orders/process.fsm.json"]).states[0].spawn
         .key;
-    expect(await key(m)).not.toContain("index");
+    expect(await key(m)).not.toContain('"-" + string(index + 1)');
+    // a name in another alphabet makes no job key: that item is numbered
+    expect(await key(m)).toMatch(
+      /\.matches\("\^\[A-Za-z0-9_\.-\]\{1,80\}\$"\) \? .* : string\(index \+ 1\)\)/,
+    );
     m.processes[0].steps.unshift({
       id: "Once",
       kind: "decision",

@@ -193,6 +193,14 @@ describe("a step sent back with a reason", () => {
     expect(Object.keys(out.paths)).toContain("fix-rounds-bound");
     expect(completeness(talkModel()).map((x) => x.rule)).not.toContain("stale-evidence");
   });
+
+  it("is the only one asked: a step the run passes again on its way may write the same", async () => {
+    const { rules } = await talkWith((m) => {
+      for (const o of stepIn(m, "Review").outcomes ?? []) delete o.reason;
+    });
+    const drafted = rules("Draft").find((r) => r.event === "drafted");
+    expect(drafted?.when).not.toContain("state.reason");
+  });
 });
 
 describe("why a run was cancelled", () => {

@@ -227,6 +227,12 @@ function describeNeed(p: Process, name: string): string {
   return `${name} (${c.schema?.enum ? `one of ${c.schema.enum.join(", ")}` : (c.schema?.type ?? "a value")})`;
 }
 
+/** An item's key in a child's name: a job key holds ASCII letters only, so a heading in another alphabet is numbered. */
+const jobKeyOf = (key: string) =>
+  key.includes("slug(")
+    ? `(string(${key}).matches("^[A-Za-z0-9_.-]{1,80}$") ? string(${key}) : string(index + 1))`
+    : `string(${key})`;
+
 /** A calendar date as text: a day its month has, 29 February in leap years alone. */
 const FOURTH = "0[48]|[2468][048]|[13579][26]";
 const DATE = `^([0-9]{4}-((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-8]))|([0-9]{2}(${FOURTH})|(00|${FOURTH})00)-02-29)$`;
@@ -234,12 +240,23 @@ const datesOf = (s: Step) => (s.form?.fields ?? []).filter((f) => f.format === "
 
 /** The cell-less variable that keeps what an agent step last handed on, to tell whether a later round changed it. */
 const sentOf = (s: Step, i = 0) => `sent${s.id}${i ? i + 1 : ""}`;
+/** Whether some answer, verdict or outcome leads straight to the step with a reason: it is the one asked to change. */
+function sentBackTo(p: Process, s: Step): boolean {
+  return p.steps.some((t) =>
+    [...(t.answers ?? []), ...(t.branches ?? []), ...(t.outcomes ?? [])].some(
+      (a) => a.reason && t.next[a.event] && entryStep(p, t.next[a.event]) === s.id,
+    ),
+  );
+}
+
 /**
  * The files an outcome must have changed when the step is sent back with a reason: those it requires and the step
- * writes, where the step can be visited again. Data (JSON, a table) may rightly come out the same.
+ * writes, where the step can be visited again. Data (JSON, a table) may rightly come out the same, and so may the
+ * text of a step the run only passes again on its way from the one that was sent back: the engine shows it that
+ * step's reason too.
  */
 export function evidenceOf(p: Process, s: Step, o: Outcome): string[] {
-  if (s.kind !== "agent" || !cyclicOf(p).has(s.id)) return [];
+  if (s.kind !== "agent" || !cyclicOf(p).has(s.id) || !sentBackTo(p, s)) return [];
   return (o.requires ?? []).filter((r) => {
     const c = cellOf(p, r);
     if (c?.kind !== "file" || !(s.writes ?? []).includes(r)) return false;
@@ -1058,7 +1075,7 @@ export function compileProcess(
         // items that read alike get keys of their own, unless one would then write over the other's result: that is
         // a finding, and the run stops rather than lose it
         key: [
-          `${q(kebab(sp.process) + "-")} + string(${guardFiles(sp.itemKey)})`,
+          `${q(kebab(sp.process) + "-")} + ${jobKeyOf(guardFiles(sp.itemKey))}`,
           ...(alike && !alike.path ? ['"-" + string(index + 1)'] : []),
           '"-v" + string(state.visit)',
         ].join(" + "),
