@@ -1,0 +1,59 @@
+diff --git a/networkx/algorithms/approximation/connectivity.py b/networkx/algorithms/approximation/connectivity.py
+index 236f728..4a6eed9 100644
+--- a/networkx/algorithms/approximation/connectivity.py
++++ b/networkx/algorithms/approximation/connectivity.py
+@@ -191,22 +191,35 @@ def node_connectivity(G, s=None, t=None):
+         def neighbors(v):
+             return itertools.chain(G.predecessors(v), G.successors(v))
+ 
++        # Removing all predecessors or all successors of a node isolates it
++        def degree(v):
++            return min(len(G.pred[v].keys() - {v}), len(G.succ[v].keys() - {v}))
++
++        # Local connectivity is not symmetric, so both orders are needed
++        def ordered_pairs(v, w):
++            return ((v, w), (w, v))
++
+     else:
+         connected_func = nx.is_connected
+         iter_func = itertools.combinations
+         neighbors = G.neighbors
++        degree = G.degree
++
++        def ordered_pairs(v, w):
++            return ((v, w),)
+ 
+     if not connected_func(G):
+         return 0
+ 
+     # Choose a node with minimum degree
+-    v, minimum_degree = min(G.degree(), key=itemgetter(1))
++    v, minimum_degree = min(((n, degree(n)) for n in G), key=itemgetter(1))
+     # Node connectivity is bounded by minimum degree
+     K = minimum_degree
+     # compute local node connectivity with all non-neighbors nodes
+     # and store the minimum
+     for w in set(G) - set(neighbors(v)) - {v}:
+-        K = min(K, local_node_connectivity(G, v, w, cutoff=K))
++        for x, y in ordered_pairs(v, w):
++            K = min(K, local_node_connectivity(G, x, y, cutoff=K))
+     # Same for non adjacent pairs of neighbors of v
+     for x, y in iter_func(neighbors(v), 2):
+         if y not in G[x] and x != y:
+diff --git a/networkx/algorithms/approximation/tests/test_connectivity.py b/networkx/algorithms/approximation/tests/test_connectivity.py
+index 887db20..be8352f 100644
+--- a/networkx/algorithms/approximation/tests/test_connectivity.py
++++ b/networkx/algorithms/approximation/tests/test_connectivity.py
+@@ -130,6 +130,12 @@ def test_directed_node_connectivity():
+     assert 2 == approx.node_connectivity(D, 1, 4)
+ 
+ 
++def test_directed_node_connectivity_not_strongly_connected():
++    # node 0 has no in-edges, so the exact node connectivity is 0
++    D = nx.DiGraph([(0, 2), (2, 1)])
++    assert 0 == approx.node_connectivity(D)
++
++
+ class TestAllPairsNodeConnectivityApprox:
+     @classmethod
+     def setup_class(cls):
