@@ -1,6 +1,7 @@
 // Every check's output becomes one list in one format, each finding addressed to the one who can
 // act on it: the writer (the model), the owner (the source), the compiler (a defect), or nobody.
 import { describe, expect, it } from "vitest";
+import { dataFindings } from "../../docs/from-description-to-run/formalize3/compiler/compile.ts";
 import {
   completeness,
   type Item,
@@ -58,6 +59,21 @@ describe("the findings", () => {
     expect(to(at(TRIES), "writer")).toEqual(all);
     expect(to(at(TRIES + 1), "writer")).toEqual(["cover:Talk"]);
     expect(listedOf(talkModel(), at(TRIES + 1)).map((f) => f.id)).toEqual(all);
+  });
+
+  it("name a form that uses a value not there yet", () => {
+    const at = (value: string) => {
+      const m = talkModel();
+      const p = m.processes[0];
+      const s = p.steps.find((x) => x.kind === "form")!;
+      s.reads = [...(s.reads ?? []).filter((r) => !/^late\\??$/.test(r)), "late?"];
+      s.form = { ...s.form!, defaults: { x: value } };
+      return dataFindings(m).filter((x) => x.includes("may not be there yet"));
+    };
+    expect(at("vars.late")).toHaveLength(1);
+    expect(at("vars.late")[0]).toContain("default for x uses vars.late");
+    expect(at('has(vars.late) ? vars.late : ""')).toEqual([]);
+    expect(at("vars.later")).toEqual([]);
   });
 
   it("never give up one cause that stops much of the process", () => {

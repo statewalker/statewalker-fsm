@@ -43,6 +43,7 @@ import {
   type Process,
   paramOf,
   placeCancel,
+  readsOf,
   type Step,
   settle,
   settleChildren,
@@ -109,7 +110,7 @@ export function loadModel(file: string): { model?: Model; problems: string[] } {
 }
 
 /** Advisory findings: a read not written on every route into its reader, a phase whose steps share no cell. */
-function dataFindings(m: Model): string[] {
+export function dataFindings(m: Model): string[] {
   const out: string[] = [];
   for (const p of m.processes) {
     const must = mustWritten(p);
@@ -121,6 +122,21 @@ function dataFindings(m: Model): string[] {
           out.push(
             `DATA    ${p.name}/${s.id}: reads ${r.name}, which some route into it has not written (write it earlier, or mark the read optional: "${r.name}?")`,
           );
+      }
+    // a form shown before the cell is there: every path that comes to it stops
+    for (const s of p.steps)
+      for (const r of readsOf(p, s)) {
+        if (!r.optional || params.has(r.name) || must.get(s.id)?.has(r.name)) continue;
+        const at = new RegExp(`\\bvars\\.${r.name}\\b`);
+        // a condition of any kind may guard it: only a bare use is sure to stop
+        const bare = (x: string) => at.test(x) && !/\?|\bhas\(|&&/.test(x);
+        const texts = Object.entries(s.form?.defaults ?? {}).map(([k, x]) => [k, [x]] as const);
+        const inMessage = [...(s.form?.message ?? "").matchAll(/\$\{([^}]*)\}/g)].map((x) => x[1]);
+        for (const [k, xs] of [...texts, ["message", inMessage] as const])
+          if (xs.some((x) => typeof x === "string" && bare(x)))
+            out.push(
+              `DATA    ${p.name}/${s.id}: its ${k === "message" ? "message" : `default for ${k}`} uses vars.${r.name}, which it reads as "${r.name}?" and may not be there yet: \`has(vars.${r.name}) ? … : ""\``,
+            );
       }
     const t = treeOf(p);
     for (const ph of p.phases ?? []) {
