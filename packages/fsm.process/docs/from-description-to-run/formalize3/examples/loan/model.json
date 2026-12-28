@@ -1,0 +1,527 @@
+{
+  "title": "Lending equipment",
+  "roles": [
+    {
+      "id": "keeper",
+      "kind": "person",
+      "starts": true,
+      "description": "The store keeper, who owns the process: requests start it by themselves.",
+      "src": "the store keeper has to say yes first"
+    }
+  ],
+  "processes": [
+    {
+      "name": "Loan",
+      "description": "Lend an item to the person who asks for it, with the keeper's yes for a valuable one.",
+      "outcome": "reservation holds the reservation's number when the item is lent; else problem says why not, and the borrower or the keeper was told.",
+      "goal": "The borrower knows whether they have the item, and nothing that went wrong stays unseen.",
+      "acceptance": [
+        {
+          "says": "The keeper said yes to an item worth more than approvalLimit.",
+          "by": "Approve.approved",
+          "when": "the item is worth more than approvalLimit",
+          "src": "If it is worth more than 500 euros, the store keeper has to say yes first"
+        },
+        {
+          "says": "The borrower got a mail with the reservation number.",
+          "by": "MailNumber.numberMailed",
+          "src": "the borrower gets a mail with the reservation number"
+        }
+      ],
+      "src": "When somebody asks in the shop to borrow an item",
+      "startsOn": {
+        "kind": "event",
+        "event": "loan.asked",
+        "once": "event.id",
+        "parameters": {
+          "item": "event.item",
+          "borrower": "event.email"
+        },
+        "src": "When somebody asks in the shop"
+      },
+      "parameters": [
+        {
+          "name": "item",
+          "schema": {
+            "type": "string"
+          },
+          "example": "I-4",
+          "description": "The item's id.",
+          "src": "an item"
+        },
+        {
+          "name": "borrower",
+          "schema": {
+            "type": "string"
+          },
+          "example": "ana@example.org",
+          "description": "The borrower's mail address.",
+          "src": "somebody asks"
+        },
+        {
+          "name": "keeperMail",
+          "schema": {
+            "type": "string"
+          },
+          "default": "keeper@example.org",
+          "description": "Where the keeper gets mail.",
+          "src": "(assumed) the keeper's address"
+        },
+        {
+          "name": "approvalLimit",
+          "schema": {
+            "type": "number"
+          },
+          "default": 500,
+          "description": "Items worth more than this need the keeper's yes.",
+          "src": "more than 500 euros"
+        }
+      ],
+      "cells": [
+        {
+          "name": "title",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the item is called.",
+          "src": "look the item up"
+        },
+        {
+          "name": "value",
+          "kind": "var",
+          "schema": {
+            "type": "number"
+          },
+          "description": "What the item is worth, in euros.",
+          "src": "worth more than 500 euros"
+        },
+        {
+          "name": "waiting",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "email"],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "description": "Who waits for the item.",
+          "src": "Everybody who is waiting for that item",
+          "example": [
+            {
+              "id": "p7",
+              "email": "ines@example.org"
+            },
+            {
+              "id": "p8",
+              "email": "tom@example.org"
+            }
+          ]
+        },
+        {
+          "name": "keeperNote",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the keeper wrote beside the yes.",
+          "src": "the store keeper has to say yes first"
+        },
+        {
+          "name": "reservation",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The reservation's number.",
+          "src": "the reservation number",
+          "result": true
+        },
+        {
+          "name": "problem",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Why the item is not lent, or what went wrong.",
+          "src": "the reason why they do not get it",
+          "result": true
+        }
+      ],
+      "phases": [
+        {
+          "id": "Permission",
+          "description": "Look the item up and get the keeper's yes where it is needed.",
+          "outcome": "The item is known, and the keeper agreed where its value asks for it.",
+          "goal": "The item may be reserved.",
+          "src": "the store keeper has to say yes first",
+          "acceptance": [
+            {
+              "says": "The keeper said yes to an item worth more than approvalLimit.",
+              "by": "Approve.approved",
+              "when": "the item is worth more than approvalLimit"
+            }
+          ],
+          "steps": ["LookUp", "Worth", "Approve"]
+        }
+      ],
+      "steps": [
+        {
+          "id": "LookUp",
+          "kind": "call",
+          "description": "Look the item up in the store.",
+          "outcome": "title, value and waiting hold what the store knows of the item.",
+          "src": "we look the item up in the store",
+          "call": {
+            "operation": "store.item",
+            "input": {
+              "id": "params.item"
+            },
+            "save": {
+              "title": "result.title",
+              "value": "result.value",
+              "waiting": "result.waiting"
+            }
+          },
+          "outcomes": [
+            {
+              "event": "found",
+              "description": "The store gave the item."
+            },
+            {
+              "event": "noItem",
+              "on": "not_found",
+              "description": "The store has no such item.",
+              "tell": "problem"
+            },
+            {
+              "event": "storeDown",
+              "on": "unavailable",
+              "description": "The store did not answer for an hour.",
+              "tell": "problem"
+            }
+          ],
+          "next": {
+            "found": "Worth",
+            "noItem": "MailReason",
+            "storeDown": "TellKeeper"
+          }
+        },
+        {
+          "id": "Worth",
+          "kind": "decision",
+          "description": "Tell whether the keeper must agree.",
+          "outcome": "The value is above approvalLimit on `valuable`, and within it on `ordinary`.",
+          "src": "If it is worth more than 500 euros",
+          "reads": ["value"],
+          "branches": [
+            {
+              "event": "valuable",
+              "description": "The decision read a value above approvalLimit.",
+              "when": "vars.value > params.approvalLimit",
+              "example": {
+                "value": 501
+              }
+            },
+            {
+              "event": "ordinary",
+              "description": "The decision read a value within approvalLimit.",
+              "when": "true",
+              "example": {
+                "value": 500
+              }
+            }
+          ],
+          "next": {
+            "valuable": "Approve",
+            "ordinary": "Reserve"
+          }
+        },
+        {
+          "id": "Approve",
+          "kind": "form",
+          "role": "keeper",
+          "description": "Say whether the item may be lent.",
+          "outcome": "problem says why the item is not lent, where the keeper said no or nothing.",
+          "src": "the store keeper has to say yes first",
+          "goal": "No valuable item leaves the store without the keeper's yes.",
+          "acceptance": [
+            {
+              "says": "The keeper said yes or no.",
+              "by": "Approve"
+            }
+          ],
+          "reads": ["title", "value"],
+          "writes": ["problem", "keeperNote"],
+          "form": {
+            "kind": "approval",
+            "message": "${params.borrower} asks for ${vars.title}, worth ${string(vars.value)} euros. May they have it?"
+          },
+          "answers": [
+            {
+              "event": "approved",
+              "description": "The keeper approved the loan.",
+              "when": {
+                "decision": "approve"
+              },
+              "set": {
+                "keeperNote": "has(answer.comment) ? answer.comment : \"\""
+              }
+            },
+            {
+              "event": "refused",
+              "description": "The keeper did not approve the loan.",
+              "when": {
+                "decision": "reject"
+              },
+              "set": {
+                "problem": "\"The store keeper did not agree.\" + (has(answer.comment) ? \" \" + answer.comment : \"\")"
+              }
+            },
+            {
+              "event": "keeperDeclined",
+              "description": "The keeper turned the form down.",
+              "declined": true,
+              "set": {
+                "problem": "\"The store keeper did not agree.\""
+              }
+            }
+          ],
+          "deadline": {
+            "after": "2d",
+            "event": "lapsed",
+            "description": "Two days passed without an answer.",
+            "set": {
+              "problem": "\"The store keeper did not answer in two days.\""
+            }
+          },
+          "next": {
+            "approved": "Reserve",
+            "refused": "MailReason",
+            "keeperDeclined": "MailReason",
+            "lapsed": "MailReason"
+          }
+        },
+        {
+          "id": "Reserve",
+          "kind": "call",
+          "description": "Reserve the item for the borrower.",
+          "outcome": "reservation holds the reservation's number.",
+          "src": "Then we reserve it for them",
+          "call": {
+            "operation": "store.reserve",
+            "input": {
+              "item": "params.item",
+              "email": "params.borrower"
+            },
+            "save": {
+              "reservation": "result.number"
+            }
+          },
+          "outcomes": [
+            {
+              "event": "reserved",
+              "description": "The store reserved the item."
+            },
+            {
+              "event": "isLent",
+              "on": "not_available",
+              "description": "The store said that the item is lent.",
+              "tell": "problem"
+            },
+            {
+              "event": "reserveDown",
+              "on": "unavailable",
+              "description": "The store did not answer for an hour.",
+              "tell": "problem"
+            }
+          ],
+          "next": {
+            "reserved": "MailNumber",
+            "isLent": "MailReason",
+            "reserveDown": "TellKeeper"
+          }
+        },
+        {
+          "id": "MailNumber",
+          "kind": "call",
+          "reads": ["keeperNote?"],
+          "description": "Mail the borrower the reservation number.",
+          "outcome": "The borrower was sent the reservation's number, or problem says why not.",
+          "src": "the borrower gets a mail with the reservation number",
+          "call": {
+            "operation": "mail.send",
+            "input": {
+              "to": "params.borrower",
+              "subject": "\"Your item is reserved\"",
+              "text": "vars.title + \" is yours. Your reservation: \" + vars.reservation + (has(vars.keeperNote) ? \" \" + vars.keeperNote : \"\")"
+            }
+          },
+          "outcomes": [
+            {
+              "event": "numberMailed",
+              "description": "The mail with the number went out."
+            },
+            {
+              "event": "numberRefused",
+              "on": "refused",
+              "description": "The mail with the number was refused.",
+              "tell": "problem"
+            },
+            {
+              "event": "mailDown",
+              "on": "unavailable",
+              "description": "The mail system did not answer for an hour.",
+              "tell": "problem"
+            }
+          ],
+          "next": {
+            "numberMailed": "MailWaiting",
+            "numberRefused": "TellKeeper",
+            "mailDown": "TellKeeper"
+          }
+        },
+        {
+          "id": "MailWaiting",
+          "kind": "call",
+          "description": "Mail everybody who waits that the item is out.",
+          "outcome": "Everybody who waits was sent a mail; problem names those who were not.",
+          "src": "Everybody who is waiting for that item gets a mail that it is out",
+          "call": {
+            "operation": "mail.send",
+            "each": "vars.waiting",
+            "itemKey": "item.id",
+            "input": {
+              "to": "item.email",
+              "subject": "\"The item is out\"",
+              "text": "vars.title + \" was just lent.\""
+            },
+            "save": {
+              "problem": "join(failed.map(f, \"Not told: \" + f.item.email + \" (\" + f.error + \")\"), \"; \")"
+            }
+          },
+          "outcomes": [
+            {
+              "event": "allTold",
+              "description": "Everybody who waits was sent the mail."
+            },
+            {
+              "event": "someNotTold",
+              "on": "partly",
+              "description": "Some mails could not be sent."
+            }
+          ],
+          "next": {
+            "allTold": "lent",
+            "someNotTold": "TellKeeper"
+          }
+        },
+        {
+          "id": "MailReason",
+          "kind": "call",
+          "description": "Mail the borrower why they do not get the item.",
+          "outcome": "The borrower was sent the text of problem.",
+          "src": "or with the reason why they do not get it",
+          "call": {
+            "operation": "mail.send",
+            "input": {
+              "to": "params.borrower",
+              "subject": "\"You cannot have the item\"",
+              "text": "vars.problem"
+            }
+          },
+          "outcomes": [
+            {
+              "event": "reasonMailed",
+              "description": "The mail with the reason went out."
+            },
+            {
+              "event": "reasonRefused",
+              "on": "refused",
+              "description": "The mail with the reason was refused.",
+              "tell": "problem"
+            },
+            {
+              "event": "reasonDown",
+              "on": "unavailable",
+              "description": "The mail system did not answer for an hour.",
+              "tell": "problem"
+            }
+          ],
+          "next": {
+            "reasonMailed": "notLent",
+            "reasonRefused": "TellKeeper",
+            "reasonDown": "TellKeeper"
+          }
+        },
+        {
+          "id": "TellKeeper",
+          "kind": "call",
+          "description": "Mail the keeper what went wrong.",
+          "outcome": "The keeper was sent the text of problem.",
+          "src": "the store keeper must hear of it",
+          "call": {
+            "operation": "mail.send",
+            "input": {
+              "to": "params.keeperMail",
+              "subject": "\"A loan needs you\"",
+              "text": "\"Item \" + params.item + \" for \" + params.borrower + \": \" + vars.problem"
+            }
+          },
+          "outcomes": [
+            {
+              "event": "keeperTold",
+              "description": "The mail to the keeper went out."
+            },
+            {
+              "event": "keeperMailRefused",
+              "on": "refused",
+              "description": "The mail to the keeper was refused."
+            },
+            {
+              "event": "keeperMailDown",
+              "on": "unavailable",
+              "description": "The mail system did not answer for an hour."
+            }
+          ],
+          "next": {
+            "keeperTold": "wentWrong",
+            "keeperMailRefused": "wentWrong",
+            "keeperMailDown": "wentWrong"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "lent",
+          "description": "The item is reserved and everybody was told.",
+          "src": "we reserve it for them",
+          "outputs": ["reservation"]
+        },
+        {
+          "event": "notLent",
+          "success": false,
+          "description": "The borrower was told why they do not get the item.",
+          "src": "the reason why they do not get it",
+          "outputs": ["problem"]
+        },
+        {
+          "event": "wentWrong",
+          "success": false,
+          "description": "Something went wrong, and the keeper has to look.",
+          "src": "the store keeper must hear of it",
+          "outputs": ["problem"]
+        }
+      ]
+    }
+  ]
+}

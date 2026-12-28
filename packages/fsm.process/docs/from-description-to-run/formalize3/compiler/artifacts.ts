@@ -47,6 +47,7 @@ import {
 // Prompts
 
 export function promptOf(m: Model, p: Process, s: Step): string {
+  if (s.code) return `${s.brief}\n`;
   const must = mustWritten(p).get(s.id) ?? new Set();
   const lines: string[] = [s.brief!.trim(), ""];
   const reads = allReads(p, s).filter((r) => cellOf(p, r.name));

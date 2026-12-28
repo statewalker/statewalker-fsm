@@ -33,7 +33,7 @@ export type Proof = {
 };
 
 /** The stages whose goal and criteria the model states; those of the other steps follow from what code does. */
-export const states = (s: Step) => s.kind === "form" || s.kind === "agent";
+export const states = (s: Step) => s.kind === "form" || (s.kind === "agent" && !s.code);
 
 const BY = /^(?:([A-Z]\w*)\/)?([A-Z]\w*)(?:\.([a-z]\w*))?$/;
 
@@ -53,7 +53,7 @@ export function proofOf(m: Model, p: Process, owner: string, c: Criterion): Proo
   if (step.kind === "form")
     return made("person", `${[step.role, ...(step.also ?? [])].join(" or ")} decides it at ${id}`);
   if (step.kind === "spawn") return made("children", `every child accepted, joined at ${id}`);
-  if (step.kind !== "agent") return made("code", `code works it out at ${id}`);
+  if (step.kind !== "agent" || step.code) return made("code", `code works it out at ${id}`);
   if (id !== owner) return made("judge", `${step.role} (an agent) judges it at ${id}`);
   const outcomes = event
     ? (step.outcomes ?? []).filter((o) => o.event === event || o.as === event)

@@ -5,7 +5,9 @@
 // written (`files`). A form message, a write or a spawn whose expression fails is a finding about the model.
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import type { Operations } from "../../../automation/engine/operations.ts";
 import { type GenPath, type Given, givenTo, type PlanStep, UNTOLD, untold } from "./artifacts.ts";
+import { callFinding } from "./calls.ts";
 import { askIdOf, withdrawIdOf } from "./chart.ts";
 import {
   asChildren,
@@ -215,6 +217,7 @@ export function simulate(
   m: Model,
   raw: Lib,
   gen: GenPath[],
+  ops?: Operations,
 ): { kept: GenPath[]; notes: string[]; findings: string[]; strayed: Stray[]; refused: Stray[] } {
   const { evaluateTable, evaluateEntry, tableContext } = engine;
   const notes: string[] = [];
@@ -369,6 +372,8 @@ export function simulate(
           continue;
         }
         given[`root/${ps.step}#${ps.visit}`] = givenTo(m, root, step, { vars, files, reason });
+        const sends = step.code && ops && callFinding(step, vars, ops);
+        if (sends) findings.add(`CALL    ${root.name}/${ps.step}: ${sends}`);
         for (const [k, v] of Object.entries(ps.row?.outputs ?? {})) data.vars[k] = v;
         for (const [k, v] of Object.entries(ps.row?.files ?? {})) data.files[k] = String(v);
         expectNone = ps.how === "revise" || ps.how === "checkFailed";

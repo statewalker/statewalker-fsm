@@ -8,6 +8,7 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Operations } from "../../../automation/engine/operations.ts";
 import { unprovenOf } from "./acceptance.ts";
 import {
   answerValue,
@@ -19,6 +20,7 @@ import {
   outcomeRow,
   promptOf,
 } from "./artifacts.ts";
+import { expandCalls, loadOperations, startProblems } from "./calls.ts";
 import {
   allReads,
   askIdOf,
@@ -78,6 +80,9 @@ const SKILL_SCRIPTS =
 const json = (x: Json) => `${JSON.stringify(x, null, 2)}\n`;
 let simFindings: string[] = [];
 
+/** The operations the loaded model calls. */
+let ops: Operations | undefined;
+
 export function loadModel(file: string): { model?: Model; problems: string[] } {
   let written: Model;
   try {
@@ -98,7 +103,11 @@ export function loadModel(file: string): { model?: Model; problems: string[] } {
     }
   };
   problems.push(...past(() => stopProblems(written), []));
-  const model = past(() => spreadStops(written), written);
+  ops = loadOperations(file);
+  const calls = past(() => expandCalls(written, ops), { model: written, problems: [] });
+  problems.push(...calls.problems, ...past(() => startProblems(written), []));
+  if (calls.problems.length) return { problems };
+  const model = past(() => spreadStops(calls.model), calls.model);
   problems.push(...past(() => modelProblems(model), []));
   if (!problems.length) return { model, problems };
   // the library is not compiled from it: what the model alone shows of the later checks
@@ -328,7 +337,7 @@ export async function compile(
   });
   setDecides({ root: root.name, event: (step, vars) => decide(root.name, step, vars) });
   const proposed = generatePaths(m, root, decide);
-  const sim = simulate(engine, m, raw, proposed.paths);
+  const sim = simulate(engine, m, raw, proposed.paths, ops);
   // where a decision goes another way than planned and no path goes that way, a path is made for where it goes
   const seen = new Set(sim.kept.flatMap((g) => g.went ?? []));
   const follow = (x: (typeof sim.strayed)[number]) => {
@@ -364,7 +373,7 @@ export async function compile(
   const playAll = (routes: typeof strays) => {
     for (let round = 0, next = routes; next.length && round < 4; round++) {
       const more = generatePaths(m, root, decide, next);
-      const again = simulate(engine, m, raw, more.paths);
+      const again = simulate(engine, m, raw, more.paths, ops);
       proposed.paths.push(...more.paths);
       proposed.routes.push(...next);
       sim.kept.push(...again.kept);
@@ -398,7 +407,7 @@ export async function compile(
     const r = asGivenRoute(root, sent);
     if (!r) break;
     const one = generatePaths(m, root, decide, [r]);
-    const got = simulate(engine, m, raw, one.paths);
+    const got = simulate(engine, m, raw, one.paths, ops);
     given = got.kept[0];
     const off = got.strayed[0];
     if (given || !off) break;
@@ -704,6 +713,13 @@ export async function compile(
   for (const [rel, text] of Object.entries(fixtures(m))) files[`fixtures/${rel}`] = text;
   files["MAPPING.md"] = mappingMd(m, gen.paths, source);
   files["model.json"] = json(m0);
+  const called = m.processes.flatMap((p) => p.steps.flatMap((s) => s.code?.operation ?? []));
+  if (root.startsOn || called.length)
+    files["automation.json"] = json({
+      process: root.name,
+      ...(root.startsOn ? { startsOn: root.startsOn } : {}),
+      operations: [...new Set(called)].sort(),
+    });
   const notes = [...gen.notes];
   for (const p of m.processes) {
     const agents = p.cancel ? p.steps.filter((s) => s.kind === "agent").map((s) => s.id) : [];
@@ -1019,12 +1035,14 @@ async function main() {
     clean(work);
     writeTree(work, out.files);
     const c = JSON.parse(out.files["logs/compile.json"]);
-    const data = c.data.filter((d: string) => /^(DATA|MESSAGE|WRITE|SPAWN|EXAMPLE|COVER)/.test(d));
+    const data = c.data.filter((d: string) =>
+      /^(DATA|MESSAGE|WRITE|SPAWN|CALL|EXAMPLE|COVER)/.test(d),
+    );
     writeFileSync(join(work, "logs/data.txt"), data.join("\n") + (data.length ? "\n" : ""));
     writeFileSync(
       join(work, "logs/phases.txt"),
       c.data
-        .filter((d: string) => !/^(DATA|MESSAGE|WRITE|SPAWN|EXAMPLE|COVER)/.test(d))
+        .filter((d: string) => !/^(DATA|MESSAGE|WRITE|SPAWN|CALL|EXAMPLE|COVER)/.test(d))
         .join("\n") + "\n",
     );
     for (const d of c.data) console.log(d);
