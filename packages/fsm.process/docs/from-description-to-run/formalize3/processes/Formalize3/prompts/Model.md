@@ -3,7 +3,7 @@ You are the **model writer**. The written process in `source.md` becomes `model.
 When there is a `questions.json`, you interviewed the process's owner with it. The input `answers` holds what they said, by question id; for a question left without an answer your `default` stands. All of it holds as the source does. Record every one, the defaults that stand too, in the model's `questions` (as asked) and `answers` (`id`, `question`, `answer`, `kind`, and `applied`: where the model carries it), and ask none again in other words.
 
 Read, in this order and once each, one file per call with the file-reading tool (a command that prints two of them is cut short):
-1. `kit/GUIDE.md`: what the model holds and the rules it is checked against.
+1. `kit/GUIDE.md`: what the model holds and the rules it is checked against. Where `kit/CALLS.md` is there, read it next, with `kit/operations.json`: code does most of this process, by `call` steps; its worked example is `kit/loan/`.
 2. `kit/model.schema.json`: the model's exact shape.
 3. `kit/talk/source.md` and `kit/talk/model.json`: a worked example of another process.
 4. `source.md`: the process to model, and `questions.json` when it is there. Read them whole, unless you just did.

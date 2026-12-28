@@ -42,6 +42,14 @@ export function loadOperations(modelFile: string): Operations | undefined {
   return operationsOf(connectors);
 }
 
+/** The sample event beside a model, or in the writer's kit. */
+export function loadEvent(modelFile: string): Json | undefined {
+  const at = ["event.json", "kit/event.json"]
+    .map((f) => join(dirname(modelFile), f))
+    .find((f) => existsSync(f));
+  return at && JSON.parse(readFileSync(at, "utf8"));
+}
+
 const hasCalls = (m: Model) => m.processes.some((p) => p.steps.some((s) => s.kind === "call"));
 /** The words an outcome of a call may say for what it is, beside an operation's own error codes. */
 const WAYS = ["done", "partly", "refused", "unavailable", "unsure"];
@@ -172,10 +180,22 @@ export function expandCalls(
   m0: Model,
   ops: Operations | undefined,
 ): { model: Model; problems: string[] } {
-  if (!hasCalls(m0)) return { model: m0, problems: [] };
+  if (!hasCalls(m0))
+    return {
+      model: m0,
+      problems: ops
+        ? ["no step calls an operation of operations.json: what an operation does is a `call` step"]
+        : [],
+    };
   if (!ops)
     return { model: m0, problems: ["the model calls operations, and there is no operations.json"] };
-  const problems: string[] = [];
+  const problems: string[] = m0.roles
+    .filter((r) => r.kind === "system")
+    .map((r) => `role ${r.id}: an outside system is no role here, its operations are called`);
+  for (const p of m0.processes)
+    for (const s of p.steps)
+      if (s.kind === "agent" && s.tools?.length)
+        problems.push(`${p.name}/${s.id}: an agent of an automation has no tools: "tools": []`);
   for (const p of m0.processes)
     for (const s of p.steps) if (s.kind === "call") problems.push(...problemsOf(p, s, ops));
   if (problems.length) return { model: m0, problems };
@@ -406,7 +426,7 @@ export function callFinding(s: Step, vars: Json, ops: Operations): string | unde
 }
 
 /** What starts the process, for the host (automation.json); its problems are the writer's. */
-export function startProblems(m: Model): string[] {
+export function startProblems(m: Model, sample?: Json): string[] {
   const out: string[] = [];
   for (const [i, p] of m.processes.entries()) {
     const s = p.startsOn;
@@ -425,7 +445,16 @@ export function startProblems(m: Model): string[] {
         `${p.name}: startsOn needs once: what tells one event from another ("event.id"), so that a second delivery starts nothing`,
       );
     const exprs = { ...(s.parameters ?? {}), ...(s.once ? { once: s.once } : {}) };
-    out.push(...expressionProblems(exprs, {}).map((x) => `${p.name}: startsOn.${x}`));
+    const wrong = expressionProblems(exprs, {});
+    out.push(...wrong.map((x) => `${p.name}: startsOn.${x}`));
+    if (!sample || wrong.length) continue;
+    try {
+      const given = evaluate(exprs, { vars: { event: sample } });
+      for (const k of Object.keys(s.parameters ?? {}))
+        out.push(...misfit(paramOf(p, k)?.schema, given[k], `${p.name}: startsOn gives ${k}`));
+    } catch (e) {
+      out.push(`${p.name}: startsOn on the sample event: ${(e as Error).message}`);
+    }
   }
   return out;
 }

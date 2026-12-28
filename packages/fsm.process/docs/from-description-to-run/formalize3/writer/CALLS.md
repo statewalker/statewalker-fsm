@@ -60,7 +60,7 @@ Whatever an operation does, a `call` step does: no agent, no `system` role, no f
 
 ## What starts it
 
-The first process has `startsOn`: `{ "kind": "event", "event": "loan.asked", "once": "event.id", "parameters": { "item": "event.item" } }`, or `{ "kind": "schedule", "every": "1d", "at": "06:00", "parameters": {} }`. `once` is what makes two deliveries of one event the same: the second starts nothing. Every parameter without a default is filled. A check that the source asks for on a repeated request ("only once per order") is a step of the process: `once` only stops the same event.
+`kit/event.json`, where it is there, is a sample of what starts a run: name its fields as they are. The first process has `startsOn`: `{ "kind": "event", "event": "loan.asked", "once": "event.id", "parameters": { "item": "event.item" } }`, or `{ "kind": "schedule", "every": "1d", "at": "06:00", "parameters": {} }`. `once` is what makes two deliveries of one event the same: the second starts nothing. Every parameter without a default is filled. A check that the source asks for on a repeated request ("only once per order") is a step of the process: `once` only stops the same event.
 
 ## What every automation owes
 

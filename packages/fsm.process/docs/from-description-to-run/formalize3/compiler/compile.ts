@@ -20,7 +20,7 @@ import {
   outcomeRow,
   promptOf,
 } from "./artifacts.ts";
-import { expandCalls, loadOperations, startProblems } from "./calls.ts";
+import { expandCalls, loadEvent, loadOperations, startProblems } from "./calls.ts";
 import {
   allReads,
   askIdOf,
@@ -105,7 +105,7 @@ export function loadModel(file: string): { model?: Model; problems: string[] } {
   problems.push(...past(() => stopProblems(written), []));
   ops = loadOperations(file);
   const calls = past(() => expandCalls(written, ops), { model: written, problems: [] });
-  problems.push(...calls.problems, ...past(() => startProblems(written), []));
+  problems.push(...calls.problems, ...past(() => startProblems(written, loadEvent(file)), []));
   if (calls.problems.length) return { problems };
   const model = past(() => spreadStops(calls.model), calls.model);
   problems.push(...past(() => modelProblems(model), []));
