@@ -985,6 +985,12 @@ export function spreadStops(m0: Model): Model {
  */
 export function settleFailures(p0: Process): Process {
   const p: Process = structuredClone(p0);
+  // a rule's own message tells the agent what to send ("Return event passed with …"), not a person what happened
+  const plain = (x: string) =>
+    x.replace(
+      /(?<![\w.])state\.reason\b/g,
+      '(state.reason.startsWith("Return event ") ? "its answers did not pass the check" : state.reason)',
+    );
   for (const s of [...p.steps]) {
     const alike = new Map<string, string[]>();
     for (const [ev, { set, reason }] of Object.entries(s.failures ?? {})) {
@@ -994,12 +1000,15 @@ export function settleFailures(p0: Process): Process {
     }
     for (const evs of alike.values()) {
       const to = s.next[evs[0]];
-      const { set, reason } = s.failures![evs[0]];
+      const said = s.failures![evs[0]];
+      const reason = plain(said.reason ?? "state.reason");
+      const set =
+        said.set && Object.fromEntries(Object.entries(said.set).map(([c, x]) => [c, plain(x)]));
       const own = `${s.id}${evs.length > 1 ? "Stopped" : pascal(evs[0])}`;
       let id = own;
       for (let i = 2; stepOf(p, id) || phaseOf(p, id); i++) id = `${own}${i}`;
       const event = camel(id);
-      const text = [...Object.values(set ?? {}), reason ?? ""].join(" ");
+      const text = [...Object.values(set ?? {}), reason].join(" ");
       const how = `${s.id} ${evs.length > 1 ? "gave no result" : (STOPPED[evs[0]] ?? `ended with ${evs[0]}`)}`;
       const facts = factsSet(set);
       p.steps.push({
@@ -1016,7 +1025,7 @@ export function settleFailures(p0: Process): Process {
             when: "true",
             ...(set ? { set } : {}),
             // what the engine would have told the next step itself
-            reason: reason ?? "state.reason",
+            reason,
           },
         ],
         next: { [event]: to },

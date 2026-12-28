@@ -382,13 +382,16 @@ export function keepAccepted(p0: Process): Process {
       JSON.stringify([x.requires, x.check, x.set, x.example]).includes(w);
     return returned(s).includes(w) && (uses(o) || !(s.outcomes ?? []).some(uses));
   };
+  // what the run gives its caller is read there
+  const given = (w: string) =>
+    !!cellOf(p, w)?.result || p.ends.some((e) => (e.outputs ?? []).includes(w));
   const kept = new Set<string>();
   const back: { stops: Stop[]; to: string; phase?: string; set: Record<string, string> }[] = [];
   for (const { stops, ...at } of groups.values()) {
     const cells = new Set(
       stops.flatMap(({ s, ev }) => {
         const e = movesOf(p, s).find((x) => x.event === ev && STOPS.includes(x.how))!;
-        return returned(s).filter((w) => readersAfter(p, s, e, w).length);
+        return returned(s).filter((w) => given(w) || readersAfter(p, s, e, w).length);
       }),
     );
     const ids = new Set(stops.map((x) => x.s.id));

@@ -23,6 +23,9 @@ const text = (name: string) => ({
   schema: { type: "string" },
   description: `The ${name}.`,
 });
+/** The engine's reason, without the words a rule has for the agent. */
+const why =
+  '(state.reason.startsWith("Return event ") ? "its answers did not pass the check" : state.reason)';
 /** The talk example whose blurb writer may stop: a file then says so, and the talk is declined. */
 const stopping = (change: (m: Model) => void = () => {}) => {
   const m = talkModel();
@@ -67,11 +70,23 @@ describe("an agent step that stops", () => {
       expect.objectContaining({
         event: "draftCheckFailed",
         when: "true",
-        set: { stopped: '"Draft: " + state.reason' },
+        set: { stopped: `"Draft: " + ${why}` },
       }),
     ]);
     const path = Object.values(out.paths).find((p) => p.route?.includes("Draft:checkFailed"));
     expect(path?.files?.["stopped.md"].join("\n")).toContain("Draft: blurb.md needs a last line");
+  });
+
+  it("does not tell a person what the agent should have returned", async () => {
+    const { out } = await build(
+      stopping((m) => {
+        delete stepIn(m, "Draft").outcomes?.[0].message;
+      }),
+    );
+    const path = Object.values(out.paths).find((p) => p.route?.includes("Draft:checkFailed"));
+    expect(path?.files?.["stopped.md"].join("\n")).toContain(
+      "Draft: its answers did not pass the check",
+    );
   });
 
   it("goes through one state where both ways to stop do the same, whose outcome is a fact", async () => {
@@ -156,6 +171,16 @@ describe("a value a check refused", () => {
       reason: "state.reason",
     });
   });
+  it("is not what the run gives its caller", async () => {
+    const { at } = await build(
+      stopping((m) => {
+        const p = m.processes[0];
+        p.ends.find((e) => e.event === "declined")!.outputs = ["level"];
+        p.cells!.find((c) => c.name === "level")!.result = true;
+      }),
+    );
+    expect(at("DraftCheckFailed").events[0].set.level).toContain("vars.acceptedLevel");
+  });
   it("gives way to the one accepted before", async () => {
     const { at, out } = await build(stopping(quiet));
     expect(at("StoppedTell").events[0].set).toEqual({
@@ -168,7 +193,7 @@ describe("a value a check refused", () => {
   it("leaves a step's own words for its failure alone", async () => {
     const { at } = await build(stopping(readsLevel));
     expect(at("DraftCheckFailed").events[0].set).toMatchObject({
-      stopped: '"Draft: " + state.reason',
+      stopped: `"Draft: " + ${why}`,
       level: 'has(vars.acceptedLevel) ? vars.acceptedLevel : ""',
     });
   });
@@ -424,6 +449,15 @@ describe("a process's `stops`", () => {
       b.files["processes/Talk/process.fsm.json"],
     );
     expect(Object.keys(a.paths)).toEqual(Object.keys(b.paths));
+  });
+
+  it("answers the question of what a failure leaves behind", () => {
+    const m = once();
+    const asked = completeness(m).map((x) => x.rule);
+    expect(asked).not.toContain("agent-failure");
+    expect(asked).not.toContain("read-unwritten");
+    delete m.processes[0].stops;
+    expect(completeness(m).map((x) => x.rule)).toContain("agent-failure");
   });
 
   it("leaves a step its own way, and takes the rule that names the step before the one for all", () => {

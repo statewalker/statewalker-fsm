@@ -19,6 +19,7 @@ import {
   paramOf,
   placeCancel,
   type Step,
+  spreadStops,
   stepOf,
   writesOf,
 } from "./model.ts";
@@ -160,7 +161,7 @@ function endRoutes(
 }
 
 export function completeness(m0: Model): Item[] {
-  const m: Model = { ...m0, processes: m0.processes.map(placeCancel) };
+  const m: Model = { ...m0, processes: spreadStops(m0).processes.map(placeCancel) };
   const items: Item[] = [];
   const add = (
     rule: string,
