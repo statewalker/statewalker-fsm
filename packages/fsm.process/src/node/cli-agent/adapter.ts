@@ -323,8 +323,11 @@ export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapte
       // A valid `submit_outputs` call, else the CLI's own output when valid, else what there is.
       const finalValid =
         final.outputs !== undefined && !checkSchema(call.outputs, final.outputs).length;
-      const outputs =
-        (submittedValid || !finalValid ? submitted : undefined) ?? final.outputs ?? {};
+      // An empty submission says nothing: an agent may send one first and give its values at the end.
+      const said = Object.keys(submitted ?? {}).length
+        ? submittedValid || !finalValid
+        : !finalValid;
+      const outputs = (said ? submitted : undefined) ?? final.outputs ?? {};
       return {
         outputs: isObject(outputs) ? outputs : {},
         ...(final.summary ? { summary: final.summary } : {}),

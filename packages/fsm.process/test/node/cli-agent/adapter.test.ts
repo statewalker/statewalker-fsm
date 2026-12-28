@@ -301,6 +301,24 @@ describe("cliAdapter", () => {
     }
   });
 
+  it("takes the agent's own final output over an empty submission", async () => {
+    const said = { answer: "from the end" };
+    const adapter = cliAdapter({
+      cmd: [process.execPath, FAKE],
+      stdin: true,
+      parser: () => (line) => (line === "end" ? [{ type: "final", outputs: said }] : []),
+    });
+    // nothing is required of the outputs here, so an empty submission is a valid one
+    const outputs: JsonSchema = { type: "object", properties: { answer: { type: "string" } } };
+    const events = await run(adapter, call([{ submit: {} }, { print: "end" }], { outputs }));
+    expect(events.at(-1)).toEqual({ type: "result", outputs: said });
+    const both = await run(
+      adapter,
+      call([{ submit: { answer: "submitted" } }, { print: "end" }], { outputs }),
+    );
+    expect(both.at(-1)).toEqual({ type: "result", outputs: { answer: "submitted" } });
+  });
+
   it("keeps the latest of several valid submissions", async () => {
     const outputs: JsonSchema = {
       type: "object",

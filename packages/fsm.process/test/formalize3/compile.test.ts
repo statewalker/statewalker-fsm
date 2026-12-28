@@ -51,6 +51,26 @@ describe("the talk example", () => {
     );
   });
 
+  it("lets a parameter an expression tests for being empty be left out", async () => {
+    const m = talkModel();
+    const root = m.processes[0];
+    const text = (name: string) => ({
+      name,
+      schema: { type: "string" as const },
+      description: "What the caller said.",
+      example: "said",
+      src: "The chair",
+    });
+    root.parameters = [...(root.parameters ?? []), text("asked"), text("needed")];
+    const length = root.steps.find((s) => s.id === "Length");
+    if (!length?.branches) throw new Error("no Length");
+    length.reads = [...(length.reads ?? []), "asked", "needed"];
+    length.branches[0].when = `(${length.branches[0].when}) && trim(params.asked) != "" && params.needed != "x"`;
+    const { parameters } = (await compiled(m)).read("processes/Talk/process.json");
+    expect(parameters.properties.asked.default).toBe("");
+    expect(parameters.required).toEqual(["needed"]);
+  });
+
   it("ends a run by a step where the engine's own event cannot carry the end's name", async () => {
     const m = talkModel();
     const p = m.processes[0];

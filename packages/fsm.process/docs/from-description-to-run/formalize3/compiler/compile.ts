@@ -132,6 +132,19 @@ function writeTree(root: string, files: Record<string, string>) {
   }
 }
 
+/** A text parameter the process itself tests for being empty may be left out: without a default the run is refused. */
+function mayBeLeftOut(p: Process): Process {
+  const text = JSON.stringify([p.steps, p.ends]);
+  const tested = (name: string) =>
+    new RegExp(`(?<![\\w.])(?:trim\\()?params\\.${name}\\)? *[!=]= *(?:\\\\"){2}`).test(text);
+  const parameters = (p.parameters ?? []).map((x) =>
+    x.default === undefined && x.schema.type === "string" && tested(x.name)
+      ? { ...x, default: "" }
+      : x,
+  );
+  return p.parameters ? { ...p, parameters } : p;
+}
+
 /**
  * A cell an outcome sets and no outcome asks the agent for is the outcome's, though the model lists it among what the
  * step writes: declared as the agent's output, the agent could write it over (the engine's A2).
@@ -194,8 +207,8 @@ export async function compile(
   const pruned: string[] = [];
   const m: Model = {
     ...m0,
-    processes: settleChildren(m0).processes.map((p) => {
-      const own = keepAccepted(ownOutputs(settleDeadlines(p)));
+    processes: settleChildren(m0).processes.map((p, i) => {
+      const own = keepAccepted(ownOutputs(settleDeadlines(i ? p : mayBeLeftOut(p))));
       const n = normalizeEvents(settleFailures(own));
       const r = prunePhases(n.p);
       pruned.push(...r.dropped, ...n.renamed.map((x) => `EVENT   ${x}`));
