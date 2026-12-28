@@ -349,6 +349,16 @@ describe("a step with two documents", () => {
   });
 });
 
+describe("a step sent back", () => {
+  it("is told first that its file must be in its own folder", async () => {
+    const { at } = await build(talkModel());
+    const said = at("Draft").events[0].message;
+    expect(said).toMatch(
+      /^First see that blurb\.md.* is in your own working folder and not empty: a file written elsewhere/,
+    );
+  });
+});
+
 describe("a step that writes a second document only at times", () => {
   it("may change that one alone when it is sent back", async () => {
     const m = talkModel();

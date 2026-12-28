@@ -595,6 +595,10 @@ function rulesOf(m: Model, p: Process, s: Step): Json[] {
       rule.message =
         o.message ??
         `Return event ${o.event}${needs.length ? ` with ${needs.join(", ")}` : ""}${o.check ? `, so that ${o.check}` : ""}.`;
+      // said first: when the file is not there, nothing the step's own message says is the reason
+      const files = (o.requires ?? []).filter((r) => cellOf(p, r)?.kind === "file");
+      if (files.length)
+        rule.message = `First see that ${files.map((r) => describeNeed(p, r)).join(" and ")} ${files.length > 1 ? "are" : "is"} in your own working folder and not empty: a file written elsewhere, such as beside the material, is not seen. ${rule.message}`;
       if (kept.length)
         rule.message += ` Sent back, the step must change ${kept.map((k) => k.name).join(" or ")} where the reason asks.`;
       if (o.set || kept.length)

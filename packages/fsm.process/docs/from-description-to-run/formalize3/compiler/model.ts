@@ -1035,7 +1035,7 @@ export function settleFailures(p0: Process): Process {
     const own = (s.outcomes ?? [])
       .map((o) => (o.message ?? "").split(/\$\{|\n/)[0].slice(0, 60))
       .filter((y) => y.trim());
-    const told = [...new Set(["Return event ", ...own])]
+    const told = [...new Set(["First see that ", "Return event ", ...own])]
       .map((y) => `state.reason.startsWith(${JSON.stringify(y)})`)
       .join(" || ");
     return x.replace(
