@@ -1,0 +1,69 @@
+{
+  "scenario": "s11-company-creation",
+  "iteration": "h6",
+  "scores": { "C1": 3, "C2": 2, "C3": 2, "C4": 2, "C5": 2, "C6": 3, "C7": 3, "C8": 0 },
+  "total": 17,
+  "C9": "pass",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "An assistant that cannot work is reported as the client stopping. The compiler gives CompanySetup an engine end `couldNotWork` and hands it to the parent as SetUp's `missing` event `noCompany`. NoteEnding then guesses the ending from the files that exist, and no file means \"stopped\". The client is invoiced (\"Ana Silva stopped the file. Invoice the work done so far.\"). When DraftCalendar fails, this happens after the registry registered the company, and the case manager is asked to 'Release the name \"Quay Bakery\"'. Four generated paths expect this and pass, e.g. company-setup-end-could-not-work3-could-not-work-elsewhere-client-stopped-name-held (route: RegistryAnswer:registered ... DraftCalendar:failed ... Ending:clientStopped, Invoice:invoiced, ReleaseName:stopped).",
+      "fix": "formalize3/compiler/model.ts, settleChildren: do not fold `couldNotWork` into the spawn's `missing` when the child has other ends outside the join (here stopped, declined, abandoned). Send an event of its own to an end of its own, or raise a writer finding asking where it goes."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The session ended `failed` with the owner's ten answers unapplied. Answer hit its 2400 s limit because its check never finished: the check of the changed model was stopped at a 10-minute limit without a result, and a later one was cut at the writer's own 580 s timeout. The writer said: \"The check was stopped at its 10-minute limit without a result, so waiting longer isn't the fix: the path search is blowing up on something in my changes.\" It then spent the rest of the call profiling the compiler and reshaping the model to suit its search. The library left behind is the compile of the first model: compiling the folder's model.json with the frozen compiler reproduces processes/ and paths/ exactly, and the model has no `answers`.",
+      "fix": "formalize3/compiler/routes.ts, search(): bound it and merge equivalent states. An uncommitted change (MOST_STATES, sameAs, factsOf) does this; I did not test it. formalize3/compiler/children.ts needs a bound too: the writer's last note says the time had moved to the stage that plays the children. formalize3/check-model.sh: give the whole check a time budget and print a compiler finding when it is spent."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "A failed or timed-out Answer call throws the run away. Formalize3's chart has [\"Answer\",\"failed\",\"\"], so the run ends with no Check, no RESULT.md and no list of unapplied answers, although a library that compiles was on disk.",
+      "fix": "formalize3/processes/Formalize3/process.fsm.json: route `failed` of Answer, Fix and Trial to Check or Report on the last model that compiled, ending `unverified`. formalize3/writer/GUIDE.md and processes/Formalize3/prompts/Answer.md: write each answer into model.json as it is applied, and do not debug the compiler; when the check does not finish, submit and say so."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The client's right to stop, the source's rule 11, is never tested through the form that carries it. The `stopped` paths decline Intake or ProposeNames, or come from an agent failure. No generated path answers a withdraw form, and no path has the client stop while a name is reserved. My three probes (stop at LawyerReview, OpenAccount and PayIn) pass, so the chart is right and only the paths are missing.",
+      "fix": "formalize3/compiler/routes.ts: generate withdraw routes for a `cancel` on a child, not only on the root: one per kind of step, and one on each side of a decision made after the cancel (here NameHeld)."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "A cancel can only lead to an end, so work the source asks for after it (invoice, release the name) has no place in the same process. The model wraps the whole file in a one-item spawn (SetUp, forEach [params.client]) and rebuilds the reason for the ending from files in shared data. That is where the first finding comes from.",
+      "fix": "formalize3/model.schema.json, compiler/model.ts and compiler/chart.ts: let `cancel` name a step to go to. Let `spawn.missing` name one event per child end. formalize3/writer/GUIDE.md: show both."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Every generated first intake that is filled in has the same two founders. The one wrong-form path never gets a right form: it is sent back three times (capital 999, then a founder line with no share) and the client stops. No path has one founder, or a form wrong once and then accepted. The notes in logs/compile.json show those paths were dropped (company-setup-check-intake-incorrect, company-setup-correct-intake-submitted). The one-founder articles-only branch is therefore untested. My probe (one founder, shares 90 then 100) ends `created`.",
+      "fix": "formalize3/compiler/artifacts.ts and simulate.ts: on a second visit to a correction form, answer with the values that make the decision pass instead of dropping the path. formalize3/compiler/routes.ts: vary the list's length where a brief or check branches on size()."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Where the expert's answers differ, the library keeps the writer's defaults: an unpaid founder stops the file at once (the expert: remind, then the partner decides); going on after a renewed reservation ran out returns straight to CorrectFile without securing the name again; a failed child ends the run (the expert: retry, tell the case manager).",
+      "fix": "Same as the two findings on the Answer call; then rerun this scenario."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "The compiler's engine steps have no goal: EndCouldNotWork, 2 and 3 say \"End the run as couldNotWork.\" with the outcome \"A step before is known to have had no result.\" CorrectFileLate's outcome is \"What holds when nobody answered CorrectFile is recorded.\" SetUp's outcome, from the model, is \"The file's result is in the shared data.\"",
+      "fix": "formalize3/compiler/model.ts, endAfter and settleDeadlines: name the step that stopped and the fact recorded. formalize3/writer/GUIDE.md: a spawn's outcome names what the child leaves."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Weak checks: `created` is AMBIGUOUS with four other paths (its route pins only the two parent hops), and paths-needed lists 37 of 62 crossings no path checks, among them beneficialOwnerPercent, proofMaxAgeMonths, change-requests.md and the lawyer's edited texts.",
+      "fix": "formalize3/compiler/artifacts.ts: pin the child's hops in the `created` path. formalize3/compiler/findings.ts: send NEEDED to the compiler, not to notes."
+    },
+    {
+      "target": "scenario",
+      "severity": "low",
+      "text": "The source puts no condition on the declaration of beneficial owners, only on whom it lists; expectations.md calls it conditional. The model always makes it and says so as an assumption. No point was taken.",
+      "fix": "evals/scenarios/s11-company-creation/expectations.md: accept either reading when it is stated."
+    }
+  ]
+}

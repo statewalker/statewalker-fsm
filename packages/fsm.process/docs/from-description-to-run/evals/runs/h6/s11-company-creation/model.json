@@ -1,0 +1,4915 @@
+{
+  "title": "Creating a client's company",
+  "roles": [
+    {
+      "id": "client",
+      "kind": "person",
+      "description": "The client who wants a company created.",
+      "src": "The client completes the intake form",
+      "starts": true
+    },
+    {
+      "id": "case manager",
+      "kind": "person",
+      "description": "Owns the file and deals with the registry, the banks and the authorities.",
+      "src": "The case manager owns the file"
+    },
+    {
+      "id": "founder",
+      "kind": "person",
+      "description": "A founder of the company.",
+      "src": "the founders (one to five"
+    },
+    {
+      "id": "compliance officer",
+      "kind": "person",
+      "description": "Checks the founders' identity.",
+      "src": "the compliance officer checks identity"
+    },
+    {
+      "id": "lawyer",
+      "kind": "person",
+      "description": "Reviews the company's documents.",
+      "src": "A lawyer reviews them"
+    },
+    {
+      "id": "partner",
+      "kind": "person",
+      "description": "The partner in charge.",
+      "src": "the partner in charge decides"
+    },
+    {
+      "id": "director",
+      "kind": "person",
+      "description": "The company's director.",
+      "src": "the director's declaration"
+    },
+    {
+      "id": "assistant",
+      "kind": "agent",
+      "description": "Prepares the list of licences, the documents and the calendar.",
+      "src": "An assistant prepares that list",
+      "tier": "normal",
+      "effort": "medium"
+    }
+  ],
+  "processes": [
+    {
+      "name": "CompanyCreation",
+      "description": "Create a client's private limited company, from the intake form to a company that can trade.",
+      "outcome": "company-file.md holds the client's company file when the company is created; else the client is declined in writing, or stopped and is invoiced, or the firm stopped the file.",
+      "src": "How our firm sets up a private limited company for a client",
+      "parameters": [
+        {
+          "name": "client",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The client's name.",
+          "src": "The client completes the intake form",
+          "example": "Ana Silva"
+        },
+        {
+          "name": "minimumCapital",
+          "schema": {
+            "type": "number"
+          },
+          "description": "The least capital, in euros, a company may have.",
+          "src": "the capital must be at least 1,000 euros",
+          "default": 1000
+        },
+        {
+          "name": "maximumFounders",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The most founders a company may have.",
+          "src": "the founders (one to five",
+          "default": 5
+        },
+        {
+          "name": "proofMaxAgeMonths",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "A proof of address must be less than this many months old.",
+          "src": "a proof of address less than three months old",
+          "default": 3
+        },
+        {
+          "name": "beneficialOwnerPercent",
+          "schema": {
+            "type": "number"
+          },
+          "description": "A founder with more than this share, in percent, is a beneficial owner.",
+          "src": "every founder with more than 25 percent",
+          "default": 25
+        },
+        {
+          "name": "articlesTemplate",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The firm's template of the articles of association.",
+          "src": "our template",
+          "example": "# Articles of association of <company name>\n\n## Name and address\n\n## Activity\n\n## Capital and shares\n\n## Director\n"
+        }
+      ],
+      "cells": [
+        {
+          "name": "ending",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "declined",
+              "abandoned",
+              "stopped"
+            ]
+          },
+          "description": "How the file ended without a company.",
+          "src": "The client can stop at any point"
+        },
+        {
+          "name": "reservedName",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The name still reserved when the file ended, or empty.",
+          "src": "release the reserved name"
+        },
+        {
+          "name": "invoice",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The invoice's reference, amount and work done.",
+          "src": "We then invoice the work done"
+        },
+        {
+          "name": "release",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The registry's reference of the name's release.",
+          "src": "release the reserved name"
+        },
+        {
+          "name": "reserved-name.md",
+          "kind": "file",
+          "description": "The name reserved when the file ended, or nothing.",
+          "src": "release the reserved name"
+        },
+        {
+          "name": "ending.md",
+          "kind": "file",
+          "description": "How the file ended.",
+          "src": "The client can stop at any point"
+        },
+        {
+          "name": "company-file.md",
+          "kind": "file",
+          "description": "The client's company file.",
+          "src": "the company file"
+        },
+        {
+          "name": "decline-letter.md",
+          "kind": "file",
+          "description": "The letter declining the client.",
+          "src": "in writing"
+        }
+      ],
+      "phases": [
+        {
+          "id": "Closing",
+          "description": "Settle a file that ended without a company: invoice the work done and release the reserved name when the client stopped.",
+          "outcome": "ending holds how the file ended; when the client stopped, invoice and release hold what was invoiced and released.",
+          "steps": [
+            "NoteEnding",
+            "Ending",
+            "Invoice",
+            "NameHeld",
+            "ReleaseName"
+          ],
+          "src": "We then invoice the work done and release the reserved name"
+        }
+      ],
+      "steps": [
+        {
+          "id": "SetUp",
+          "kind": "spawn",
+          "src": "The case manager owns the file",
+          "description": "Take the client's file through every stage, until the company is created or the file ends.",
+          "outcome": "The file's result is in the shared data.",
+          "reads": [
+            "client",
+            "minimumCapital",
+            "maximumFounders",
+            "proofMaxAgeMonths",
+            "beneficialOwnerPercent",
+            "articlesTemplate"
+          ],
+          "spawn": {
+            "process": "CompanySetup",
+            "forEach": "[params.client]",
+            "itemKey": "slug(item)",
+            "parameters": {
+              "client": "item",
+              "minimumCapital": "params.minimumCapital",
+              "maximumFounders": "params.maximumFounders",
+              "proofMaxAgeMonths": "params.proofMaxAgeMonths",
+              "beneficialOwnerPercent": "params.beneficialOwnerPercent",
+              "articlesTemplate": "params.articlesTemplate"
+            },
+            "join": {
+              "event": "companyCreated",
+              "description": "The client's file ended with a company that can trade.",
+              "ends": [
+                "created"
+              ]
+            },
+            "missing": {
+              "event": "noCompany",
+              "description": "The client's file ended without a company."
+            }
+          },
+          "next": {
+            "companyCreated": "HandOver",
+            "noCompany": "NoteEnding"
+          }
+        },
+        {
+          "id": "HandOver",
+          "kind": "write",
+          "src": "the client gets the company file",
+          "description": "Give the client the company file.",
+          "outcome": "company-file.md holds the client's company file.",
+          "reads": [],
+          "writes": [
+            "company-file.md"
+          ],
+          "files": [
+            {
+              "path": "company-file.md",
+              "content": "${(\"file/\" + slug(params.client) + \"/company-file.md\") in shared ? shared[(\"file/\" + slug(params.client) + \"/company-file.md\")] : \"\"}"
+            }
+          ],
+          "event": "created",
+          "eventDescription": "The handler wrote company-file.md.",
+          "next": {
+            "created": "created"
+          }
+        },
+        {
+          "id": "NoteEnding",
+          "kind": "write",
+          "src": "(engine) the file hands its ending back through the shared data",
+          "description": "Read how the file ended from the shared data.",
+          "outcome": "ending holds how the file ended, and reservedName the name still reserved.",
+          "reads": [
+            "ending.md?",
+            "reserved-name.md?"
+          ],
+          "writes": [
+            "ending",
+            "reservedName",
+            "ending.md",
+            "reserved-name.md"
+          ],
+          "files": [
+            {
+              "path": "ending.md",
+              "content": "${(\"file/\" + slug(params.client) + \"/decline-letter.md\") in shared ? \"declined\" : ((\"file/\" + slug(params.client) + \"/closing.md\") in shared ? \"abandoned\" : \"stopped\")}\n"
+            },
+            {
+              "path": "reserved-name.md",
+              "content": "${(\"file/\" + slug(params.client) + \"/reservation.md\") in shared ? shared[(\"file/\" + slug(params.client) + \"/reservation.md\")] : \"\"}"
+            }
+          ],
+          "set": {
+            "ending": "trim(files[\"ending.md\"])",
+            "reservedName": "trim(files[\"reserved-name.md\"])"
+          },
+          "event": "endingNoted",
+          "eventDescription": "The handler wrote ending.md.",
+          "next": {
+            "endingNoted": "Ending"
+          }
+        },
+        {
+          "id": "Ending",
+          "kind": "decision",
+          "src": "We then invoice the work done and release the reserved name",
+          "description": "Route by how the file ended.",
+          "outcome": "Whether the work done is invoiced is known: only when the client stopped.",
+          "reads": [
+            "ending"
+          ],
+          "branches": [
+            {
+              "event": "clientStopped",
+              "description": "The decision read a file the client stopped.",
+              "when": "vars.ending == \"stopped\"",
+              "example": {
+                "ending": "stopped"
+              }
+            },
+            {
+              "event": "clientDeclined",
+              "description": "The decision read a file the firm declined.",
+              "when": "vars.ending == \"declined\"",
+              "example": {
+                "ending": "declined"
+              }
+            },
+            {
+              "event": "abandoned",
+              "description": "The decision read a file the firm stopped.",
+              "when": "true",
+              "example": {
+                "ending": "abandoned"
+              }
+            }
+          ],
+          "next": {
+            "clientStopped": "Invoice",
+            "clientDeclined": "GiveLetter",
+            "abandoned": "abandoned"
+          }
+        },
+        {
+          "id": "GiveLetter",
+          "kind": "write",
+          "src": "we decline the client, in writing",
+          "description": "Give the client the letter declining them.",
+          "outcome": "decline-letter.md holds the letter, without the reason.",
+          "reads": [],
+          "writes": [
+            "decline-letter.md"
+          ],
+          "files": [
+            {
+              "path": "decline-letter.md",
+              "content": "${(\"file/\" + slug(params.client) + \"/decline-letter.md\") in shared ? shared[(\"file/\" + slug(params.client) + \"/decline-letter.md\")] : \"\"}"
+            }
+          ],
+          "event": "declined",
+          "eventDescription": "The handler wrote decline-letter.md.",
+          "next": {
+            "declined": "declined"
+          }
+        },
+        {
+          "id": "Invoice",
+          "kind": "form",
+          "role": "case manager",
+          "src": "We then invoice the work done",
+          "description": "Invoice the client for the work done.",
+          "outcome": "invoice holds the invoice's reference, amount and work done, or that none was made.",
+          "reads": [
+            "client"
+          ],
+          "writes": [
+            "invoice"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "${params.client} stopped the file. Invoice the work done so far.",
+            "fields": [
+              {
+                "name": "reference",
+                "type": "string",
+                "description": "The invoice's reference.",
+                "example": "INV-31"
+              },
+              {
+                "name": "amount",
+                "type": "number",
+                "description": "The amount, in euros.",
+                "minimum": 0,
+                "example": 450
+              },
+              {
+                "name": "work",
+                "type": "string",
+                "description": "The work it covers.",
+                "example": "Identity checks and name reservation"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "invoiced",
+              "description": "The case manager invoiced the work done.",
+              "require": [
+                "reference",
+                "work"
+              ],
+              "set": {
+                "invoice": "answer.reference + \": \" + string(answer.amount) + \" euros, \" + answer.work"
+              }
+            },
+            {
+              "event": "notInvoiced",
+              "description": "The case manager made no invoice.",
+              "declined": true,
+              "set": {
+                "invoice": "\"not invoiced\""
+              }
+            }
+          ],
+          "next": {
+            "invoiced": "NameHeld",
+            "notInvoiced": "NameHeld"
+          }
+        },
+        {
+          "id": "NameHeld",
+          "kind": "decision",
+          "src": "release the reserved name",
+          "description": "Route by whether a name is still reserved.",
+          "outcome": "Whether a name must be released is known: only when reservedName is not empty.",
+          "reads": [
+            "reservedName"
+          ],
+          "branches": [
+            {
+              "event": "nameHeld",
+              "description": "The decision read a name still reserved.",
+              "when": "vars.reservedName != \"\"",
+              "example": {
+                "reservedName": "Quay Bakery"
+              }
+            },
+            {
+              "event": "stopped",
+              "description": "The decision read no reserved name.",
+              "when": "true",
+              "example": {
+                "reservedName": ""
+              }
+            }
+          ],
+          "next": {
+            "nameHeld": "ReleaseName",
+            "stopped": "stopped"
+          }
+        },
+        {
+          "id": "ReleaseName",
+          "kind": "form",
+          "role": "case manager",
+          "src": "release the reserved name",
+          "description": "Release the reserved name at the registry.",
+          "outcome": "release holds the registry's reference of the release, or that it was not made.",
+          "reads": [
+            "reservedName"
+          ],
+          "writes": [
+            "release"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Release the name \"${vars.reservedName}\" at the registry.",
+            "fields": [
+              {
+                "name": "reference",
+                "type": "string",
+                "description": "The registry's reference of the release.",
+                "example": "REL-9"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "released",
+              "description": "The case manager released the name.",
+              "require": [
+                "reference"
+              ],
+              "set": {
+                "release": "answer.reference"
+              }
+            },
+            {
+              "event": "notReleased",
+              "description": "The case manager did not release the name.",
+              "declined": true,
+              "set": {
+                "release": "\"not released\""
+              }
+            }
+          ],
+          "next": {
+            "released": "stopped",
+            "notReleased": "stopped"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "created",
+          "description": "company-file.md holds the company file, and the company can trade.",
+          "success": true,
+          "src": "When everything is done",
+          "outputs": [
+            "company-file.md"
+          ]
+        },
+        {
+          "event": "declined",
+          "description": "The firm declined the client in writing.",
+          "success": false,
+          "src": "we decline the client, in writing",
+          "outputs": [
+            "decline-letter.md"
+          ]
+        },
+        {
+          "event": "stopped",
+          "description": "The client stopped the file before the registration was filed.",
+          "success": false,
+          "src": "The client can stop at any point before the registration is filed",
+          "outputs": [
+            "invoice"
+          ]
+        },
+        {
+          "event": "abandoned",
+          "description": "The firm stopped the file.",
+          "success": false,
+          "src": "or to stop",
+          "outputs": []
+        }
+      ],
+      "exports": [
+        {
+          "name": "company-file.md",
+          "src": "the client gets the company file"
+        },
+        {
+          "name": "decline-letter.md",
+          "src": "in writing"
+        },
+        {
+          "name": "invoice",
+          "src": "We then invoice the work done"
+        }
+      ]
+    },
+    {
+      "name": "CompanySetup",
+      "description": "Take the client's file from the intake form to the company file.",
+      "outcome": "The shared data holds company-file.md when the company can trade, decline-letter.md when the client is declined, closing.md when the firm stopped the file, and none of them when the client stopped.",
+      "src": "from the first meeting to a company that can trade",
+      "parameters": [
+        {
+          "name": "client",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The client's name.",
+          "src": "The client completes the intake form",
+          "example": "Ana Silva"
+        },
+        {
+          "name": "minimumCapital",
+          "schema": {
+            "type": "number"
+          },
+          "description": "The least capital, in euros, a company may have.",
+          "src": "the capital must be at least 1,000 euros",
+          "default": 1000
+        },
+        {
+          "name": "maximumFounders",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The most founders a company may have.",
+          "src": "the founders (one to five",
+          "default": 5
+        },
+        {
+          "name": "proofMaxAgeMonths",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "A proof of address must be less than this many months old.",
+          "src": "a proof of address less than three months old",
+          "default": 3
+        },
+        {
+          "name": "beneficialOwnerPercent",
+          "schema": {
+            "type": "number"
+          },
+          "description": "A founder with more than this share, in percent, is a beneficial owner.",
+          "src": "every founder with more than 25 percent",
+          "default": 25
+        },
+        {
+          "name": "articlesTemplate",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The firm's template of the articles of association.",
+          "src": "our template",
+          "example": "# Articles of association of <company name>\n\n## Name and address\n\n## Activity\n\n## Capital and shares\n\n## Director\n"
+        }
+      ],
+      "cells": [
+        {
+          "name": "activity",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the company will do.",
+          "src": "the activity"
+        },
+        {
+          "name": "sector",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "food",
+              "transport",
+              "finance",
+              "health",
+              "construction",
+              "other"
+            ]
+          },
+          "description": "The activity's sector.",
+          "src": "food, transport, finance, health, construction"
+        },
+        {
+          "name": "foundersText",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The founders as the client typed them, one per line.",
+          "src": "the founders"
+        },
+        {
+          "name": "founders",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "address",
+                "nationality",
+                "share"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "address": {
+                  "type": "string"
+                },
+                "nationality": {
+                  "type": "string"
+                },
+                "share": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "description": "The founders, each with their share in percent.",
+          "src": "each with name, address, nationality and share in percent",
+          "example": [
+            {
+              "id": "ana-silva",
+              "name": "Ana Silva",
+              "address": "1 Quay Street, Porto",
+              "nationality": "Portuguese",
+              "share": 60
+            },
+            {
+              "id": "ben-moreau",
+              "name": "Ben Moreau",
+              "address": "2 Hill Road, Lyon",
+              "nationality": "French",
+              "share": 40
+            }
+          ]
+        },
+        {
+          "name": "capital",
+          "kind": "var",
+          "schema": {
+            "type": "number"
+          },
+          "description": "The capital, in euros.",
+          "src": "the capital",
+          "example": 5000
+        },
+        {
+          "name": "registeredAddress",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The registered address.",
+          "src": "the registered address"
+        },
+        {
+          "name": "director",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The director's name.",
+          "src": "the director"
+        },
+        {
+          "name": "directorPaid",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether the director is paid.",
+          "src": "the director is paid"
+        },
+        {
+          "name": "employs",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether the company will employ people.",
+          "src": "the company will employ people"
+        },
+        {
+          "name": "names",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The proposed names not yet tried, in order of preference.",
+          "src": "three company names in order of preference",
+          "example": [
+            "Quay Bakery",
+            "Harbour Bread",
+            "Porto Crust"
+          ]
+        },
+        {
+          "name": "intakeProblems",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What is wrong in the intake form.",
+          "src": "with what is wrong"
+        },
+        {
+          "name": "licences",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "authority",
+                "needed"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "authority": {
+                  "type": "string"
+                },
+                "needed": {
+                  "type": "string",
+                  "enum": [
+                    "before registration",
+                    "before trading"
+                  ]
+                }
+              }
+            }
+          },
+          "description": "The licences needed, each with its authority and when it is needed; empty when none.",
+          "src": "the licences needed before trading",
+          "example": [
+            {
+              "name": "Food business permit",
+              "authority": "Food Safety Authority",
+              "needed": "before trading"
+            },
+            {
+              "name": "Premises permit",
+              "authority": "City Council",
+              "needed": "before registration"
+            }
+          ]
+        },
+        {
+          "name": "licenceVerdict",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject",
+              "unanswered"
+            ]
+          },
+          "description": "The case manager's verdict on the list.",
+          "src": "corrects or approves it"
+        },
+        {
+          "name": "licenceCorrections",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the case manager corrects in the list.",
+          "src": "corrects or approves it"
+        },
+        {
+          "name": "nameAnswer",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "free",
+              "taken",
+              "unanswered"
+            ]
+          },
+          "description": "The registry's last answer on a name.",
+          "src": "whether the first name is free"
+        },
+        {
+          "name": "companyName",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The reserved name.",
+          "src": "A free name is reserved"
+        },
+        {
+          "name": "reservationState",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "runs",
+              "over",
+              "unanswered"
+            ]
+          },
+          "description": "Whether the reservation still runs, as last checked.",
+          "src": "if the company is not registered by then"
+        },
+        {
+          "name": "reservedUntil",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The last day of the reservation.",
+          "src": "reserved for 30 days"
+        },
+        {
+          "name": "renewed",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether the reservation was renewed.",
+          "src": "renewed once"
+        },
+        {
+          "name": "articles.md",
+          "kind": "file",
+          "description": "The articles of association.",
+          "src": "the articles of association"
+        },
+        {
+          "name": "shareholders-agreement.md",
+          "kind": "file",
+          "description": "The shareholders' agreement, with two or more founders.",
+          "src": "the shareholders' agreement when there are two or more founders"
+        },
+        {
+          "name": "lawyerVerdict",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject",
+              "unanswered"
+            ]
+          },
+          "description": "The lawyer's verdict.",
+          "src": "approves or returns them"
+        },
+        {
+          "name": "lawyerComments",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The lawyer's comments.",
+          "src": "with comments"
+        },
+        {
+          "name": "lawyerRounds",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The rounds of comments so far.",
+          "src": "for at most three rounds"
+        },
+        {
+          "name": "articlesText",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The articles as the lawyer edited them.",
+          "src": "the lawyer edits them directly"
+        },
+        {
+          "name": "agreementText",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The agreement as the lawyer edited it.",
+          "src": "the lawyer edits them directly"
+        },
+        {
+          "name": "change-requests.md",
+          "kind": "file",
+          "description": "The changes the founders want.",
+          "src": "A founder who wants a change says what"
+        },
+        {
+          "name": "bank",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The bank or payment institution holding the capital account.",
+          "src": "The capital account is opened at the bank"
+        },
+        {
+          "name": "bankAnswer",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "opened",
+              "refused",
+              "unanswered"
+            ]
+          },
+          "description": "The last answer to the request for an account.",
+          "src": "If the bank refuses the account"
+        },
+        {
+          "name": "bankDecision",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "goOn",
+              "stop",
+              "unanswered"
+            ]
+          },
+          "description": "The partner's decision once both banks refused.",
+          "src": "the partner in charge decides"
+        },
+        {
+          "name": "certificate",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The certificate of deposit's reference.",
+          "src": "a certificate of deposit"
+        },
+        {
+          "name": "depositedAmount",
+          "kind": "var",
+          "schema": {
+            "type": "number"
+          },
+          "description": "The amount deposited, in euros.",
+          "src": "the whole capital is there"
+        },
+        {
+          "name": "firstLicences",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The references of the licences granted before registration.",
+          "src": "needed before registration"
+        },
+        {
+          "name": "declaration",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The director's declaration.",
+          "src": "the director's declaration"
+        },
+        {
+          "name": "filing",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The registry's reference of the filing.",
+          "src": "We file the registration"
+        },
+        {
+          "name": "registryAnswer",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "registered",
+              "returned",
+              "unanswered"
+            ]
+          },
+          "description": "The registry's last answer.",
+          "src": "The registry registers the company, or returns the file"
+        },
+        {
+          "name": "registrationNumber",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The company's registration number.",
+          "src": "registration number"
+        },
+        {
+          "name": "remarks",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The registry's remarks.",
+          "src": "with remarks"
+        },
+        {
+          "name": "fileReturns",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "How often the registry returned the file.",
+          "src": "returned twice"
+        },
+        {
+          "name": "correction",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What was corrected in the returned file.",
+          "src": "Remarks are corrected"
+        },
+        {
+          "name": "returnDecision",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "goOn",
+              "stop",
+              "unanswered"
+            ]
+          },
+          "description": "The partner's decision on a file held up at the registry.",
+          "src": "goes to the partner"
+        },
+        {
+          "name": "registrations",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "details"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "details": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "description": "The registrations that follow the company's.",
+          "src": "three things are done in parallel",
+          "example": [
+            {
+              "id": "tax",
+              "title": "Tax registration",
+              "details": "Register the company for tax."
+            },
+            {
+              "id": "owners",
+              "title": "Declaration of beneficial owners",
+              "details": "Declare: Ana Silva (60 percent), Ben Moreau (40 percent)"
+            }
+          ]
+        },
+        {
+          "name": "tradingLicences",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The references of the licences granted before trading.",
+          "src": "any licence needed before trading has been granted"
+        },
+        {
+          "name": "calendar.md",
+          "kind": "file",
+          "description": "The calendar of the first year's obligations.",
+          "src": "a calendar of the first year's obligations"
+        },
+        {
+          "name": "calendarVerdict",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject",
+              "unanswered"
+            ]
+          },
+          "description": "The case manager's verdict on the calendar.",
+          "src": "The case manager reviews the calendar"
+        },
+        {
+          "name": "calendarComments",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The case manager's comments on the calendar.",
+          "src": "The case manager reviews the calendar"
+        }
+      ],
+      "phases": [
+        {
+          "id": "IntakeForm",
+          "description": "Take the client's intake form until it keeps every rule.",
+          "outcome": "The intake cells hold a form keeping every rule.",
+          "steps": [
+            "Intake",
+            "CheckIntake",
+            "CorrectIntake"
+          ],
+          "src": "The client completes the intake form"
+        },
+        {
+          "id": "Licensing",
+          "description": "List the licences the regulated activity needs, until the case manager approves the list.",
+          "outcome": "licences holds the approved list.",
+          "steps": [
+            "ListLicences",
+            "ReviewLicences"
+          ],
+          "src": "the case manager lists the licences needed before trading"
+        },
+        {
+          "id": "CompanyName",
+          "description": "Find a name the registry has free, and reserve it.",
+          "outcome": "companyName holds the reserved name, and reservedUntil the end of its reservation.",
+          "steps": [
+            "AskRegistry",
+            "NamesLeft",
+            "ProposeNames",
+            "NoteReservation"
+          ],
+          "src": "We ask the registry whether the first name is free"
+        },
+        {
+          "id": "Documents",
+          "description": "Draft, review and sign the company's documents.",
+          "outcome": "articles.md and shareholders-agreement.md hold the documents every founder signed.",
+          "steps": [
+            "DraftDocuments",
+            "LawyerReview",
+            "LawyerEdit",
+            "SaveEdit",
+            "Signatures",
+            "GatherChanges"
+          ],
+          "src": "The assistant drafts the articles of association"
+        },
+        {
+          "id": "Deposit",
+          "description": "Open the capital account and have the capital paid in and certified.",
+          "outcome": "certificate holds the certificate of deposit for the whole capital.",
+          "steps": [
+            "OpenAccount",
+            "SecondBank",
+            "PartnerBank",
+            "OnlineAccount",
+            "PayIn",
+            "Certificate"
+          ],
+          "src": "The capital account is opened at the bank"
+        },
+        {
+          "id": "Registration",
+          "description": "File the registration and correct it until the registry registers the company.",
+          "outcome": "registrationNumber holds the company's number.",
+          "steps": [
+            "DirectorDeclaration",
+            "Reservation",
+            "Renew",
+            "FileRegistration",
+            "RegistryAnswer",
+            "ReservationAfterReturn",
+            "RenewAfterReturn",
+            "CorrectFile",
+            "PartnerReturned"
+          ],
+          "src": "We file the registration"
+        },
+        {
+          "id": "Calendar",
+          "description": "Prepare the calendar of the first year's obligations until the case manager approves it.",
+          "outcome": "calendar.md holds the approved calendar.",
+          "steps": [
+            "DraftCalendar",
+            "ReviewCalendar"
+          ],
+          "src": "a calendar of the first year's obligations"
+        }
+      ],
+      "steps": [
+        {
+          "id": "Intake",
+          "kind": "form",
+          "role": "client",
+          "src": "The client completes the intake form",
+          "description": "Complete the intake form.",
+          "outcome": "activity, sector, founders, capital, registeredAddress, director, directorPaid, employs and names hold the client's answers.",
+          "reads": [],
+          "writes": [
+            "activity",
+            "sector",
+            "foundersText",
+            "founders",
+            "capital",
+            "registeredAddress",
+            "director",
+            "directorPaid",
+            "employs",
+            "names",
+            "licences"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Tell us about the company you want to create.",
+            "fields": [
+              {
+                "name": "activity",
+                "type": "string",
+                "description": "What the company will do.",
+                "example": "A neighbourhood bakery selling bread and pastries"
+              },
+              {
+                "name": "sector",
+                "type": "string",
+                "description": "The activity's sector; other when it is none of the regulated ones.",
+                "enum": [
+                  "food",
+                  "transport",
+                  "finance",
+                  "health",
+                  "construction",
+                  "other"
+                ]
+              },
+              {
+                "name": "founders",
+                "type": "string",
+                "description": "The founders, one to five, one per line: name; address; nationality; share in percent.",
+                "example": "Ana Silva; 1 Quay Street, Porto; Portuguese; 60\nBen Moreau; 2 Hill Road, Lyon; French; 40"
+              },
+              {
+                "name": "capital",
+                "type": "number",
+                "description": "The capital, in euros.",
+                "example": 5000
+              },
+              {
+                "name": "registeredAddress",
+                "type": "string",
+                "description": "The company's registered address.",
+                "example": "3 Market Square, Porto"
+              },
+              {
+                "name": "director",
+                "type": "string",
+                "description": "The director's name.",
+                "example": "Ana Silva"
+              },
+              {
+                "name": "directorPaid",
+                "type": "boolean",
+                "description": "Will the director be paid?",
+                "example": true
+              },
+              {
+                "name": "employs",
+                "type": "boolean",
+                "description": "Will the company employ people?",
+                "example": true
+              },
+              {
+                "name": "name1",
+                "type": "string",
+                "description": "The company name you prefer.",
+                "example": "Quay Bakery"
+              },
+              {
+                "name": "name2",
+                "type": "string",
+                "description": "Your second choice.",
+                "example": "Harbour Bread"
+              },
+              {
+                "name": "name3",
+                "type": "string",
+                "description": "Your third choice.",
+                "example": "Porto Crust"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "submitted",
+              "description": "The client submitted the intake form.",
+              "require": [
+                "activity",
+                "founders",
+                "registeredAddress",
+                "director",
+                "name1",
+                "name2",
+                "name3"
+              ],
+              "message": "Fill in every field of the form.",
+              "set": {
+                "activity": "trim(answer.activity)",
+                "sector": "answer.sector",
+                "foundersText": "answer.founders",
+                "founders": "answer.founders.split(\"\\n\").filter(l, trim(l) != \"\").map(l, {\"id\": slug((size(l.split(\";\")) > 0 ? trim(l.split(\";\")[0]) : \"\")), \"name\": (size(l.split(\";\")) > 0 ? trim(l.split(\";\")[0]) : \"\"), \"address\": (size(l.split(\";\")) > 1 ? trim(l.split(\";\")[1]) : \"\"), \"nationality\": (size(l.split(\";\")) > 2 ? trim(l.split(\";\")[2]) : \"\"), \"share\": (size(l.split(\";\")) > 3 ? trim(l.split(\";\")[3]) : \"\").matches(\"^[0-9]+([.][0-9]+)?$\") ? double((size(l.split(\";\")) > 3 ? trim(l.split(\";\")[3]) : \"\")) : 0.0})",
+                "capital": "answer.capital",
+                "registeredAddress": "trim(answer.registeredAddress)",
+                "director": "trim(answer.director)",
+                "directorPaid": "answer.directorPaid",
+                "employs": "answer.employs",
+                "names": "[trim(answer.name1), trim(answer.name2), trim(answer.name3)]",
+                "licences": "[]"
+              }
+            },
+            {
+              "event": "stopped",
+              "description": "The client stopped the file.",
+              "declined": true
+            }
+          ],
+          "next": {
+            "submitted": "CheckIntake",
+            "stopped": "stopped"
+          },
+          "enters": {
+            "stopped": "file.stopped"
+          }
+        },
+        {
+          "id": "CheckIntake",
+          "kind": "decision",
+          "src": "The shares must add up to 100 and the capital must be at least 1,000 euros",
+          "description": "Check the founders, the shares and the capital.",
+          "outcome": "Whether the form can be worked on is known: one to maximumFounders founders fully described, shares adding up to 100, capital of at least minimumCapital; intakeProblems says what is wrong.",
+          "reads": [
+            "founders",
+            "capital"
+          ],
+          "writes": [
+            "intakeProblems"
+          ],
+          "branches": [
+            {
+              "event": "incorrect",
+              "description": "The decision read an intake form breaking a rule.",
+              "when": "(size(vars.founders) < 1 || size(vars.founders) > params.maximumFounders) || vars.founders.exists(f, f.name == \"\" || f.address == \"\" || f.nationality == \"\" || f.share <= 0.0) || vars.founders.exists(f, size(vars.founders.filter(g, g.id == f.id)) > 1) || (((size(vars.founders) > 0 ? double(vars.founders[0].share) : 0.0) + (size(vars.founders) > 1 ? double(vars.founders[1].share) : 0.0) + (size(vars.founders) > 2 ? double(vars.founders[2].share) : 0.0) + (size(vars.founders) > 3 ? double(vars.founders[3].share) : 0.0) + (size(vars.founders) > 4 ? double(vars.founders[4].share) : 0.0)) < 99.99 || ((size(vars.founders) > 0 ? double(vars.founders[0].share) : 0.0) + (size(vars.founders) > 1 ? double(vars.founders[1].share) : 0.0) + (size(vars.founders) > 2 ? double(vars.founders[2].share) : 0.0) + (size(vars.founders) > 3 ? double(vars.founders[3].share) : 0.0) + (size(vars.founders) > 4 ? double(vars.founders[4].share) : 0.0)) > 100.01) || vars.capital < params.minimumCapital",
+              "example": {
+                "founders": [
+                  {
+                    "id": "ana-silva",
+                    "name": "Ana Silva",
+                    "address": "1 Quay Street, Porto",
+                    "nationality": "Portuguese",
+                    "share": 60
+                  },
+                  {
+                    "id": "ben-moreau",
+                    "name": "Ben Moreau",
+                    "address": "2 Hill Road, Lyon",
+                    "nationality": "French",
+                    "share": 40
+                  }
+                ],
+                "capital": 999
+              },
+              "set": {
+                "intakeProblems": "join([(size(vars.founders) < 1 || size(vars.founders) > params.maximumFounders) ? \"Name one to \" + string(params.maximumFounders) + \" founders.\" : \"\", vars.founders.exists(f, f.name == \"\" || f.address == \"\" || f.nationality == \"\" || f.share <= 0.0) ? \"Give each founder on a line of their own: name; address; nationality; share in percent.\" : \"\", vars.founders.exists(f, size(vars.founders.filter(g, g.id == f.id)) > 1) ? \"Two founders have the same name: tell them apart.\" : \"\", (((size(vars.founders) > 0 ? double(vars.founders[0].share) : 0.0) + (size(vars.founders) > 1 ? double(vars.founders[1].share) : 0.0) + (size(vars.founders) > 2 ? double(vars.founders[2].share) : 0.0) + (size(vars.founders) > 3 ? double(vars.founders[3].share) : 0.0) + (size(vars.founders) > 4 ? double(vars.founders[4].share) : 0.0)) < 99.99 || ((size(vars.founders) > 0 ? double(vars.founders[0].share) : 0.0) + (size(vars.founders) > 1 ? double(vars.founders[1].share) : 0.0) + (size(vars.founders) > 2 ? double(vars.founders[2].share) : 0.0) + (size(vars.founders) > 3 ? double(vars.founders[3].share) : 0.0) + (size(vars.founders) > 4 ? double(vars.founders[4].share) : 0.0)) > 100.01) ? \"The shares must add up to 100.\" : \"\", vars.capital < params.minimumCapital ? \"The capital must be at least \" + string(params.minimumCapital) + \" euros.\" : \"\"].filter(p, p != \"\"), \"\\n\")"
+              },
+              "reason": "join([(size(vars.founders) < 1 || size(vars.founders) > params.maximumFounders) ? \"Name one to \" + string(params.maximumFounders) + \" founders.\" : \"\", vars.founders.exists(f, f.name == \"\" || f.address == \"\" || f.nationality == \"\" || f.share <= 0.0) ? \"Give each founder on a line of their own: name; address; nationality; share in percent.\" : \"\", vars.founders.exists(f, size(vars.founders.filter(g, g.id == f.id)) > 1) ? \"Two founders have the same name: tell them apart.\" : \"\", (((size(vars.founders) > 0 ? double(vars.founders[0].share) : 0.0) + (size(vars.founders) > 1 ? double(vars.founders[1].share) : 0.0) + (size(vars.founders) > 2 ? double(vars.founders[2].share) : 0.0) + (size(vars.founders) > 3 ? double(vars.founders[3].share) : 0.0) + (size(vars.founders) > 4 ? double(vars.founders[4].share) : 0.0)) < 99.99 || ((size(vars.founders) > 0 ? double(vars.founders[0].share) : 0.0) + (size(vars.founders) > 1 ? double(vars.founders[1].share) : 0.0) + (size(vars.founders) > 2 ? double(vars.founders[2].share) : 0.0) + (size(vars.founders) > 3 ? double(vars.founders[3].share) : 0.0) + (size(vars.founders) > 4 ? double(vars.founders[4].share) : 0.0)) > 100.01) ? \"The shares must add up to 100.\" : \"\", vars.capital < params.minimumCapital ? \"The capital must be at least \" + string(params.minimumCapital) + \" euros.\" : \"\"].filter(p, p != \"\"), \"\\n\")"
+            },
+            {
+              "event": "correct",
+              "description": "The decision read an intake form keeping every rule.",
+              "when": "true",
+              "example": {
+                "founders": [
+                  {
+                    "id": "ana-silva",
+                    "name": "Ana Silva",
+                    "address": "1 Quay Street, Porto",
+                    "nationality": "Portuguese",
+                    "share": 60
+                  },
+                  {
+                    "id": "ben-moreau",
+                    "name": "Ben Moreau",
+                    "address": "2 Hill Road, Lyon",
+                    "nationality": "French",
+                    "share": 40
+                  }
+                ],
+                "capital": 1000
+              },
+              "set": {
+                "intakeProblems": "\"\""
+              }
+            }
+          ],
+          "next": {
+            "incorrect": "CorrectIntake",
+            "correct": "Identity"
+          }
+        },
+        {
+          "id": "CorrectIntake",
+          "kind": "form",
+          "role": "client",
+          "src": "otherwise the form goes back to the client with what is wrong",
+          "description": "Correct what is wrong in the intake form.",
+          "outcome": "activity, sector, founders, capital, registeredAddress, director, directorPaid, employs and names hold the corrected answers.",
+          "reads": [
+            "intakeProblems",
+            "activity",
+            "sector",
+            "foundersText",
+            "capital",
+            "registeredAddress",
+            "director",
+            "directorPaid",
+            "employs",
+            "names"
+          ],
+          "writes": [
+            "activity",
+            "sector",
+            "foundersText",
+            "founders",
+            "capital",
+            "registeredAddress",
+            "director",
+            "directorPaid",
+            "employs",
+            "names",
+            "licences"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "The intake form needs correcting:\n\n${vars.intakeProblems}",
+            "fields": [
+              {
+                "name": "activity",
+                "type": "string",
+                "description": "What the company will do.",
+                "example": "A neighbourhood bakery selling bread and pastries"
+              },
+              {
+                "name": "sector",
+                "type": "string",
+                "description": "The activity's sector; other when it is none of the regulated ones.",
+                "enum": [
+                  "food",
+                  "transport",
+                  "finance",
+                  "health",
+                  "construction",
+                  "other"
+                ]
+              },
+              {
+                "name": "founders",
+                "type": "string",
+                "description": "The founders, one to five, one per line: name; address; nationality; share in percent.",
+                "example": "Ana Silva; 1 Quay Street, Porto; Portuguese; 60\nBen Moreau; 2 Hill Road, Lyon; French; 40"
+              },
+              {
+                "name": "capital",
+                "type": "number",
+                "description": "The capital, in euros.",
+                "example": 5000
+              },
+              {
+                "name": "registeredAddress",
+                "type": "string",
+                "description": "The company's registered address.",
+                "example": "3 Market Square, Porto"
+              },
+              {
+                "name": "director",
+                "type": "string",
+                "description": "The director's name.",
+                "example": "Ana Silva"
+              },
+              {
+                "name": "directorPaid",
+                "type": "boolean",
+                "description": "Will the director be paid?",
+                "example": true
+              },
+              {
+                "name": "employs",
+                "type": "boolean",
+                "description": "Will the company employ people?",
+                "example": true
+              },
+              {
+                "name": "name1",
+                "type": "string",
+                "description": "The company name you prefer.",
+                "example": "Quay Bakery"
+              },
+              {
+                "name": "name2",
+                "type": "string",
+                "description": "Your second choice.",
+                "example": "Harbour Bread"
+              },
+              {
+                "name": "name3",
+                "type": "string",
+                "description": "Your third choice.",
+                "example": "Porto Crust"
+              }
+            ],
+            "defaults": {
+              "activity": "vars.activity",
+              "sector": "vars.sector",
+              "founders": "vars.foundersText",
+              "capital": "vars.capital",
+              "registeredAddress": "vars.registeredAddress",
+              "director": "vars.director",
+              "directorPaid": "vars.directorPaid",
+              "employs": "vars.employs",
+              "name1": "vars.names[0]",
+              "name2": "vars.names[1]",
+              "name3": "vars.names[2]"
+            }
+          },
+          "answers": [
+            {
+              "event": "submitted",
+              "description": "The client submitted the intake form.",
+              "require": [
+                "activity",
+                "founders",
+                "registeredAddress",
+                "director",
+                "name1",
+                "name2",
+                "name3"
+              ],
+              "message": "Fill in every field of the form.",
+              "set": {
+                "activity": "trim(answer.activity)",
+                "sector": "answer.sector",
+                "foundersText": "answer.founders",
+                "founders": "answer.founders.split(\"\\n\").filter(l, trim(l) != \"\").map(l, {\"id\": slug((size(l.split(\";\")) > 0 ? trim(l.split(\";\")[0]) : \"\")), \"name\": (size(l.split(\";\")) > 0 ? trim(l.split(\";\")[0]) : \"\"), \"address\": (size(l.split(\";\")) > 1 ? trim(l.split(\";\")[1]) : \"\"), \"nationality\": (size(l.split(\";\")) > 2 ? trim(l.split(\";\")[2]) : \"\"), \"share\": (size(l.split(\";\")) > 3 ? trim(l.split(\";\")[3]) : \"\").matches(\"^[0-9]+([.][0-9]+)?$\") ? double((size(l.split(\";\")) > 3 ? trim(l.split(\";\")[3]) : \"\")) : 0.0})",
+                "capital": "answer.capital",
+                "registeredAddress": "trim(answer.registeredAddress)",
+                "director": "trim(answer.director)",
+                "directorPaid": "answer.directorPaid",
+                "employs": "answer.employs",
+                "names": "[trim(answer.name1), trim(answer.name2), trim(answer.name3)]",
+                "licences": "[]"
+              }
+            },
+            {
+              "event": "stopped",
+              "description": "The client stopped the file.",
+              "declined": true
+            }
+          ],
+          "next": {
+            "submitted": "CheckIntake",
+            "stopped": "stopped"
+          },
+          "enters": {
+            "stopped": "file.stopped"
+          }
+        },
+        {
+          "id": "Identity",
+          "kind": "spawn",
+          "src": "For each founder, the compliance officer checks identity",
+          "description": "Have each founder's identity checked, independently of the others.",
+          "outcome": "Every founder is cleared, or the file is to be declined.",
+          "reads": [
+            "founders"
+          ],
+          "spawn": {
+            "process": "FounderIdentity",
+            "forEach": "vars.founders",
+            "itemKey": "item.id",
+            "parameters": {
+              "id": "item.id",
+              "name": "item.name",
+              "address": "item.address",
+              "nationality": "item.nationality",
+              "proofMaxAgeMonths": "params.proofMaxAgeMonths"
+            },
+            "join": {
+              "event": "allCleared",
+              "description": "Every founder was cleared.",
+              "ends": [
+                "cleared"
+              ]
+            },
+            "missing": {
+              "event": "founderRefused",
+              "description": "A founder was not cleared."
+            }
+          },
+          "next": {
+            "allCleared": "Regulated",
+            "founderRefused": "DeclineLetter"
+          },
+          "enters": {
+            "allCleared": "file.cleared"
+          }
+        },
+        {
+          "id": "DeclineLetter",
+          "kind": "write",
+          "src": "we decline the client, in writing, without giving the reason",
+          "description": "Write the letter declining the client, without the reason.",
+          "outcome": "file/<client>/decline-letter.md in the shared data declines the client and gives no reason.",
+          "reads": [],
+          "files": [
+            {
+              "path": "file/${slug(params.client)}/decline-letter.md",
+              "shared": true,
+              "content": "Dear ${params.client},\n\nWe are sorry to tell you that we cannot take on the creation of your company. We have closed your file.\n\nYours sincerely\n"
+            }
+          ],
+          "event": "declined",
+          "eventDescription": "The handler wrote the decline letter.",
+          "next": {
+            "declined": "declined"
+          },
+          "enters": {
+            "declined": "file.declined"
+          }
+        },
+        {
+          "id": "Regulated",
+          "kind": "decision",
+          "src": "If the activity is regulated (food, transport, finance, health, construction)",
+          "description": "Route the file by the activity's sector.",
+          "outcome": "Whether licences must be listed is known: only for food, transport, finance, health and construction.",
+          "reads": [
+            "sector"
+          ],
+          "branches": [
+            {
+              "event": "regulated",
+              "description": "The decision read a regulated sector.",
+              "when": "vars.sector in [\"food\", \"transport\", \"finance\", \"health\", \"construction\"]",
+              "example": {
+                "sector": "food"
+              }
+            },
+            {
+              "event": "unregulated",
+              "description": "The decision read a sector that is not regulated.",
+              "when": "true",
+              "example": {
+                "sector": "other"
+              }
+            }
+          ],
+          "next": {
+            "regulated": "ListLicences",
+            "unregulated": "AskRegistry"
+          }
+        },
+        {
+          "id": "ListLicences",
+          "kind": "agent",
+          "role": "assistant",
+          "src": "An assistant prepares that list from the activity's description",
+          "description": "List the licences the activity needs before trading, or correct the list from the case manager's corrections.",
+          "outcome": "licences holds each licence with its authority and whether it is needed before registration or only before trading.",
+          "reads": [
+            "activity",
+            "sector",
+            "registeredAddress",
+            "licenceCorrections?",
+            "licences?"
+          ],
+          "writes": [
+            "licences"
+          ],
+          "brief": "From the activity's description, list the licences the company needs before it can trade. Give each licence its name, the authority that issues it, and needed: `before registration` when the company cannot be registered without it, else `before trading`. When licenceCorrections is set, correct the present list as it says and keep the rest.",
+          "outcomes": [
+            {
+              "event": "listed",
+              "description": "The assistant's list passed the check.",
+              "requires": [
+                "licences"
+              ],
+              "check": "size(outputs.licences) > 0 && outputs.licences.all(l, trim(l.name) != \"\" && trim(l.authority) != \"\" && l.needed in [\"before registration\", \"before trading\"])",
+              "message": "Give at least one licence, each with a name, an authority, and needed: before registration or before trading.",
+              "example": {
+                "licences": [
+                  {
+                    "name": "Food business permit",
+                    "authority": "Food Safety Authority",
+                    "needed": "before trading"
+                  },
+                  {
+                    "name": "Premises permit",
+                    "authority": "City Council",
+                    "needed": "before registration"
+                  }
+                ]
+              },
+              "counterExample": {
+                "licences": [
+                  {
+                    "name": "Food business permit",
+                    "authority": "",
+                    "needed": "before trading"
+                  }
+                ]
+              }
+            }
+          ],
+          "next": {
+            "listed": "ReviewLicences"
+          }
+        },
+        {
+          "id": "ReviewLicences",
+          "kind": "form",
+          "role": "case manager",
+          "src": "the case manager corrects or approves it",
+          "description": "Approve the list of licences, or say what to correct.",
+          "outcome": "licenceVerdict holds what the case manager decided, and licenceCorrections what to correct.",
+          "reads": [
+            "activity",
+            "licences"
+          ],
+          "writes": [
+            "licenceVerdict",
+            "licenceCorrections"
+          ],
+          "form": {
+            "kind": "approval",
+            "message": "Licences needed for \"${vars.activity}\":\n\n${join(vars.licences.map(l, \"- \" + l.name + \" (\" + l.authority + \"), needed \" + l.needed), \"\\n\")}\n\nApprove the list, or reject it with your corrections in the comment."
+          },
+          "answers": [
+            {
+              "event": "licencesApproved",
+              "description": "The case manager approved the list of licences.",
+              "when": {
+                "decision": "approve"
+              },
+              "set": {
+                "licenceVerdict": "answer.decision",
+                "licenceCorrections": "\"\""
+              }
+            },
+            {
+              "event": "licencesCorrected",
+              "description": "The case manager corrected the list of licences.",
+              "when": {
+                "decision": "reject"
+              },
+              "require": [
+                "comment"
+              ],
+              "message": "Write what to correct in the list.",
+              "set": {
+                "licenceVerdict": "answer.decision",
+                "licenceCorrections": "answer.comment"
+              },
+              "reason": "answer.comment"
+            },
+            {
+              "event": "givenUp",
+              "description": "The case manager gave up the file.",
+              "declined": true,
+              "set": {
+                "licenceVerdict": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "licencesApproved": "AskRegistry",
+            "licencesCorrected": "ListLicences",
+            "givenUp": "CloseFile"
+          }
+        },
+        {
+          "id": "AskRegistry",
+          "kind": "form",
+          "role": "case manager",
+          "src": "We ask the registry whether the first name is free",
+          "description": "Ask the registry whether the next name is free, and reserve it when it is.",
+          "outcome": "companyName holds the free name, or names no longer holds the name that is taken; nameAnswer holds the registry's answer.",
+          "reads": [
+            "names"
+          ],
+          "writes": [
+            "names",
+            "companyName",
+            "nameAnswer",
+            "reservedUntil"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Ask the registry whether the name \"${vars.names[0]}\" is free. When it is, reserve it for 30 days. Record the answer.",
+            "fields": [
+              {
+                "name": "answer",
+                "type": "string",
+                "description": "Is the name free?",
+                "enum": [
+                  "free",
+                  "taken"
+                ]
+              },
+              {
+                "name": "reservedUntil",
+                "type": "string",
+                "description": "The last day of the 30 days' reservation, when free.",
+                "required": false,
+                "example": "2027-01-26"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "nameFree",
+              "description": "The registry said the name is free.",
+              "when": {
+                "answer": "free"
+              },
+              "require": [
+                "reservedUntil"
+              ],
+              "message": "Give the last day of the reservation.",
+              "set": {
+                "companyName": "size(vars.names) > 0 ? vars.names[0] : \"\"",
+                "reservedUntil": "answer.reservedUntil",
+                "nameAnswer": "answer.answer"
+              }
+            },
+            {
+              "event": "nameTaken",
+              "description": "The registry said the name is taken.",
+              "when": {
+                "answer": "taken"
+              },
+              "set": {
+                "names": "vars.names.filter(n, n != vars.names[0])",
+                "nameAnswer": "answer.answer"
+              }
+            },
+            {
+              "event": "givenUp",
+              "description": "The case manager gave up the file.",
+              "declined": true,
+              "set": {
+                "nameAnswer": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "nameFree": "NoteReservation",
+            "nameTaken": "NamesLeft",
+            "givenUp": "CloseFile"
+          }
+        },
+        {
+          "id": "NamesLeft",
+          "kind": "decision",
+          "src": "If it is taken, we try the second, then the third",
+          "description": "Route by the names not yet tried.",
+          "outcome": "Whether a proposed name is left to try is known: names holds those not yet tried.",
+          "reads": [
+            "names"
+          ],
+          "branches": [
+            {
+              "event": "nameLeft",
+              "description": "The decision read a name not yet tried.",
+              "when": "size(vars.names) > 0",
+              "example": {
+                "names": [
+                  "Harbour Bread",
+                  "Porto Crust"
+                ]
+              }
+            },
+            {
+              "event": "allTaken",
+              "description": "The decision read no name left to try.",
+              "when": "true",
+              "example": {
+                "names": []
+              }
+            }
+          ],
+          "next": {
+            "nameLeft": "AskRegistry",
+            "allTaken": "ProposeNames"
+          }
+        },
+        {
+          "id": "ProposeNames",
+          "kind": "form",
+          "role": "client",
+          "src": "If all three are taken, the client proposes three more",
+          "description": "Propose three more company names, in order of preference.",
+          "outcome": "names holds three more names.",
+          "reads": [],
+          "writes": [
+            "names"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "All the names you proposed are taken. Propose three more, in order of preference.",
+            "fields": [
+              {
+                "name": "name1",
+                "type": "string",
+                "description": "The name you prefer.",
+                "example": "Dawn Loaf"
+              },
+              {
+                "name": "name2",
+                "type": "string",
+                "description": "Your second choice.",
+                "example": "Tide Oven"
+              },
+              {
+                "name": "name3",
+                "type": "string",
+                "description": "Your third choice.",
+                "example": "Granary Nine"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "namesProposed",
+              "description": "The client proposed three more names.",
+              "require": [
+                "name1",
+                "name2",
+                "name3"
+              ],
+              "message": "Give three names.",
+              "set": {
+                "names": "[trim(answer.name1), trim(answer.name2), trim(answer.name3)]"
+              }
+            },
+            {
+              "event": "stopped",
+              "description": "The client stopped the file.",
+              "declined": true
+            }
+          ],
+          "next": {
+            "namesProposed": "AskRegistry",
+            "stopped": "stopped"
+          },
+          "enters": {
+            "stopped": "file.stopped"
+          }
+        },
+        {
+          "id": "NoteReservation",
+          "kind": "write",
+          "src": "A free name is reserved for 30 days",
+          "description": "Note the reserved name, whose reservation is not yet renewed.",
+          "outcome": "file/<client>/reservation.md in the shared data names the reserved name, and renewed is false.",
+          "reads": [
+            "companyName"
+          ],
+          "writes": [
+            "renewed"
+          ],
+          "files": [
+            {
+              "path": "file/${slug(params.client)}/reservation.md",
+              "shared": true,
+              "content": "${vars.companyName}"
+            }
+          ],
+          "set": {
+            "renewed": "false"
+          },
+          "event": "nameReserved",
+          "eventDescription": "The handler wrote reservation.md.",
+          "next": {
+            "nameReserved": "DraftDocuments"
+          },
+          "enters": {
+            "nameReserved": "file.nameReserved"
+          }
+        },
+        {
+          "id": "DraftDocuments",
+          "kind": "agent",
+          "role": "assistant",
+          "src": "The assistant drafts the articles of association from the intake form and our template",
+          "description": "Draft the articles of association, and the shareholders' agreement when there are two or more founders, or revise them from the lawyer's comments.",
+          "outcome": "articles.md holds the articles; shareholders-agreement.md holds the agreement when there are two or more founders.",
+          "reads": [
+            "companyName",
+            "activity",
+            "founders",
+            "capital",
+            "registeredAddress",
+            "director",
+            "articlesTemplate",
+            "lawyerComments?",
+            "change-requests.md?",
+            "articles.md?",
+            "shareholders-agreement.md?"
+          ],
+          "writes": [
+            "articles.md",
+            "shareholders-agreement.md"
+          ],
+          "brief": "Fill in articlesTemplate from the intake form's data and write articles.md: the company's name, activity, registered address, capital, each founder with their share, and the director. When there are two or more founders, also write shareholders-agreement.md between them; with one founder, write no agreement. When lawyerComments is set, revise the present documents to settle each comment and the founders' change requests it takes up, and keep the rest.",
+          "outcomes": [
+            {
+              "event": "drafted",
+              "description": "The assistant's documents passed the check.",
+              "requires": [
+                "articles.md"
+              ],
+              "check": "files[\"articles.md\"].contains(vars.companyName) && vars.founders.all(f, files[\"articles.md\"].contains(f.name)) && (size(vars.founders) < 2 || trim(files[\"shareholders-agreement.md\"]) != \"\")",
+              "message": "articles.md must name the company and every founder; with two or more founders, shareholders-agreement.md is needed too.",
+              "example": {
+                "articles.md": "# Articles of association of Quay Bakery\n\nNames tried: Quay Bakery, Harbour Bread, Porto Crust, Dawn Loaf, Tide Oven, Granary Nine\n\n## Capital and shares\n\n5000 euros: Ana Silva 60 percent, Ben Moreau 40 percent.\n\n## Director\n\nAna Silva\n",
+                "shareholders-agreement.md": "# Shareholders' agreement\n\nBetween Ana Silva and Ben Moreau.\n"
+              },
+              "counterExample": {
+                "articles.md": "# Articles of association\n\nFounder: Ana Silva\n",
+                "shareholders-agreement.md": ""
+              }
+            }
+          ],
+          "next": {
+            "drafted": "LawyerReview"
+          }
+        },
+        {
+          "id": "LawyerReview",
+          "kind": "form",
+          "role": "lawyer",
+          "src": "A lawyer reviews them and approves or returns them with comments",
+          "description": "Review the articles and the shareholders' agreement: approve them or return them with comments.",
+          "outcome": "lawyerVerdict holds what the lawyer decided, and lawyerComments the comments.",
+          "reads": [
+            "articles.md",
+            "shareholders-agreement.md?",
+            "change-requests.md?"
+          ],
+          "writes": [
+            "lawyerVerdict",
+            "lawyerComments"
+          ],
+          "form": {
+            "kind": "approval",
+            "display": "articles.md",
+            "message": "Review the articles of association${trim(files[\"shareholders-agreement.md\"]) != \"\" ? \" and the shareholders' agreement:\\n\\n\" + files[\"shareholders-agreement.md\"] : \".\"}${trim(files[\"change-requests.md\"]) != \"\" ? \"\\n\\nChanges the founders asked for:\\n\\n\" + files[\"change-requests.md\"] : \"\"}\n\nTo return them, reject with your comments."
+          },
+          "answers": [
+            {
+              "event": "documentsApproved",
+              "description": "The lawyer approved the documents.",
+              "when": {
+                "decision": "approve"
+              },
+              "set": {
+                "lawyerVerdict": "answer.decision",
+                "lawyerComments": "\"\""
+              }
+            },
+            {
+              "event": "documentsReturned",
+              "description": "The lawyer returned the documents with comments.",
+              "when": {
+                "decision": "reject"
+              },
+              "require": [
+                "comment"
+              ],
+              "message": "Write your comments.",
+              "set": {
+                "lawyerVerdict": "answer.decision",
+                "lawyerComments": "answer.comment"
+              },
+              "reason": "answer.comment"
+            },
+            {
+              "event": "givenUp",
+              "description": "The lawyer gave up the review.",
+              "declined": true,
+              "set": {
+                "lawyerVerdict": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "documentsApproved": "Signatures",
+            "documentsReturned": "DraftDocuments",
+            "roundsSpent": "LawyerEdit",
+            "givenUp": "CloseFile"
+          }
+        },
+        {
+          "id": "LawyerEdit",
+          "kind": "form",
+          "role": "lawyer",
+          "src": "after the third the lawyer edits them directly",
+          "description": "Edit the documents directly.",
+          "outcome": "articlesText and agreementText hold the documents as the lawyer edited them.",
+          "reads": [
+            "articles.md",
+            "shareholders-agreement.md?",
+            "lawyerComments",
+            "change-requests.md?"
+          ],
+          "writes": [
+            "articlesText",
+            "agreementText"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "The rounds of review are spent. Edit the documents directly. Your last comments: ${vars.lawyerComments}${trim(files[\"change-requests.md\"]) != \"\" ? \"\\n\\nChanges the founders asked for:\\n\\n\" + files[\"change-requests.md\"] : \"\"}",
+            "fields": [
+              {
+                "name": "articles",
+                "type": "string",
+                "description": "The articles of association.",
+                "example": "# Articles of association of Quay Bakery\n\nFounders: Ana Silva, Ben Moreau"
+              },
+              {
+                "name": "agreement",
+                "type": "string",
+                "description": "The shareholders' agreement, when there is one.",
+                "required": false,
+                "example": "# Shareholders' agreement\n\nBetween Ana Silva and Ben Moreau."
+              }
+            ],
+            "defaults": {
+              "articles": "files[\"articles.md\"]",
+              "agreement": "files[\"shareholders-agreement.md\"]"
+            }
+          },
+          "answers": [
+            {
+              "event": "edited",
+              "description": "The lawyer edited the documents.",
+              "require": [
+                "articles"
+              ],
+              "set": {
+                "articlesText": "answer.articles",
+                "agreementText": "has(answer.agreement) ? answer.agreement : \"\""
+              }
+            },
+            {
+              "event": "givenUp",
+              "description": "The lawyer gave up the review.",
+              "declined": true,
+              "set": {
+                "articlesText": "\"\"",
+                "agreementText": "\"\""
+              }
+            }
+          ],
+          "next": {
+            "edited": "SaveEdit",
+            "givenUp": "CloseFile"
+          }
+        },
+        {
+          "id": "SaveEdit",
+          "kind": "write",
+          "src": "(engine) the lawyer's edit becomes the documents the founders sign",
+          "description": "Write the documents as the lawyer edited them.",
+          "outcome": "articles.md and shareholders-agreement.md hold the lawyer's edit.",
+          "reads": [
+            "articlesText",
+            "agreementText"
+          ],
+          "writes": [
+            "articles.md",
+            "shareholders-agreement.md"
+          ],
+          "files": [
+            {
+              "path": "articles.md",
+              "content": "${vars.articlesText}"
+            },
+            {
+              "path": "shareholders-agreement.md",
+              "content": "${vars.agreementText}"
+            }
+          ],
+          "event": "editSaved",
+          "eventDescription": "The handler wrote the lawyer's edit.",
+          "next": {
+            "editSaved": "Signatures"
+          }
+        },
+        {
+          "id": "Signatures",
+          "kind": "spawn",
+          "src": "All founders sign",
+          "description": "Have every founder sign the documents.",
+          "outcome": "Every founder signed, or the changes they want are in the shared data.",
+          "reads": [
+            "founders",
+            "articles.md",
+            "shareholders-agreement.md?"
+          ],
+          "spawn": {
+            "process": "Signature",
+            "forEach": "vars.founders",
+            "itemKey": "item.id",
+            "parameters": {
+              "id": "item.id",
+              "name": "item.name",
+              "articles": "files[\"articles.md\"]",
+              "agreement": "files[\"shareholders-agreement.md\"]"
+            },
+            "join": {
+              "event": "allSigned",
+              "description": "Every founder signed.",
+              "ends": [
+                "signed"
+              ]
+            },
+            "missing": {
+              "event": "changeWanted",
+              "description": "A founder did not sign the documents as they are."
+            }
+          },
+          "next": {
+            "allSigned": "OpenAccount",
+            "changeWanted": "GatherChanges"
+          },
+          "enters": {
+            "allSigned": "file.signed"
+          }
+        },
+        {
+          "id": "GatherChanges",
+          "kind": "write",
+          "src": "A founder who wants a change says what, and the documents go back to the lawyer's review",
+          "description": "Gather the changes the founders want for the lawyer.",
+          "outcome": "change-requests.md holds each change a founder wants.",
+          "reads": [
+            "founders"
+          ],
+          "writes": [
+            "change-requests.md"
+          ],
+          "files": [
+            {
+              "path": "change-requests.md",
+              "content": "${join(vars.founders.map(f, (\"changes/\" + f.id + \".md\") in shared ? shared[\"changes/\" + f.id + \".md\"] : \"\").filter(c, trim(c) != \"\"), \"\\n\")}"
+            }
+          ],
+          "event": "changesGathered",
+          "eventDescription": "The handler wrote change-requests.md.",
+          "next": {
+            "changesGathered": "LawyerReview"
+          }
+        },
+        {
+          "id": "OpenAccount",
+          "kind": "form",
+          "role": "case manager",
+          "src": "The capital account is opened at the bank",
+          "description": "Ask our first bank to open the company's capital account.",
+          "outcome": "bankAnswer holds the bank's answer, and bank the bank that opened the account.",
+          "reads": [
+            "companyName",
+            "capital"
+          ],
+          "writes": [
+            "bank",
+            "bankAnswer"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Ask our first bank to open a capital account for ${vars.companyName} (capital ${string(vars.capital)} euros), and record its answer.",
+            "fields": [
+              {
+                "name": "answer",
+                "type": "string",
+                "description": "Did it open the account?",
+                "enum": [
+                  "opened",
+                  "refused"
+                ]
+              },
+              {
+                "name": "bank",
+                "type": "string",
+                "description": "Its name.",
+                "example": "First Bank"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "accountOpened",
+              "description": "The bank opened the capital account.",
+              "when": {
+                "answer": "opened"
+              },
+              "require": [
+                "bank"
+              ],
+              "set": {
+                "bank": "answer.bank",
+                "bankAnswer": "answer.answer"
+              }
+            },
+            {
+              "event": "firstRefused",
+              "description": "The bank refused the account.",
+              "when": {
+                "answer": "refused"
+              },
+              "set": {
+                "bankAnswer": "answer.answer"
+              },
+              "reason": "answer.bank + \" refused the capital account.\""
+            },
+            {
+              "event": "givenUp",
+              "description": "The case manager gave up the file.",
+              "declined": true,
+              "set": {
+                "bankAnswer": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "accountOpened": "PayIn",
+            "firstRefused": "SecondBank",
+            "givenUp": "CloseFile"
+          }
+        },
+        {
+          "id": "SecondBank",
+          "kind": "form",
+          "role": "case manager",
+          "src": "If the bank refuses the account, the case manager tries our second bank",
+          "description": "Ask our second bank to open the company's capital account.",
+          "outcome": "bankAnswer holds the bank's answer, and bank the bank that opened the account.",
+          "reads": [
+            "companyName",
+            "capital"
+          ],
+          "writes": [
+            "bank",
+            "bankAnswer"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Ask our second bank to open a capital account for ${vars.companyName} (capital ${string(vars.capital)} euros), and record its answer.",
+            "fields": [
+              {
+                "name": "answer",
+                "type": "string",
+                "description": "Did it open the account?",
+                "enum": [
+                  "opened",
+                  "refused"
+                ]
+              },
+              {
+                "name": "bank",
+                "type": "string",
+                "description": "Its name.",
+                "example": "First Bank"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "accountOpened",
+              "description": "The bank opened the capital account.",
+              "when": {
+                "answer": "opened"
+              },
+              "require": [
+                "bank"
+              ],
+              "set": {
+                "bank": "answer.bank",
+                "bankAnswer": "answer.answer"
+              }
+            },
+            {
+              "event": "secondRefused",
+              "description": "The bank refused the account.",
+              "when": {
+                "answer": "refused"
+              },
+              "set": {
+                "bankAnswer": "answer.answer"
+              },
+              "reason": "answer.bank + \" refused the capital account.\""
+            },
+            {
+              "event": "givenUp",
+              "description": "The case manager gave up the file.",
+              "declined": true,
+              "set": {
+                "bankAnswer": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "accountOpened": "PayIn",
+            "secondRefused": "PartnerBank",
+            "givenUp": "CloseFile"
+          }
+        },
+        {
+          "id": "PartnerBank",
+          "kind": "form",
+          "role": "partner",
+          "src": "the partner in charge decides whether to go on with an online payment institution or to stop",
+          "description": "Decide whether to go on with an online payment institution or to stop.",
+          "outcome": "bankDecision holds what the partner decided.",
+          "reads": [
+            "companyName"
+          ],
+          "writes": [
+            "bankDecision"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "The capital account of ${vars.companyName} was refused. Go on with an online payment institution, or stop?",
+            "options": [
+              {
+                "value": "goOn",
+                "label": "Go on with an online payment institution"
+              },
+              {
+                "value": "stop",
+                "label": "Stop"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "goOnline",
+              "description": "The partner chose to go on with an online payment institution.",
+              "when": {
+                "choice": "goOn"
+              },
+              "set": {
+                "bankDecision": "answer.choice"
+              },
+              "reason": "\"The partner chose to go on with an online payment institution.\""
+            },
+            {
+              "event": "givenUp",
+              "description": "The partner did not let the file go on.",
+              "when": {
+                "choice": "stop"
+              },
+              "set": {
+                "bankDecision": "answer.choice"
+              }
+            },
+            {
+              "event": "givenUp",
+              "description": "The partner did not let the file go on.",
+              "declined": true,
+              "set": {
+                "bankDecision": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "goOnline": "OnlineAccount",
+            "givenUp": "CloseFile"
+          }
+        },
+        {
+          "id": "OnlineAccount",
+          "kind": "form",
+          "role": "case manager",
+          "src": "go on with an online payment institution",
+          "description": "Ask an online payment institution to open the company's capital account.",
+          "outcome": "bankAnswer holds the bank's answer, and bank the bank that opened the account.",
+          "reads": [
+            "companyName",
+            "capital"
+          ],
+          "writes": [
+            "bank",
+            "bankAnswer"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Ask an online payment institution to open a capital account for ${vars.companyName} (capital ${string(vars.capital)} euros), and record its answer.",
+            "fields": [
+              {
+                "name": "answer",
+                "type": "string",
+                "description": "Did it open the account?",
+                "enum": [
+                  "opened",
+                  "refused"
+                ]
+              },
+              {
+                "name": "bank",
+                "type": "string",
+                "description": "Its name.",
+                "example": "First Bank"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "accountOpened",
+              "description": "The bank opened the capital account.",
+              "when": {
+                "answer": "opened"
+              },
+              "require": [
+                "bank"
+              ],
+              "set": {
+                "bank": "answer.bank",
+                "bankAnswer": "answer.answer"
+              }
+            },
+            {
+              "event": "onlineRefused",
+              "description": "The bank refused the account.",
+              "when": {
+                "answer": "refused"
+              },
+              "set": {
+                "bankAnswer": "answer.answer"
+              },
+              "reason": "answer.bank + \" refused the capital account.\""
+            },
+            {
+              "event": "givenUp",
+              "description": "The case manager gave up the file.",
+              "declined": true,
+              "set": {
+                "bankAnswer": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "accountOpened": "PayIn",
+            "onlineRefused": "PartnerBank",
+            "givenUp": "CloseFile"
+          }
+        },
+        {
+          "id": "PayIn",
+          "kind": "spawn",
+          "src": "the founders pay in their shares of the capital",
+          "description": "Have each founder pay in their share of the capital.",
+          "outcome": "Every founder paid in, or one did not.",
+          "reads": [
+            "founders",
+            "capital",
+            "bank",
+            "companyName"
+          ],
+          "spawn": {
+            "process": "Payment",
+            "forEach": "vars.founders",
+            "itemKey": "item.id",
+            "parameters": {
+              "id": "item.id",
+              "name": "item.name",
+              "amount": "double(vars.capital) * double(item.share) / 100.0",
+              "bank": "vars.bank",
+              "companyName": "vars.companyName"
+            },
+            "join": {
+              "event": "allPaid",
+              "description": "Every founder paid in their share.",
+              "ends": [
+                "paid"
+              ]
+            },
+            "missing": {
+              "event": "givenUp",
+              "description": "A founder did not pay in their share."
+            }
+          },
+          "next": {
+            "allPaid": "Certificate",
+            "givenUp": "CloseFile"
+          }
+        },
+        {
+          "id": "Certificate",
+          "kind": "form",
+          "role": "case manager",
+          "src": "The bank issues a certificate of deposit once the whole capital is there",
+          "description": "Record the bank's certificate of deposit.",
+          "outcome": "certificate holds the reference of the certificate of deposit for the whole capital, and depositedAmount the amount the bank holds.",
+          "reads": [
+            "capital",
+            "bank",
+            "companyName"
+          ],
+          "writes": [
+            "certificate",
+            "depositedAmount"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "${vars.bank} issues the certificate of deposit of ${vars.companyName} once the whole capital, ${string(vars.capital)} euros, is there. Record it.",
+            "fields": [
+              {
+                "name": "issued",
+                "type": "string",
+                "description": "Has the bank issued the certificate for the whole capital?",
+                "enum": [
+                  "yes",
+                  "notYet"
+                ]
+              },
+              {
+                "name": "amount",
+                "type": "number",
+                "description": "The amount deposited, in euros.",
+                "example": 5000
+              },
+              {
+                "name": "certificate",
+                "type": "string",
+                "description": "The certificate's reference, once issued.",
+                "required": false,
+                "example": "DEP-1001"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "certificateIssued",
+              "description": "The bank issued the certificate for the whole capital.",
+              "when": "answer.issued == \"yes\" && answer.amount >= vars.capital",
+              "require": [
+                "certificate"
+              ],
+              "message": "Give the certificate's reference; the amount must be the whole capital.",
+              "set": {
+                "certificate": "answer.certificate",
+                "depositedAmount": "answer.amount"
+              }
+            },
+            {
+              "event": "capitalIncomplete",
+              "description": "The bank has not issued the certificate yet.",
+              "when": {
+                "issued": "notYet"
+              },
+              "set": {
+                "depositedAmount": "answer.amount"
+              },
+              "reason": "\"The certificate is not issued yet; the bank holds \" + string(answer.amount) + \" euros.\""
+            },
+            {
+              "event": "givenUp",
+              "description": "The case manager gave up the file.",
+              "declined": true,
+              "set": {
+                "certificate": "\"\""
+              }
+            }
+          ],
+          "next": {
+            "certificateIssued": "NeededFirst",
+            "capitalIncomplete": "Certificate",
+            "givenUp": "CloseFile"
+          },
+          "enters": {
+            "certificateIssued": "file.funded"
+          }
+        },
+        {
+          "id": "NeededFirst",
+          "kind": "decision",
+          "src": "whether it is needed before registration or only before trading",
+          "description": "Route the file by whether a licence is needed before registration.",
+          "outcome": "Whether a licence must be granted before registration is known: only when the approved list has one.",
+          "reads": [
+            "licences"
+          ],
+          "branches": [
+            {
+              "event": "licenceNeededFirst",
+              "description": "The decision read a licence needed before registration.",
+              "when": "vars.licences.exists(l, l.needed == \"before registration\")",
+              "example": {
+                "licences": [
+                  {
+                    "name": "Premises permit",
+                    "authority": "City Council",
+                    "needed": "before registration"
+                  }
+                ]
+              }
+            },
+            {
+              "event": "noLicenceFirst",
+              "description": "The decision read no licence needed before registration.",
+              "when": "true",
+              "example": {
+                "licences": [
+                  {
+                    "name": "Food business permit",
+                    "authority": "Food Safety Authority",
+                    "needed": "before trading"
+                  }
+                ]
+              }
+            }
+          ],
+          "next": {
+            "licenceNeededFirst": "LicencesFirst",
+            "noLicenceFirst": "DirectorDeclaration"
+          }
+        },
+        {
+          "id": "LicencesFirst",
+          "kind": "form",
+          "role": "case manager",
+          "src": "whether it is needed before registration or only before trading",
+          "description": "Record whether the licences needed before registration are granted.",
+          "outcome": "firstLicences holds the references of the licences granted before registration, or that they are not granted.",
+          "reads": [
+            "licences"
+          ],
+          "writes": [
+            "firstLicences"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "These licences are needed before registration:\n\n${join(vars.licences.filter(l, l.needed == \"before registration\").map(l, \"- \" + l.name + \" (\" + l.authority + \")\"), \"\\n\")}\n\nAnswer once the authorities have decided.",
+            "fields": [
+              {
+                "name": "answer",
+                "type": "string",
+                "description": "Were they all granted?",
+                "enum": [
+                  "granted",
+                  "refused"
+                ]
+              },
+              {
+                "name": "references",
+                "type": "string",
+                "description": "The licences' references, when granted.",
+                "required": false,
+                "example": "FOOD-77"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "firstLicencesGranted",
+              "description": "The authorities granted every licence asked about.",
+              "when": {
+                "answer": "granted"
+              },
+              "require": [
+                "references"
+              ],
+              "message": "Give the licences' references.",
+              "set": {
+                "firstLicences": "answer.references"
+              }
+            },
+            {
+              "event": "givenUp",
+              "description": "An authority did not grant a licence.",
+              "when": {
+                "answer": "refused"
+              },
+              "set": {
+                "firstLicences": "\"refused\""
+              }
+            },
+            {
+              "event": "givenUp",
+              "description": "The case manager gave up the file.",
+              "declined": true,
+              "set": {
+                "firstLicences": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "firstLicencesGranted": "DirectorDeclaration",
+            "givenUp": "CloseFile"
+          }
+        },
+        {
+          "id": "DirectorDeclaration",
+          "kind": "form",
+          "role": "director",
+          "src": "the director's declaration",
+          "description": "Make the director's declaration for the registration.",
+          "outcome": "declaration holds the director's declaration.",
+          "reads": [
+            "companyName",
+            "director"
+          ],
+          "writes": [
+            "declaration"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "As director of ${vars.companyName} (${vars.director}), make your declaration for the registry.",
+            "fields": [
+              {
+                "name": "declaration",
+                "type": "string",
+                "description": "Your declaration, signed with your name.",
+                "example": "I accept the office of director. Ana Silva"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "declared",
+              "description": "The director made the declaration.",
+              "require": [
+                "declaration"
+              ],
+              "set": {
+                "declaration": "answer.declaration"
+              }
+            },
+            {
+              "event": "givenUp",
+              "description": "The director did not make the declaration.",
+              "declined": true,
+              "set": {
+                "declaration": "\"\""
+              }
+            }
+          ],
+          "next": {
+            "declared": "Reservation",
+            "givenUp": "CloseFile"
+          }
+        },
+        {
+          "id": "Reservation",
+          "kind": "form",
+          "role": "case manager",
+          "src": "if the company is not registered by then, the reservation is renewed once",
+          "description": "Check that the name's reservation still runs before filing.",
+          "outcome": "reservationState holds whether the name's reservation still runs.",
+          "reads": [
+            "companyName",
+            "reservedUntil"
+          ],
+          "writes": [
+            "reservationState"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "The name ${vars.companyName} is reserved until ${vars.reservedUntil}. Does the reservation still run?",
+            "fields": [
+              {
+                "name": "answer",
+                "type": "string",
+                "description": "Does it still run, or is it over?",
+                "enum": [
+                  "runs",
+                  "over"
+                ]
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "reservationRuns",
+              "description": "The case manager found the reservation still running.",
+              "when": {
+                "answer": "runs"
+              },
+              "set": {
+                "reservationState": "answer.answer"
+              }
+            },
+            {
+              "event": "reservationOver",
+              "description": "The case manager found the reservation over.",
+              "when": {
+                "answer": "over"
+              },
+              "set": {
+                "reservationState": "answer.answer"
+              }
+            },
+            {
+              "event": "givenUp",
+              "description": "The case manager gave up the file.",
+              "declined": true,
+              "set": {
+                "reservationState": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "reservationRuns": "FileRegistration",
+            "reservationOver": "Renew",
+            "givenUp": "CloseFile"
+          }
+        },
+        {
+          "id": "Renew",
+          "kind": "form",
+          "role": "case manager",
+          "src": "the reservation is renewed once",
+          "description": "Renew the name's reservation at the registry.",
+          "outcome": "reservedUntil holds the end of the renewed reservation, and renewed is true.",
+          "reads": [
+            "companyName"
+          ],
+          "writes": [
+            "reservedUntil",
+            "renewed"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "The reservation of ${vars.companyName} is over and the company is not registered. Renew it at the registry (possible once), then confirm.",
+            "fields": [
+              {
+                "name": "reference",
+                "type": "string",
+                "description": "The registry's reference of the renewal.",
+                "example": "RES-2"
+              },
+              {
+                "name": "reservedUntil",
+                "type": "string",
+                "description": "The last day of the 30 days' reservation.",
+                "example": "2027-02-25"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "renewedBeforeFiling",
+              "description": "The case manager renewed the reservation.",
+              "require": [
+                "reference",
+                "reservedUntil"
+              ],
+              "set": {
+                "renewed": "true",
+                "reservedUntil": "answer.reservedUntil"
+              }
+            },
+            {
+              "event": "givenUp",
+              "description": "The case manager gave up the file.",
+              "declined": true,
+              "set": {
+                "renewed": "false"
+              }
+            }
+          ],
+          "next": {
+            "renewedBeforeFiling": "FileRegistration",
+            "givenUp": "CloseFile"
+          }
+        },
+        {
+          "id": "FileRegistration",
+          "kind": "form",
+          "role": "case manager",
+          "src": "We file the registration with the certificate, the signed articles and the director's declaration",
+          "description": "File the registration with the certificate, the signed articles and the director's declaration.",
+          "outcome": "filing holds the registry's reference of the filing.",
+          "reads": [
+            "companyName",
+            "certificate",
+            "articles.md",
+            "declaration"
+          ],
+          "writes": [
+            "filing"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "File the registration of ${vars.companyName} at the registry with: the certificate of deposit ${vars.certificate}, the signed articles shown here, and the director's declaration:\n\n${vars.declaration}",
+            "fields": [
+              {
+                "name": "filing",
+                "type": "string",
+                "description": "The registry's reference of the filing.",
+                "example": "FIL-500"
+              }
+            ],
+            "display": "articles.md"
+          },
+          "answers": [
+            {
+              "event": "filed",
+              "description": "The case manager filed the registration.",
+              "require": [
+                "filing"
+              ],
+              "set": {
+                "filing": "answer.filing"
+              }
+            },
+            {
+              "event": "givenUp",
+              "description": "The case manager gave up the file.",
+              "declined": true,
+              "set": {
+                "filing": "\"\""
+              }
+            }
+          ],
+          "next": {
+            "filed": "RegistryAnswer",
+            "givenUp": "CloseFile"
+          },
+          "enters": {
+            "filed": "file.filed"
+          }
+        },
+        {
+          "id": "RegistryAnswer",
+          "kind": "form",
+          "role": "case manager",
+          "src": "The registry registers the company, or returns the file with remarks",
+          "description": "Record the registry's answer.",
+          "outcome": "registryAnswer holds the registry's answer, registrationNumber the company's number once registered, and remarks what the registry wants corrected.",
+          "reads": [
+            "companyName",
+            "filing"
+          ],
+          "writes": [
+            "registryAnswer",
+            "registrationNumber",
+            "remarks"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Record the registry's answer to the filing ${vars.filing} of ${vars.companyName}.",
+            "fields": [
+              {
+                "name": "answer",
+                "type": "string",
+                "description": "Did it register the company or return the file?",
+                "enum": [
+                  "registered",
+                  "returned"
+                ]
+              },
+              {
+                "name": "registrationNumber",
+                "type": "string",
+                "description": "The registration number, when registered.",
+                "required": false,
+                "example": "RC-2024-118"
+              },
+              {
+                "name": "remarks",
+                "type": "string",
+                "description": "The registry's remarks, when returned.",
+                "required": false,
+                "example": "The registered address lacks a postcode."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "registered",
+              "description": "The registry registered the company.",
+              "when": {
+                "answer": "registered"
+              },
+              "require": [
+                "registrationNumber"
+              ],
+              "message": "Give the registration number.",
+              "set": {
+                "registryAnswer": "answer.answer",
+                "registrationNumber": "answer.registrationNumber"
+              }
+            },
+            {
+              "event": "returned",
+              "description": "The registry returned the file with remarks.",
+              "when": {
+                "answer": "returned"
+              },
+              "require": [
+                "remarks"
+              ],
+              "message": "Give the registry's remarks.",
+              "set": {
+                "registryAnswer": "answer.answer",
+                "remarks": "answer.remarks"
+              },
+              "reason": "answer.remarks"
+            },
+            {
+              "event": "givenUp",
+              "description": "The case manager gave up the file.",
+              "declined": true,
+              "set": {
+                "registryAnswer": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "registered": "Obligations",
+            "returned": "ReservationAfterReturn",
+            "returnedTwice": "PartnerReturned",
+            "givenUp": "CloseFile"
+          },
+          "enters": {
+            "registered": "file.registered"
+          }
+        },
+        {
+          "id": "ReservationAfterReturn",
+          "kind": "form",
+          "role": "case manager",
+          "src": "if the company is not registered by then, the reservation is renewed once",
+          "description": "Check that the name's reservation still runs before the file is sent again.",
+          "outcome": "reservationState holds whether the name's reservation still runs.",
+          "reads": [
+            "companyName",
+            "reservedUntil",
+            "renewed"
+          ],
+          "writes": [
+            "reservationState"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "The name ${vars.companyName} is reserved until ${vars.reservedUntil}. Does the reservation still run?",
+            "fields": [
+              {
+                "name": "answer",
+                "type": "string",
+                "description": "Does it still run, or is it over?",
+                "enum": [
+                  "runs",
+                  "over"
+                ]
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "runsAfterReturn",
+              "description": "The case manager found the reservation still running.",
+              "when": {
+                "answer": "runs"
+              },
+              "set": {
+                "reservationState": "answer.answer"
+              }
+            },
+            {
+              "event": "overAfterReturn",
+              "description": "The case manager found the first reservation over.",
+              "when": "answer.answer == \"over\" && !vars.renewed",
+              "set": {
+                "reservationState": "answer.answer"
+              },
+              "reason": "\"The registry returned the file, and the reservation is over.\""
+            },
+            {
+              "event": "renewalOverAfterReturn",
+              "description": "The case manager found the renewed reservation over.",
+              "when": "answer.answer == \"over\" && vars.renewed",
+              "set": {
+                "reservationState": "answer.answer"
+              },
+              "reason": "\"The renewed reservation of the name is over too.\""
+            },
+            {
+              "event": "givenUp",
+              "description": "The case manager gave up the file.",
+              "declined": true,
+              "set": {
+                "reservationState": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "runsAfterReturn": "CorrectFile",
+            "overAfterReturn": "RenewAfterReturn",
+            "renewalOverAfterReturn": "PartnerReturned",
+            "givenUp": "CloseFile"
+          }
+        },
+        {
+          "id": "RenewAfterReturn",
+          "kind": "form",
+          "role": "case manager",
+          "src": "the reservation is renewed once",
+          "description": "Renew the name's reservation at the registry.",
+          "outcome": "reservedUntil holds the end of the renewed reservation, and renewed is true.",
+          "reads": [
+            "companyName"
+          ],
+          "writes": [
+            "reservedUntil",
+            "renewed"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "The reservation of ${vars.companyName} is over and the company is not registered. Renew it at the registry (possible once), then confirm.",
+            "fields": [
+              {
+                "name": "reference",
+                "type": "string",
+                "description": "The registry's reference of the renewal.",
+                "example": "RES-2"
+              },
+              {
+                "name": "reservedUntil",
+                "type": "string",
+                "description": "The last day of the 30 days' reservation.",
+                "example": "2027-02-25"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "renewedAfterReturn",
+              "description": "The case manager renewed the reservation.",
+              "require": [
+                "reference",
+                "reservedUntil"
+              ],
+              "set": {
+                "renewed": "true",
+                "reservedUntil": "answer.reservedUntil"
+              }
+            },
+            {
+              "event": "givenUp",
+              "description": "The case manager gave up the file.",
+              "declined": true,
+              "set": {
+                "renewed": "false"
+              }
+            }
+          ],
+          "next": {
+            "renewedAfterReturn": "CorrectFile",
+            "givenUp": "CloseFile"
+          }
+        },
+        {
+          "id": "CorrectFile",
+          "kind": "form",
+          "role": "case manager",
+          "src": "Remarks are corrected and the file is sent again within 15 days",
+          "description": "Correct the file as the registry remarks and send it again.",
+          "outcome": "correction holds what was corrected in the file sent again, or that it was not sent.",
+          "reads": [
+            "companyName",
+            "remarks",
+            "filing"
+          ],
+          "writes": [
+            "correction"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "The registry returned the file ${vars.filing} of ${vars.companyName}:\n\n${vars.remarks}\n\nCorrect it and send it again within 15 days.",
+            "fields": [
+              {
+                "name": "correction",
+                "type": "string",
+                "description": "What you corrected.",
+                "example": "Added the postcode to the registered address."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "sentAgain",
+              "description": "The case manager sent the corrected file again.",
+              "require": [
+                "correction"
+              ],
+              "set": {
+                "correction": "answer.correction"
+              },
+              "reason": "\"Sent again with: \" + answer.correction"
+            },
+            {
+              "event": "givenUp",
+              "description": "The case manager gave up the file.",
+              "declined": true,
+              "set": {
+                "correction": "\"declined\""
+              }
+            }
+          ],
+          "next": {
+            "sentAgain": "RegistryAnswer",
+            "correctionLate": "PartnerReturned",
+            "givenUp": "CloseFile"
+          },
+          "deadline": {
+            "after": "15d",
+            "event": "correctionLate",
+            "description": "Fifteen days passed without the file being sent again.",
+            "set": {
+              "correction": "\"not sent within 15 days\""
+            }
+          }
+        },
+        {
+          "id": "PartnerReturned",
+          "kind": "form",
+          "role": "partner",
+          "src": "a file returned twice goes to the partner",
+          "description": "Decide whether the returned file is corrected and sent again, or stopped.",
+          "outcome": "returnDecision holds what the partner decided.",
+          "reads": [
+            "companyName",
+            "remarks",
+            "correction?"
+          ],
+          "writes": [
+            "returnDecision"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "The registration of ${vars.companyName} is held up. The registry's last remarks:\n\n${vars.remarks}\n\nHave the file corrected and sent again, or stop?",
+            "options": [
+              {
+                "value": "goOn",
+                "label": "Correct and send again"
+              },
+              {
+                "value": "stop",
+                "label": "Stop"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "correctAgain",
+              "description": "The partner chose to have the file corrected and sent again.",
+              "when": {
+                "choice": "goOn"
+              },
+              "set": {
+                "returnDecision": "answer.choice"
+              },
+              "reason": "\"The partner chose to have the file corrected and sent again.\""
+            },
+            {
+              "event": "givenUp",
+              "description": "The partner did not let the file go on.",
+              "when": {
+                "choice": "stop"
+              },
+              "set": {
+                "returnDecision": "answer.choice"
+              }
+            },
+            {
+              "event": "givenUp",
+              "description": "The partner did not let the file go on.",
+              "declined": true,
+              "set": {
+                "returnDecision": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "correctAgain": "CorrectFile",
+            "givenUp": "CloseFile"
+          }
+        },
+        {
+          "id": "Obligations",
+          "kind": "decision",
+          "src": "the social security registration (only when the company will employ people or the director is paid)",
+          "description": "Settle which registrations follow the company's registration.",
+          "outcome": "registrations holds the tax registration, the declaration of the beneficial owners (the founders above beneficialOwnerPercent), and the social security registration only when the company employs people or pays its director.",
+          "reads": [
+            "employs",
+            "directorPaid",
+            "founders",
+            "companyName",
+            "registrationNumber"
+          ],
+          "writes": [
+            "registrations"
+          ],
+          "branches": [
+            {
+              "event": "socialNeeded",
+              "description": "The decision read a company with someone on its payroll.",
+              "when": "vars.employs || vars.directorPaid",
+              "example": {
+                "employs": false,
+                "directorPaid": true
+              },
+              "set": {
+                "registrations": "[{\"id\": \"tax\", \"title\": \"Tax registration\", \"details\": \"Register the company for tax.\"}, {\"id\": \"social\", \"title\": \"Social security registration\", \"details\": \"Register the company for social security.\"}, {\"id\": \"owners\", \"title\": \"Declaration of beneficial owners\", \"details\": \"Declare: \" + join(vars.founders.filter(f, f.share > params.beneficialOwnerPercent).map(f, f.name + \" (\" + string(f.share) + \" percent)\"), \", \")}]"
+              }
+            },
+            {
+              "event": "socialNotNeeded",
+              "description": "The decision read no employee and an unpaid director.",
+              "when": "true",
+              "example": {
+                "employs": false,
+                "directorPaid": false
+              },
+              "set": {
+                "registrations": "[{\"id\": \"tax\", \"title\": \"Tax registration\", \"details\": \"Register the company for tax.\"}, {\"id\": \"owners\", \"title\": \"Declaration of beneficial owners\", \"details\": \"Declare: \" + join(vars.founders.filter(f, f.share > params.beneficialOwnerPercent).map(f, f.name + \" (\" + string(f.share) + \" percent)\"), \", \")}]"
+              }
+            }
+          ],
+          "next": {
+            "socialNeeded": "Registrations",
+            "socialNotNeeded": "Registrations"
+          }
+        },
+        {
+          "id": "Registrations",
+          "kind": "spawn",
+          "src": "After registration, three things are done in parallel",
+          "description": "Do the registrations that follow, in parallel.",
+          "outcome": "Each registration's reference is in the shared data, registrations/<id>.md.",
+          "reads": [
+            "registrations",
+            "companyName",
+            "registrationNumber"
+          ],
+          "spawn": {
+            "process": "FollowUpRegistration",
+            "forEach": "vars.registrations",
+            "itemKey": "item.id",
+            "parameters": {
+              "id": "item.id",
+              "title": "item.title",
+              "details": "item.details",
+              "companyName": "vars.companyName",
+              "registrationNumber": "vars.registrationNumber"
+            },
+            "join": {
+              "event": "allRegistered",
+              "description": "Every registration that follows is done.",
+              "ends": [
+                "done"
+              ]
+            },
+            "missing": {
+              "event": "givenUp",
+              "description": "A registration that follows was not done."
+            }
+          },
+          "next": {
+            "allRegistered": "NeededToTrade",
+            "givenUp": "CloseFile"
+          }
+        },
+        {
+          "id": "NeededToTrade",
+          "kind": "decision",
+          "src": "any licence needed before trading has been granted",
+          "description": "Route the file by whether a licence is needed before trading.",
+          "outcome": "Whether a licence must be granted before trading is known: only when the approved list has one.",
+          "reads": [
+            "licences"
+          ],
+          "branches": [
+            {
+              "event": "tradingLicenceNeeded",
+              "description": "The decision read a licence needed before trading.",
+              "when": "vars.licences.exists(l, l.needed == \"before trading\")",
+              "example": {
+                "licences": [
+                  {
+                    "name": "Food business permit",
+                    "authority": "Food Safety Authority",
+                    "needed": "before trading"
+                  }
+                ]
+              }
+            },
+            {
+              "event": "noTradingLicence",
+              "description": "The decision read no licence needed before trading.",
+              "when": "true",
+              "example": {
+                "licences": [
+                  {
+                    "name": "Premises permit",
+                    "authority": "City Council",
+                    "needed": "before registration"
+                  }
+                ]
+              }
+            }
+          ],
+          "next": {
+            "tradingLicenceNeeded": "TradingLicences",
+            "noTradingLicence": "DraftCalendar"
+          }
+        },
+        {
+          "id": "TradingLicences",
+          "kind": "form",
+          "role": "case manager",
+          "src": "any licence needed before trading has been granted",
+          "description": "Record whether the licences needed before trading are granted.",
+          "outcome": "tradingLicences holds the references of the licences granted before trading, or that they are not granted.",
+          "reads": [
+            "licences"
+          ],
+          "writes": [
+            "tradingLicences"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "These licences are needed before trading:\n\n${join(vars.licences.filter(l, l.needed == \"before trading\").map(l, \"- \" + l.name + \" (\" + l.authority + \")\"), \"\\n\")}\n\nAnswer once the authorities have decided.",
+            "fields": [
+              {
+                "name": "answer",
+                "type": "string",
+                "description": "Were they all granted?",
+                "enum": [
+                  "granted",
+                  "refused"
+                ]
+              },
+              {
+                "name": "references",
+                "type": "string",
+                "description": "The licences' references, when granted.",
+                "required": false,
+                "example": "FOOD-77"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "tradingLicencesGranted",
+              "description": "The authorities granted every licence asked about.",
+              "when": {
+                "answer": "granted"
+              },
+              "require": [
+                "references"
+              ],
+              "message": "Give the licences' references.",
+              "set": {
+                "tradingLicences": "answer.references"
+              }
+            },
+            {
+              "event": "givenUp",
+              "description": "An authority did not grant a licence.",
+              "when": {
+                "answer": "refused"
+              },
+              "set": {
+                "tradingLicences": "\"refused\""
+              }
+            },
+            {
+              "event": "givenUp",
+              "description": "The case manager gave up the file.",
+              "declined": true,
+              "set": {
+                "tradingLicences": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "tradingLicencesGranted": "DraftCalendar",
+            "givenUp": "CloseFile"
+          }
+        },
+        {
+          "id": "DraftCalendar",
+          "kind": "agent",
+          "role": "assistant",
+          "src": "a calendar of the first year's obligations, which the assistant prepares",
+          "description": "Prepare the calendar of the company's first year's obligations, or revise it from the case manager's comments.",
+          "outcome": "calendar.md holds the obligations of the company's first year with their dates.",
+          "reads": [
+            "companyName",
+            "activity",
+            "registrations",
+            "licences",
+            "calendarComments?",
+            "calendar.md?"
+          ],
+          "writes": [
+            "calendar.md"
+          ],
+          "brief": "Write calendar.md: the obligations of the company's first year after its registration, in order of date, one per line `- <when>: <obligation>`, from its activity, the registrations done and its licences. When calendarComments is set, revise the present calendar to settle each comment and keep the rest.",
+          "outcomes": [
+            {
+              "event": "calendarDrafted",
+              "description": "The assistant's calendar passed the check.",
+              "requires": [
+                "calendar.md"
+              ],
+              "check": "lines(files[\"calendar.md\"]).exists(l, l.startsWith(\"- \") && l.contains(\": \"))",
+              "message": "calendar.md needs one line `- <when>: <obligation>` per obligation.",
+              "example": {
+                "calendar.md": "# First year's obligations of Quay Bakery\n\n- Month 3: first VAT return\n- Month 12: annual accounts\n"
+              },
+              "counterExample": {
+                "calendar.md": "The company has obligations in its first year.\n"
+              }
+            }
+          ],
+          "next": {
+            "calendarDrafted": "ReviewCalendar"
+          }
+        },
+        {
+          "id": "ReviewCalendar",
+          "kind": "form",
+          "role": "case manager",
+          "src": "The case manager reviews the calendar before it goes out",
+          "description": "Review the calendar: approve it or return it with comments.",
+          "outcome": "calendarVerdict holds what the case manager decided, and calendarComments the comments.",
+          "reads": [
+            "calendar.md"
+          ],
+          "writes": [
+            "calendarVerdict",
+            "calendarComments"
+          ],
+          "form": {
+            "kind": "approval",
+            "display": "calendar.md",
+            "message": "Review the calendar of the first year's obligations before it goes to the client. To return it, reject with your comments."
+          },
+          "answers": [
+            {
+              "event": "calendarApproved",
+              "description": "The case manager approved the calendar.",
+              "when": {
+                "decision": "approve"
+              },
+              "set": {
+                "calendarVerdict": "answer.decision",
+                "calendarComments": "\"\""
+              }
+            },
+            {
+              "event": "calendarReturned",
+              "description": "The case manager returned the calendar with comments.",
+              "when": {
+                "decision": "reject"
+              },
+              "require": [
+                "comment"
+              ],
+              "message": "Write your comments.",
+              "set": {
+                "calendarVerdict": "answer.decision",
+                "calendarComments": "answer.comment"
+              },
+              "reason": "answer.comment"
+            },
+            {
+              "event": "givenUp",
+              "description": "The case manager gave up the file.",
+              "declined": true,
+              "set": {
+                "calendarVerdict": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "calendarApproved": "CompanyFile",
+            "calendarReturned": "DraftCalendar",
+            "givenUp": "CloseFile"
+          }
+        },
+        {
+          "id": "CompanyFile",
+          "kind": "write",
+          "src": "the client gets the company file: registration number, tax number, signed articles, deposit certificate, licences and a calendar",
+          "description": "Put the client's company file together.",
+          "outcome": "file/<client>/company-file.md in the shared data holds the registration number, the tax number, the signed articles, the deposit certificate, the licences and the calendar.",
+          "reads": [
+            "companyName",
+            "registrationNumber",
+            "registrations",
+            "articles.md",
+            "certificate",
+            "bank",
+            "licences",
+            "firstLicences?",
+            "tradingLicences?",
+            "calendar.md"
+          ],
+          "files": [
+            {
+              "path": "file/${slug(params.client)}/company-file.md",
+              "shared": true,
+              "content": "# Company file of ${vars.companyName}\n\n## Registration number\n\n${vars.registrationNumber}\n\n## Tax number\n\n${\"registrations/tax.md\" in shared ? shared[\"registrations/tax.md\"] : \"\"}\n\n## Signed articles\n\n${files[\"articles.md\"]}\n\n## Deposit certificate\n\n${vars.certificate} (${vars.bank})\n\n## Licences\n\n${size(vars.licences) == 0 ? \"None needed.\" : join(vars.licences.map(l, \"- \" + l.name + \" (\" + l.authority + \"), needed \" + l.needed), \"\\n\")}\n${has(vars.firstLicences) ? vars.firstLicences : \"\"}\n${has(vars.tradingLicences) ? vars.tradingLicences : \"\"}\n\n## Calendar\n\n${files[\"calendar.md\"]}\n"
+            }
+          ],
+          "event": "created",
+          "eventDescription": "The handler wrote company-file.md.",
+          "next": {
+            "created": "created"
+          },
+          "enters": {
+            "created": "file.handedOver"
+          }
+        },
+        {
+          "id": "CloseFile",
+          "kind": "write",
+          "src": "or to stop",
+          "description": "Note that the firm stopped the file.",
+          "outcome": "file/<client>/closing.md in the shared data says the firm stopped the file.",
+          "reads": [],
+          "files": [
+            {
+              "path": "file/${slug(params.client)}/closing.md",
+              "shared": true,
+              "content": "The firm stopped the file of ${params.client}.\n"
+            }
+          ],
+          "event": "abandoned",
+          "eventDescription": "The handler wrote closing.md.",
+          "next": {
+            "abandoned": "abandoned"
+          },
+          "enters": {
+            "abandoned": "file.abandoned"
+          }
+        }
+      ],
+      "loops": [
+        {
+          "id": "lawyerRounds",
+          "step": "LawyerReview",
+          "event": "documentsReturned",
+          "bound": 3,
+          "exhausted": {
+            "event": "roundsSpent",
+            "description": "The check found three rounds of comments spent.",
+            "src": "after the third the lawyer edits them directly"
+          },
+          "src": "for at most three rounds"
+        },
+        {
+          "id": "fileReturns",
+          "step": "RegistryAnswer",
+          "event": "returned",
+          "bound": 1,
+          "exhausted": {
+            "event": "returnedTwice",
+            "description": "The check found the file already returned once.",
+            "src": "a file returned twice goes to the partner"
+          },
+          "src": "a file returned twice goes to the partner"
+        }
+      ],
+      "cancel": {
+        "role": "client",
+        "event": "stopped",
+        "description": "The client stopped the file.",
+        "before": "RegistryAnswer",
+        "message": "You can stop until the registration is filed. We then invoice the work done and release the reserved name.",
+        "src": "The client can stop at any point before the registration is filed"
+      },
+      "ends": [
+        {
+          "event": "created",
+          "description": "company-file.md holds the client's company file.",
+          "success": true,
+          "src": "the client gets the company file",
+          "outputs": []
+        },
+        {
+          "event": "declined",
+          "description": "The firm declined the client.",
+          "success": false,
+          "src": "we decline the client, in writing",
+          "outputs": []
+        },
+        {
+          "event": "stopped",
+          "description": "The client stopped the file.",
+          "success": false,
+          "src": "The client can stop at any point",
+          "outputs": []
+        },
+        {
+          "event": "abandoned",
+          "description": "The firm stopped the file.",
+          "success": false,
+          "src": "or to stop",
+          "outputs": []
+        }
+      ],
+      "entities": [
+        {
+          "id": "file",
+          "description": "The client's file.",
+          "src": "The case manager owns the file",
+          "states": [
+            {
+              "id": "opened",
+              "fact": "The client has the intake form to complete.",
+              "src": "The client completes the intake form"
+            },
+            {
+              "id": "cleared",
+              "fact": "The compliance officer cleared every founder.",
+              "src": "the compliance officer checks identity"
+            },
+            {
+              "id": "nameReserved",
+              "fact": "The registry holds the company's name reserved.",
+              "src": "A free name is reserved for 30 days"
+            },
+            {
+              "id": "signed",
+              "fact": "Every founder signed the documents.",
+              "src": "All founders sign"
+            },
+            {
+              "id": "funded",
+              "fact": "The bank issued the certificate of deposit.",
+              "src": "The bank issues a certificate of deposit"
+            },
+            {
+              "id": "filed",
+              "fact": "The registration is filed at the registry.",
+              "src": "We file the registration"
+            },
+            {
+              "id": "registered",
+              "fact": "The registry registered the company.",
+              "src": "The registry registers the company"
+            },
+            {
+              "id": "handedOver",
+              "fact": "The client's company file is written.",
+              "src": "the client gets the company file"
+            },
+            {
+              "id": "declined",
+              "fact": "The firm's letter declining the client is written.",
+              "src": "we decline the client, in writing"
+            },
+            {
+              "id": "stopped",
+              "fact": "The client stopped the file.",
+              "src": "The client can stop at any point"
+            },
+            {
+              "id": "abandoned",
+              "fact": "The firm stopped the file.",
+              "src": "or to stop"
+            }
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "name": "file/${slug(params.client)}/company-file.md",
+          "src": "the client gets the company file"
+        },
+        {
+          "name": "file/${slug(params.client)}/decline-letter.md",
+          "src": "in writing"
+        },
+        {
+          "name": "file/${slug(params.client)}/reservation.md",
+          "src": "release the reserved name"
+        },
+        {
+          "name": "file/${slug(params.client)}/closing.md",
+          "src": "or to stop"
+        }
+      ]
+    },
+    {
+      "name": "FounderIdentity",
+      "description": "Check one founder's identity for the company's file.",
+      "outcome": "verdict says whether the founder is cleared.",
+      "src": "For each founder, the compliance officer checks identity",
+      "parameters": [
+        {
+          "name": "id",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The item's key."
+        },
+        {
+          "name": "name",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The founder's name."
+        },
+        {
+          "name": "address",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The founder's address."
+        },
+        {
+          "name": "nationality",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The founder's nationality."
+        },
+        {
+          "name": "proofMaxAgeMonths",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "A proof of address must be less than this many months old.",
+          "src": "less than three months old",
+          "default": 3
+        }
+      ],
+      "cells": [
+        {
+          "name": "identityDocument",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The identity document, or that it was not given.",
+          "src": "an identity document"
+        },
+        {
+          "name": "proofOfAddress",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The proof of address and its date, or that it was not given.",
+          "src": "a proof of address"
+        },
+        {
+          "name": "verdict",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "cleared",
+              "documentsWanting",
+              "sanctioned",
+              "cannotClear",
+              "unanswered"
+            ]
+          },
+          "description": "The compliance officer's verdict.",
+          "src": "the compliance officer checks identity"
+        },
+        {
+          "name": "wanting",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What is missing or out of date.",
+          "src": "If a document is missing or out of date"
+        }
+      ],
+      "steps": [
+        {
+          "id": "GiveDocuments",
+          "kind": "form",
+          "role": "founder",
+          "src": "an identity document and a proof of address less than three months old",
+          "description": "Give an identity document and a recent proof of address.",
+          "outcome": "identityDocument and proofOfAddress hold the founder's documents, or that they were not given.",
+          "reads": [
+            "wanting?"
+          ],
+          "writes": [
+            "identityDocument",
+            "proofOfAddress"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "${params.name}, give us an identity document and a proof of address less than ${string(params.proofMaxAgeMonths)} months old.${has(vars.wanting) && vars.wanting != \"\" ? \"\\n\\nStill wanting: \" + vars.wanting : \"\"}",
+            "fields": [
+              {
+                "name": "identityDocument",
+                "type": "string",
+                "description": "Your identity document: a link or its number.",
+                "example": "Passport P123456"
+              },
+              {
+                "name": "proofOfAddress",
+                "type": "string",
+                "description": "Your proof of address: a link or what it is.",
+                "example": "Electricity bill"
+              },
+              {
+                "name": "proofDate",
+                "type": "string",
+                "description": "The proof's date.",
+                "format": "date",
+                "example": "2026-11-20"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "given",
+              "description": "The founder gave the documents.",
+              "require": [
+                "identityDocument",
+                "proofOfAddress"
+              ],
+              "set": {
+                "identityDocument": "answer.identityDocument",
+                "proofOfAddress": "answer.proofOfAddress + \", dated \" + answer.proofDate"
+              }
+            },
+            {
+              "event": "notGiven",
+              "description": "The founder gave no documents.",
+              "declined": true,
+              "set": {
+                "identityDocument": "\"not given\"",
+                "proofOfAddress": "\"not given\""
+              }
+            }
+          ],
+          "next": {
+            "given": "CheckIdentity",
+            "notGiven": "CheckIdentity"
+          }
+        },
+        {
+          "id": "CheckIdentity",
+          "kind": "form",
+          "role": "compliance officer",
+          "src": "the compliance officer checks identity",
+          "description": "Check the founder's identity, documents and the sanctions lists.",
+          "outcome": "verdict holds what the officer decided, and wanting what is missing or out of date.",
+          "reads": [
+            "identityDocument",
+            "proofOfAddress"
+          ],
+          "writes": [
+            "verdict",
+            "wanting"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Founder ${params.name}, ${params.nationality}, ${params.address}.\n\nIdentity document: ${vars.identityDocument}\nProof of address (less than ${string(params.proofMaxAgeMonths)} months old): ${vars.proofOfAddress}",
+            "fields": [
+              {
+                "name": "verdict",
+                "type": "string",
+                "description": "Cleared; a document missing or out of date; on a sanctions list; or cannot be cleared.",
+                "enum": [
+                  "cleared",
+                  "documentsWanting",
+                  "sanctioned",
+                  "cannotClear"
+                ]
+              },
+              {
+                "name": "wanting",
+                "type": "string",
+                "description": "The document missing or out of date.",
+                "required": false,
+                "example": "The proof of address is five months old."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "cleared",
+              "description": "The compliance officer cleared the founder.",
+              "when": {
+                "verdict": "cleared"
+              },
+              "set": {
+                "verdict": "answer.verdict",
+                "wanting": "\"\""
+              }
+            },
+            {
+              "event": "documentsWanting",
+              "description": "The compliance officer found a document wanting.",
+              "when": {
+                "verdict": "documentsWanting"
+              },
+              "require": [
+                "wanting"
+              ],
+              "message": "Say which document is missing or out of date.",
+              "set": {
+                "verdict": "answer.verdict",
+                "wanting": "answer.wanting"
+              },
+              "reason": "answer.wanting"
+            },
+            {
+              "event": "refused",
+              "description": "The compliance officer did not clear the founder.",
+              "when": {
+                "verdict": [
+                  "sanctioned",
+                  "cannotClear"
+                ]
+              },
+              "set": {
+                "verdict": "answer.verdict"
+              }
+            },
+            {
+              "event": "refused",
+              "description": "The compliance officer did not clear the founder.",
+              "declined": true,
+              "set": {
+                "verdict": "\"unanswered\""
+              }
+            }
+          ],
+          "next": {
+            "cleared": "cleared",
+            "documentsWanting": "GiveDocuments",
+            "refused": "refused"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "cleared",
+          "description": "The founder is cleared.",
+          "success": true,
+          "src": "the compliance officer checks identity",
+          "outputs": []
+        },
+        {
+          "event": "refused",
+          "description": "The founder is not cleared.",
+          "success": false,
+          "src": "A founder on a sanctions list, or one the officer cannot clear",
+          "outputs": []
+        }
+      ]
+    },
+    {
+      "name": "Signature",
+      "description": "Have one founder sign the company's documents.",
+      "outcome": "The shared data holds the founder's signature, or the change they want.",
+      "src": "All founders sign",
+      "parameters": [
+        {
+          "name": "id",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The item's key."
+        },
+        {
+          "name": "name",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The founder's name."
+        },
+        {
+          "name": "articles",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The articles to sign."
+        },
+        {
+          "name": "agreement",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The shareholders' agreement to sign, or empty."
+        }
+      ],
+      "cells": [
+        {
+          "name": "signature",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The founder's signature, or why there is none.",
+          "src": "All founders sign"
+        },
+        {
+          "name": "change",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The change the founder wants, or empty.",
+          "src": "A founder who wants a change says what"
+        }
+      ],
+      "steps": [
+        {
+          "id": "Sign",
+          "kind": "form",
+          "role": "founder",
+          "src": "All founders sign",
+          "description": "Sign the documents, or say what to change.",
+          "outcome": "signature holds the founder's signature or that they did not sign, and change what they want changed.",
+          "reads": [],
+          "writes": [
+            "signature",
+            "change"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "${params.name}, sign the company's documents or say what you want changed.\n\n${params.articles}\n\n${params.agreement}",
+            "fields": [
+              {
+                "name": "answer",
+                "type": "string",
+                "description": "Sign, or ask for a change.",
+                "enum": [
+                  "sign",
+                  "change"
+                ]
+              },
+              {
+                "name": "signature",
+                "type": "string",
+                "description": "Your name, as signature.",
+                "required": false,
+                "example": "Ana Silva"
+              },
+              {
+                "name": "change",
+                "type": "string",
+                "description": "What you want changed.",
+                "required": false,
+                "example": "Let the founders meet twice a year."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "agreed",
+              "description": "The founder signed the documents.",
+              "when": {
+                "answer": "sign"
+              },
+              "require": [
+                "signature"
+              ],
+              "message": "Sign with your name.",
+              "set": {
+                "signature": "answer.signature",
+                "change": "\"\""
+              }
+            },
+            {
+              "event": "changeAsked",
+              "description": "The founder did not sign the documents as they are.",
+              "when": {
+                "answer": "change"
+              },
+              "require": [
+                "change"
+              ],
+              "message": "Say what you want changed.",
+              "set": {
+                "signature": "\"not signed\"",
+                "change": "answer.change"
+              }
+            },
+            {
+              "event": "changeAsked",
+              "description": "The founder did not sign the documents as they are.",
+              "declined": true,
+              "set": {
+                "signature": "\"declined\"",
+                "change": "\"Declined to sign, without saying why.\""
+              }
+            }
+          ],
+          "next": {
+            "agreed": "NoteSignature",
+            "changeAsked": "NoteChange"
+          }
+        },
+        {
+          "id": "NoteSignature",
+          "kind": "write",
+          "src": "(engine) a child hands its result back through the shared data",
+          "description": "Put the founder's signature in the shared data.",
+          "outcome": "signatures/<id>.md holds the signature, and changes/<id>.md no change.",
+          "reads": [
+            "signature"
+          ],
+          "files": [
+            {
+              "path": "signatures/${params.id}.md",
+              "content": "${params.name}: ${vars.signature}\n",
+              "shared": true
+            },
+            {
+              "path": "changes/${params.id}.md",
+              "content": " ",
+              "shared": true
+            }
+          ],
+          "event": "signed",
+          "eventDescription": "The handler wrote the result to the shared data.",
+          "next": {
+            "signed": "signed"
+          }
+        },
+        {
+          "id": "NoteChange",
+          "kind": "write",
+          "src": "A founder who wants a change says what",
+          "description": "Put the change the founder wants in the shared data.",
+          "outcome": "changes/<id>.md holds the change.",
+          "reads": [
+            "change"
+          ],
+          "files": [
+            {
+              "path": "changes/${params.id}.md",
+              "content": "- ${params.name}: ${vars.change}",
+              "shared": true
+            }
+          ],
+          "event": "changeWanted",
+          "eventDescription": "The handler wrote the result to the shared data.",
+          "next": {
+            "changeWanted": "changeWanted"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "signed",
+          "description": "The founder signed.",
+          "success": true,
+          "src": "All founders sign",
+          "outputs": []
+        },
+        {
+          "event": "changeWanted",
+          "description": "The founder did not sign the documents as they are.",
+          "success": false,
+          "src": "A founder who wants a change says what",
+          "outputs": []
+        }
+      ],
+      "exports": [
+        {
+          "name": "signatures/${params.id}.md",
+          "src": "All founders sign"
+        },
+        {
+          "name": "changes/${params.id}.md",
+          "src": "A founder who wants a change says what"
+        }
+      ]
+    },
+    {
+      "name": "Payment",
+      "description": "Have one founder pay in their share of the capital.",
+      "outcome": "payment says whether the founder paid.",
+      "src": "the founders pay in their shares of the capital",
+      "parameters": [
+        {
+          "name": "id",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The item's key."
+        },
+        {
+          "name": "name",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The founder's name."
+        },
+        {
+          "name": "amount",
+          "schema": {
+            "type": "number"
+          },
+          "description": "The founder's share of the capital, in euros."
+        },
+        {
+          "name": "bank",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The bank holding the capital account."
+        },
+        {
+          "name": "companyName",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The company's name."
+        }
+      ],
+      "cells": [
+        {
+          "name": "payment",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The payment's reference, or that there is none.",
+          "src": "the founders pay in their shares"
+        }
+      ],
+      "steps": [
+        {
+          "id": "Pay",
+          "kind": "form",
+          "role": "founder",
+          "src": "the founders pay in their shares of the capital",
+          "description": "Pay in your share of the capital.",
+          "outcome": "payment holds the payment's reference, or that the founder did not pay.",
+          "reads": [],
+          "writes": [
+            "payment"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "${params.name}, pay ${string(params.amount)} euros into the capital account of ${params.companyName} at ${params.bank}.",
+            "fields": [
+              {
+                "name": "reference",
+                "type": "string",
+                "description": "The payment's reference.",
+                "example": "PAY-1"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "paid",
+              "description": "The founder paid in their share.",
+              "require": [
+                "reference"
+              ],
+              "set": {
+                "payment": "answer.reference"
+              }
+            },
+            {
+              "event": "unpaid",
+              "description": "The founder did not pay.",
+              "declined": true,
+              "set": {
+                "payment": "\"declined\""
+              }
+            }
+          ],
+          "next": {
+            "paid": "paid",
+            "unpaid": "unpaid"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "paid",
+          "description": "The founder paid in their share.",
+          "success": true,
+          "src": "the founders pay in their shares",
+          "outputs": []
+        },
+        {
+          "event": "unpaid",
+          "description": "The founder did not pay.",
+          "success": false,
+          "src": "(assumed) a founder may not pay",
+          "outputs": []
+        }
+      ]
+    },
+    {
+      "name": "FollowUpRegistration",
+      "description": "Do one registration that follows the company's registration.",
+      "outcome": "registrations/<id>.md in the shared data holds its reference, when done.",
+      "src": "After registration, three things are done in parallel",
+      "parameters": [
+        {
+          "name": "id",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The item's key."
+        },
+        {
+          "name": "title",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The registration to do."
+        },
+        {
+          "name": "details",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What it covers."
+        },
+        {
+          "name": "companyName",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The company's name."
+        },
+        {
+          "name": "registrationNumber",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The company's registration number."
+        }
+      ],
+      "cells": [
+        {
+          "name": "reference",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The reference or number given, or that there is none.",
+          "src": "tax number"
+        }
+      ],
+      "steps": [
+        {
+          "id": "Register",
+          "kind": "form",
+          "role": "case manager",
+          "src": "the tax registration, the social security registration",
+          "description": "Do the registration and record its number.",
+          "outcome": "reference holds the number or reference given, or that it was not done.",
+          "reads": [],
+          "writes": [
+            "reference"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "${params.title} of ${params.companyName} (${params.registrationNumber}). ${params.details}",
+            "fields": [
+              {
+                "name": "reference",
+                "type": "string",
+                "description": "The number or reference given (for tax: the tax number).",
+                "example": "TAX-900"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "recorded",
+              "description": "The case manager recorded the registration.",
+              "require": [
+                "reference"
+              ],
+              "set": {
+                "reference": "answer.reference"
+              }
+            },
+            {
+              "event": "notDone",
+              "description": "The case manager did not do the registration.",
+              "declined": true,
+              "set": {
+                "reference": "\"declined\""
+              }
+            }
+          ],
+          "next": {
+            "recorded": "NoteReference",
+            "notDone": "notDone"
+          }
+        },
+        {
+          "id": "NoteReference",
+          "kind": "write",
+          "src": "(engine) a child hands its result back through the shared data",
+          "description": "Put the reference in the shared data.",
+          "outcome": "registrations/<id>.md holds the reference.",
+          "reads": [
+            "reference"
+          ],
+          "files": [
+            {
+              "path": "registrations/${params.id}.md",
+              "content": "${vars.reference}",
+              "shared": true
+            }
+          ],
+          "event": "done",
+          "eventDescription": "The handler wrote the result to the shared data.",
+          "next": {
+            "done": "done"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "done",
+          "description": "The registration is done.",
+          "success": true,
+          "src": "three things are done in parallel",
+          "outputs": []
+        },
+        {
+          "event": "notDone",
+          "description": "The registration was not done.",
+          "success": false,
+          "src": "(assumed) the case manager may give up",
+          "outputs": []
+        }
+      ],
+      "exports": [
+        {
+          "name": "registrations/${params.id}.md",
+          "src": "tax number"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "renewedReservationOver",
+      "question": "The reservation is renewed once. What happens when the renewed reservation ends too before the company is registered?",
+      "options": [
+        "The partner in charge decides whether to go on or to stop",
+        "The client proposes names again"
+      ],
+      "default": "The partner in charge decides whether to go on or to stop",
+      "src": "the reservation is renewed once"
+    },
+    {
+      "id": "lateCorrection",
+      "question": "What happens when a returned file is not sent again within 15 days?",
+      "options": [
+        "It goes to the partner in charge",
+        "The file stops"
+      ],
+      "default": "It goes to the partner in charge",
+      "src": "the file is sent again within 15 days"
+    },
+    {
+      "id": "returnedTwice",
+      "question": "What may the partner decide on a file returned twice?",
+      "options": [
+        "Have it corrected and sent again, or stop",
+        "Only stop"
+      ],
+      "default": "Have it corrected and sent again, or stop",
+      "src": "a file returned twice goes to the partner"
+    },
+    {
+      "id": "roundsAfterChange",
+      "question": "When a founder's change sends the documents back to the lawyer, do the three rounds start again?",
+      "options": [
+        "No: the rounds already spent count",
+        "Yes: three new rounds"
+      ],
+      "default": "No: the rounds already spent count",
+      "src": "the documents go back to the lawyer's review"
+    },
+    {
+      "id": "founderUnpaid",
+      "question": "What happens when a founder does not pay in their share?",
+      "options": [
+        "The firm stops the file",
+        "The partner in charge decides"
+      ],
+      "default": "The firm stops the file",
+      "src": "the founders pay in their shares of the capital"
+    },
+    {
+      "id": "licenceRefused",
+      "question": "What happens when an authority refuses a licence the company needs?",
+      "options": [
+        "The firm stops the file",
+        "The company file goes out without it"
+      ],
+      "default": "The firm stops the file",
+      "src": "any licence needed before trading has been granted"
+    },
+    {
+      "id": "firmStops",
+      "question": "When the firm stops or declines the file, is the work invoiced and the reserved name released?",
+      "options": [
+        "No: only when the client stops",
+        "Yes, as when the client stops"
+      ],
+      "default": "No: only when the client stops",
+      "src": "We then invoice the work done and release the reserved name"
+    },
+    {
+      "id": "onlineRefused",
+      "question": "What happens when the online payment institution refuses the account too?",
+      "options": [
+        "The partner decides again whether to try another one or to stop",
+        "The file stops"
+      ],
+      "default": "The partner decides again whether to try another one or to stop",
+      "src": "go on with an online payment institution or to stop"
+    }
+  ],
+  "departures": [
+    {
+      "what": "The reservation is checked just before the registration is filed and each time the registry returns the file, not on its thirtieth day",
+      "why": "The model has no clock running beside the other steps, and its rules read none: the case manager compares the date. These are the points where an ended reservation matters.",
+      "src": "if the company is not registered by then, the reservation is renewed once"
+    },
+    {
+      "what": "Forms for a founder address the role founder and name the person in the message",
+      "why": "The model addresses roles, not one particular person.",
+      "src": "the founder is asked for it again"
+    },
+    {
+      "what": "A founder who is refused ends the file only through the join of all founders' checks",
+      "why": "The founders are checked by parallel children, and the file goes on from their join.",
+      "src": "ends the file"
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "The case manager deals with the registry, the banks and the authorities and records their answers",
+      "why": "The source says \"we\" and gives the file to the case manager; these offices take no part in the run.",
+      "src": "The case manager owns the file"
+    },
+    {
+      "what": "The client says in the intake form whether the activity is in a regulated sector, whether the company will employ people and whether the director is paid",
+      "why": "Later routes depend on them and the source names no other moment.",
+      "src": "The client completes the intake form"
+    },
+    {
+      "what": "The assistant applies the case manager's corrections to the list of licences, and the case manager sees it again",
+      "why": "The list keeps one shape, and the case manager has the last word.",
+      "src": "the case manager corrects or approves it"
+    },
+    {
+      "what": "Licences needed before registration are granted before the registration is filed",
+      "why": "That is what the list's distinction means.",
+      "src": "whether it is needed before registration or only before trading"
+    },
+    {
+      "what": "The lawyer may return the documents three times; the next time they are not right, the lawyer edits them",
+      "why": "A round is one return with comments and its redraft.",
+      "src": "for at most three rounds; after the third the lawyer edits them directly"
+    },
+    {
+      "what": "After a change every founder signs again",
+      "why": "The documents they signed have changed or were reviewed again.",
+      "src": "All founders sign"
+    },
+    {
+      "what": "A founder who declines to sign counts as wanting a change, and one who gives no documents goes to the officer with none",
+      "why": "The source gives no other route.",
+      "src": "A founder who wants a change says what"
+    },
+    {
+      "what": "When a member of the firm or the director gives up a step, the firm stops the file",
+      "why": "The partner's stop is the only end of the source that fits.",
+      "src": "or to stop"
+    },
+    {
+      "what": "The declaration of beneficial owners is made even when no founder has more than 25 percent",
+      "why": "The source puts no condition on the declaration, only on whom it lists.",
+      "src": "the declaration of beneficial owners (every founder with more than 25 percent)"
+    }
+  ]
+}

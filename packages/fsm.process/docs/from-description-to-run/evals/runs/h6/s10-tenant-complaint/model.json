@@ -1,0 +1,3559 @@
+{
+  "title": "Tenant complaints before the Housing Conciliation Board",
+  "roles": [
+    {
+      "id": "tenant",
+      "kind": "person",
+      "starts": true,
+      "description": "The tenant who files the complaint.",
+      "src": "The tenant files a complaint"
+    },
+    {
+      "id": "registry",
+      "kind": "person",
+      "description": "The Board's registry, which checks the complaint and sets the hearing.",
+      "src": "The registry checks that the complaint is admissible"
+    },
+    {
+      "id": "president",
+      "kind": "person",
+      "description": "The president of the Board, who reviews a finding of inadmissibility.",
+      "src": "the president of the Board"
+    },
+    {
+      "id": "landlord",
+      "kind": "person",
+      "description": "The landlord the complaint is against.",
+      "src": "The registry notifies the landlord"
+    },
+    {
+      "id": "conciliator",
+      "kind": "person",
+      "description": "The conciliator, who holds the hearing and writes the recommendation.",
+      "src": "the conciliator records one of three results"
+    },
+    {
+      "id": "assistant",
+      "kind": "agent",
+      "tier": "normal",
+      "effort": "medium",
+      "description": "The legal assistant, who writes the case summary and drafts the record of agreement.",
+      "src": "a legal assistant writes a case summary for the conciliator"
+    },
+    {
+      "id": "registry assistant",
+      "kind": "person",
+      "assumed": true,
+      "description": "A legal assistant in the registry, who writes a document the AI assistant could not finish.",
+      "src": "(assumed) the owner: a person takes over if the agent cannot produce a valid draft"
+    }
+  ],
+  "processes": [
+    {
+      "name": "Complaint",
+      "description": "Take a tenant's complaint against a landlord from filing to the closing of the file.",
+      "outcome": "The file is closed with its result: inadmissible, struck out, settled, recommendation, not performed, or withdrawn.",
+      "src": "It covers a complaint by a tenant against a landlord, from filing to the closing of the file",
+      "parameters": [
+        {
+          "name": "maxFactsAgeYears",
+          "schema": {
+            "type": "integer"
+          },
+          "default": 2,
+          "description": "Facts older than this many years make a complaint inadmissible.",
+          "src": "when the facts are more than two years old"
+        },
+        {
+          "name": "reviewDays",
+          "schema": {
+            "type": "integer"
+          },
+          "default": 15,
+          "description": "The days the tenant has to ask for a review.",
+          "src": "within 15 days"
+        },
+        {
+          "name": "answerDays",
+          "schema": {
+            "type": "integer"
+          },
+          "default": 30,
+          "description": "The days the landlord has to answer.",
+          "src": "who has 30 days to answer"
+        },
+        {
+          "name": "minHearingDays",
+          "schema": {
+            "type": "integer"
+          },
+          "default": 15,
+          "description": "The hearing is at least this many days ahead.",
+          "src": "at least 15 days ahead"
+        },
+        {
+          "name": "followUpDays",
+          "schema": {
+            "type": "integer"
+          },
+          "default": 60,
+          "description": "The days from the signature to the follow-up.",
+          "src": "60 days after the signature"
+        }
+      ],
+      "cells": [
+        {
+          "name": "complaint",
+          "kind": "var",
+          "description": "The complaint: its parties, subject, facts and amount claimed.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "tenantName": {
+                "type": "string"
+              },
+              "tenantAddress": {
+                "type": "string"
+              },
+              "landlordName": {
+                "type": "string"
+              },
+              "landlordAddress": {
+                "type": "string"
+              },
+              "subject": {
+                "type": "string",
+                "enum": [
+                  "repairs",
+                  "deposit",
+                  "rent increase",
+                  "other"
+                ]
+              },
+              "facts": {
+                "type": "string"
+              },
+              "factsDate": {
+                "type": "string"
+              },
+              "amountClaimed": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tenantName",
+              "tenantAddress",
+              "landlordName",
+              "landlordAddress",
+              "subject",
+              "facts",
+              "factsDate",
+              "amountClaimed"
+            ]
+          },
+          "src": "The tenant files a complaint",
+          "example": {
+            "tenantName": "Ana Ruiz",
+            "tenantAddress": "12 Mill Lane, flat 3",
+            "landlordName": "Hollis Lettings",
+            "landlordAddress": "4 Quay Street",
+            "subject": "other",
+            "facts": "The boiler has been out of order since October.",
+            "factsDate": "2026-10-05",
+            "amountClaimed": "none"
+          }
+        },
+        {
+          "name": "lease",
+          "kind": "var",
+          "description": "The lease, or where it is; empty when missing.",
+          "schema": {
+            "type": "string"
+          },
+          "src": "and the lease"
+        },
+        {
+          "name": "landlordNotified",
+          "kind": "var",
+          "description": "Whether the landlord was notified, and must be told of a withdrawal.",
+          "schema": {
+            "type": "boolean"
+          },
+          "src": "the landlord, if already notified, is told"
+        },
+        {
+          "name": "admissibility",
+          "kind": "var",
+          "description": "What the registry found.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "admissible",
+              "outside competence",
+              "facts too old",
+              "unanswered"
+            ]
+          },
+          "src": "The registry checks that the complaint is admissible"
+        },
+        {
+          "name": "inadmissibleReason",
+          "kind": "var",
+          "description": "Why the complaint is inadmissible; empty when it is admissible.",
+          "schema": {
+            "type": "string"
+          },
+          "src": "a reasoned letter to the tenant"
+        },
+        {
+          "name": "inadmissibleLetter.md",
+          "kind": "file",
+          "description": "The reasoned letter to the tenant.",
+          "src": "a reasoned letter to the tenant"
+        },
+        {
+          "name": "reviewGrounds",
+          "kind": "var",
+          "description": "Why the tenant asks for a review; empty when they ask for none.",
+          "schema": {
+            "type": "string"
+          },
+          "src": "ask the president of the Board to review that decision"
+        },
+        {
+          "name": "presidentVerdict",
+          "kind": "var",
+          "description": "What the president decided.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "admit",
+              "confirm",
+              "unanswered"
+            ]
+          },
+          "src": "The president either confirms it"
+        },
+        {
+          "name": "landlordNotice.md",
+          "kind": "file",
+          "description": "The notice of the complaint to the landlord.",
+          "src": "The registry notifies the landlord"
+        },
+        {
+          "name": "landlordAnswer",
+          "kind": "var",
+          "description": "How the landlord answered: none when the time ran out, declined when they turned the request down.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "accept",
+              "contest",
+              "propose",
+              "none",
+              "declined"
+            ]
+          },
+          "src": "accept the claim, contest it with their own statement and documents, or propose a settlement"
+        },
+        {
+          "name": "landlordStatement",
+          "kind": "var",
+          "description": "The landlord's statement, if any.",
+          "schema": {
+            "type": "string"
+          },
+          "src": "their own statement"
+        },
+        {
+          "name": "landlordDocuments",
+          "kind": "var",
+          "description": "The documents the landlord relies on, if any.",
+          "schema": {
+            "type": "string"
+          },
+          "src": "statement and documents"
+        },
+        {
+          "name": "terms",
+          "kind": "var",
+          "description": "The terms proposed or agreed: who does what and by when; empty when nothing is agreed.",
+          "schema": {
+            "type": "string"
+          },
+          "src": "who does what and by when"
+        },
+        {
+          "name": "agreement",
+          "kind": "var",
+          "description": "How far the parties agree.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "full",
+              "partial",
+              "none"
+            ]
+          },
+          "src": "agreement, partial agreement, or no agreement"
+        },
+        {
+          "name": "openPoints",
+          "kind": "var",
+          "description": "The points without agreement.",
+          "schema": {
+            "type": "string"
+          },
+          "src": "the points left out of a partial one"
+        },
+        {
+          "name": "settlementVerdict",
+          "kind": "var",
+          "description": "The tenant's answer to the proposal.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "accept",
+              "refuse",
+              "unanswered"
+            ]
+          },
+          "src": "who accepts or refuses it"
+        },
+        {
+          "name": "summary.md",
+          "kind": "file",
+          "description": "The case summary for the conciliator.",
+          "src": "a case summary for the conciliator",
+          "headings": [
+            "Facts agreed",
+            "Facts in dispute",
+            "Documents relied on",
+            "Open questions"
+          ]
+        },
+        {
+          "name": "summaryStopped",
+          "kind": "var",
+          "description": "What stopped the assistant's summary; empty when it wrote one.",
+          "schema": {
+            "type": "string"
+          },
+          "src": "(assumed) the owner: a person takes over if the agent cannot produce a valid draft"
+        },
+        {
+          "name": "summaryVerdict",
+          "kind": "var",
+          "description": "The conciliator's verdict on the summary.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "take",
+              "send back",
+              "unanswered"
+            ]
+          },
+          "src": "The conciliator may send it back"
+        },
+        {
+          "name": "corrections",
+          "kind": "var",
+          "description": "What the conciliator wants corrected.",
+          "schema": {
+            "type": "string"
+          },
+          "src": "send it back for correction"
+        },
+        {
+          "name": "hearingAt",
+          "kind": "var",
+          "description": "The hearing's time (nine o'clock on its date) in epoch ms.",
+          "schema": {
+            "type": "integer"
+          },
+          "src": "The registry sets the hearing date"
+        },
+        {
+          "name": "hearingDate",
+          "kind": "var",
+          "description": "The hearing's date, as text.",
+          "schema": {
+            "type": "string"
+          },
+          "src": "The registry sets the hearing date"
+        },
+        {
+          "name": "hearingNotice.md",
+          "kind": "file",
+          "description": "The notice of the hearing to both parties.",
+          "src": "tells both parties"
+        },
+        {
+          "name": "postponed",
+          "kind": "var",
+          "description": "Whether the case was postponed once.",
+          "schema": {
+            "type": "boolean"
+          },
+          "src": "at most once in a case"
+        },
+        {
+          "name": "postponementReason",
+          "kind": "var",
+          "description": "Who asks for a postponement, and why.",
+          "schema": {
+            "type": "string"
+          },
+          "src": "Either party may ask for a postponement"
+        },
+        {
+          "name": "postponementVerdict",
+          "kind": "var",
+          "description": "What the conciliator decided on the postponement.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject",
+              "unanswered",
+              "undecided"
+            ]
+          },
+          "src": "the conciliator grants it"
+        },
+        {
+          "name": "hearingResult",
+          "kind": "var",
+          "description": "The result the conciliator recorded.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "agreement",
+              "partial agreement",
+              "no agreement",
+              "unanswered"
+            ]
+          },
+          "src": "one of three results"
+        },
+        {
+          "name": "record.md",
+          "kind": "file",
+          "description": "The record of agreement.",
+          "src": "a record of agreement",
+          "headings": [
+            "Obligations"
+          ]
+        },
+        {
+          "name": "obligations",
+          "kind": "var",
+          "description": "The record's obligations, one by one.",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "who": {
+                  "type": "string"
+                },
+                "what": {
+                  "type": "string"
+                },
+                "by": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "who",
+                "what",
+                "by"
+              ]
+            }
+          },
+          "src": "who does what and by when"
+        },
+        {
+          "name": "tenantSignature",
+          "kind": "var",
+          "description": "Whether the tenant signed.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "sign",
+              "refuse",
+              "unanswered"
+            ]
+          },
+          "src": "both parties sign it"
+        },
+        {
+          "name": "landlordSignature",
+          "kind": "var",
+          "description": "Whether the landlord signed.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "sign",
+              "refuse",
+              "unanswered"
+            ]
+          },
+          "src": "both parties sign it"
+        },
+        {
+          "name": "followUpAt",
+          "kind": "var",
+          "description": "When the agreement is followed up, in epoch ms.",
+          "schema": {
+            "type": "integer"
+          },
+          "src": "60 days after the signature"
+        },
+        {
+          "name": "recommendation",
+          "kind": "var",
+          "description": "The conciliator's recommendation.",
+          "schema": {
+            "type": "string"
+          },
+          "src": "the conciliator writes a recommendation"
+        },
+        {
+          "name": "recommendation.md",
+          "kind": "file",
+          "description": "The recommendation as the parties receive it.",
+          "src": "The parties are told that it is not binding"
+        },
+        {
+          "name": "performance",
+          "kind": "var",
+          "description": "Whether the agreement was carried out, as the tenant says.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no",
+              "unanswered"
+            ]
+          },
+          "src": "whether it has been carried out"
+        },
+        {
+          "name": "certificate.md",
+          "kind": "file",
+          "description": "The certificate of non-performance.",
+          "src": "a certificate of non-performance"
+        },
+        {
+          "name": "closing.md",
+          "kind": "file",
+          "description": "The closed file's result.",
+          "src": "Every closed file states its result",
+          "result": true
+        },
+        {
+          "name": "recordStopped",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What stopped the assistant's record of agreement; empty when it drafted one.",
+          "src": "(assumed) the owner: a person takes over if the agent cannot produce a valid draft"
+        },
+        {
+          "name": "refusedRecord",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Who refused to sign a record drawn up before the hearing, and its terms.",
+          "src": "If either refuses to sign, the result is no agreement"
+        },
+        {
+          "name": "summaryParts",
+          "kind": "var",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "agreedFacts": {
+                "type": "string"
+              },
+              "disputedFacts": {
+                "type": "string"
+              },
+              "documents": {
+                "type": "string"
+              },
+              "openQuestions": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "agreedFacts",
+              "disputedFacts",
+              "documents",
+              "openQuestions"
+            ]
+          },
+          "description": "The four parts of a summary written by hand.",
+          "src": "(assumed) the owner: a person takes over if the agent cannot produce a valid draft",
+          "example": {
+            "agreedFacts": "None.",
+            "disputedFacts": "None.",
+            "documents": "None.",
+            "openQuestions": "None."
+          }
+        }
+      ],
+      "start": "File",
+      "phases": [
+        {
+          "id": "Admission",
+          "description": "Check the complaint's admissibility, with the president's review of a refusal.",
+          "outcome": "admissibility holds the registry's finding, and presidentVerdict the president's on a review.",
+          "steps": [
+            "CheckAdmissible",
+            "InadmissibleLetter",
+            "AskReview",
+            "President"
+          ],
+          "src": "The registry checks that the complaint is admissible"
+        },
+        {
+          "id": "Lease",
+          "description": "Ask the tenant for a missing lease.",
+          "outcome": "lease holds the lease, or is empty when it did not come in time.",
+          "steps": [
+            "LeaseGiven",
+            "AskLease"
+          ],
+          "src": "If the lease is missing, the registry asks the tenant for it"
+        },
+        {
+          "id": "Answer",
+          "description": "Get the landlord's answer, and the tenant's to a settlement proposal.",
+          "outcome": "landlordAnswer holds the landlord's answer, and terms what both accept.",
+          "steps": [
+            "NotifyLandlord",
+            "LandlordAnswer",
+            "TenantSettlement"
+          ],
+          "src": "The landlord's answer"
+        },
+        {
+          "id": "EarlyRecord",
+          "description": "Draft the record of an accepted claim or settlement and have both parties sign it.",
+          "outcome": "record.md holds the record, and both signatures are known.",
+          "steps": [
+            "DraftEarlyRecord",
+            "EarlyRecordByHand",
+            "FileEarlyRecord",
+            "EarlyTenantSigns",
+            "EarlyLandlordSigns"
+          ],
+          "src": "If the landlord accepts, the registry draws up a record of agreement (step 10)"
+        },
+        {
+          "id": "Summary",
+          "description": "Write the case summary and correct it until the conciliator takes it.",
+          "outcome": "summary.md holds the summary the conciliator takes to the hearing.",
+          "steps": [
+            "WriteSummary",
+            "SummaryByHand",
+            "FileSummary",
+            "ReviewSummary"
+          ],
+          "src": "a legal assistant writes a case summary for the conciliator"
+        },
+        {
+          "id": "Scheduling",
+          "description": "Set the hearing date, tell the parties and settle a postponement.",
+          "outcome": "hearingAt holds the date of the hearing, and it has come.",
+          "steps": [
+            "SetHearing",
+            "MoveHearing",
+            "TellHearing",
+            "PostponementLeft",
+            "AskPostponement",
+            "DecidePostponement",
+            "AwaitHearing"
+          ],
+          "src": "The registry sets the hearing date"
+        },
+        {
+          "id": "Record",
+          "description": "Draft the record of the agreement reached at the hearing and have both parties sign it.",
+          "outcome": "record.md holds the record, and both signatures are known.",
+          "steps": [
+            "DraftRecord",
+            "RecordByHand",
+            "FileRecord",
+            "TenantSigns",
+            "LandlordSigns"
+          ],
+          "src": "the assistant drafts a record of agreement"
+        },
+        {
+          "id": "Recommendation",
+          "description": "Write the recommendation and tell the parties what it is worth.",
+          "outcome": "recommendation.md holds the recommendation the parties receive.",
+          "steps": [
+            "Recommend",
+            "TellRecommendation"
+          ],
+          "src": "the conciliator writes a recommendation"
+        },
+        {
+          "id": "OpenPoints",
+          "description": "Write the recommendation on the points left out of a partial agreement and tell the parties.",
+          "outcome": "recommendation.md holds the recommendation on the points left out.",
+          "steps": [
+            "RecommendOpenPoints",
+            "TellOpenPoints"
+          ],
+          "src": "for the points left out of a partial one"
+        }
+      ],
+      "steps": [
+        {
+          "id": "File",
+          "kind": "form",
+          "src": "The tenant files a complaint: their name and address, the landlord's name and address, the subject (repairs, deposit, rent increase, or other), the facts, the amount claimed if any, and the lease",
+          "description": "File the complaint with its parties, subject, facts, amount and lease.",
+          "outcome": "complaint holds the parties, the subject, the facts and the amount claimed; lease holds the lease, empty when it is missing.",
+          "reads": [],
+          "writes": [
+            "complaint",
+            "lease",
+            "landlordNotified"
+          ],
+          "next": {
+            "filed": "CheckAdmissible",
+            "withdrawn": "withdrawn"
+          },
+          "role": "tenant",
+          "form": {
+            "kind": "questions",
+            "message": "File your complaint with the Housing Conciliation Board.",
+            "fields": [
+              {
+                "name": "tenantName",
+                "type": "string",
+                "description": "Your name.",
+                "example": "Ana Ruiz"
+              },
+              {
+                "name": "tenantAddress",
+                "type": "string",
+                "description": "Your address.",
+                "example": "12 Mill Lane, flat 3"
+              },
+              {
+                "name": "landlordName",
+                "type": "string",
+                "description": "The landlord's name.",
+                "example": "Hollis Lettings"
+              },
+              {
+                "name": "landlordAddress",
+                "type": "string",
+                "description": "The landlord's address.",
+                "example": "4 Quay Street"
+              },
+              {
+                "name": "subject",
+                "type": "string",
+                "description": "What the complaint is about.",
+                "enum": [
+                  "repairs",
+                  "deposit",
+                  "rent increase",
+                  "other"
+                ],
+                "example": "repairs"
+              },
+              {
+                "name": "facts",
+                "type": "string",
+                "description": "What happened.",
+                "example": "The boiler has been out of order since October and the landlord has not repaired it."
+              },
+              {
+                "name": "factsDate",
+                "type": "string",
+                "description": "The date of the facts.",
+                "format": "date",
+                "example": "2026-10-05"
+              },
+              {
+                "name": "amountClaimed",
+                "type": "number",
+                "description": "The amount claimed, if any.",
+                "required": false,
+                "minimum": 0
+              },
+              {
+                "name": "lease",
+                "type": "string",
+                "description": "The lease: its text, or where the attached document is.",
+                "required": false,
+                "example": "lease-ruiz.pdf"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "filed",
+              "description": "The tenant filed the complaint.",
+              "require": [
+                "tenantName",
+                "tenantAddress",
+                "landlordName",
+                "landlordAddress",
+                "facts"
+              ],
+              "message": "Give both names, both addresses and the facts.",
+              "set": {
+                "complaint": "{\"tenantName\": trim(answer.tenantName), \"tenantAddress\": trim(answer.tenantAddress), \"landlordName\": trim(answer.landlordName), \"landlordAddress\": trim(answer.landlordAddress), \"subject\": answer.subject, \"facts\": trim(answer.facts), \"factsDate\": answer.factsDate, \"amountClaimed\": has(answer.amountClaimed) ? string(answer.amountClaimed) : \"none\"}",
+                "lease": "has(answer.lease) ? trim(answer.lease) : \"\"",
+                "landlordNotified": "false"
+              }
+            },
+            {
+              "event": "withdrawn",
+              "description": "The tenant gave up filing the complaint.",
+              "declined": true,
+              "set": {
+                "landlordNotified": "false"
+              }
+            }
+          ],
+          "enters": {
+            "withdrawn": "complaint.withdrawn"
+          }
+        },
+        {
+          "id": "CheckAdmissible",
+          "kind": "form",
+          "src": "The registry checks that the complaint is admissible",
+          "description": "Check that the complaint is within the Board's competence and its facts are recent enough.",
+          "outcome": "admissibility holds what the registry found; inadmissibleReason holds the reason when the complaint is inadmissible.",
+          "reads": [
+            "complaint",
+            "maxFactsAgeYears"
+          ],
+          "writes": [
+            "admissibility",
+            "inadmissibleReason"
+          ],
+          "next": {
+            "admissible": "Lease",
+            "notAdmissible": "InadmissibleLetter"
+          },
+          "role": "registry",
+          "form": {
+            "kind": "questions",
+            "message": "**Complaint:** ${vars.complaint.tenantName} against ${vars.complaint.landlordName}, about ${vars.complaint.subject}.\n\n**Facts (${vars.complaint.factsDate}):** ${vars.complaint.facts}\n\n**Amount claimed:** ${vars.complaint.amountClaimed}\n\nIt is inadmissible when its subject is outside the Board's competence (anything under \"other\" that is not about the lease), or when the facts are more than ${string(params.maxFactsAgeYears)} years old.",
+            "fields": [
+              {
+                "name": "finding",
+                "type": "string",
+                "description": "What you find. Outside competence is possible only under \"other\".",
+                "enum": [
+                  "admissible",
+                  "outside competence",
+                  "facts too old"
+                ]
+              },
+              {
+                "name": "reason",
+                "type": "string",
+                "description": "The reason, for the letter to the tenant, when inadmissible.",
+                "required": false
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "admissible",
+              "description": "The registry found the complaint admissible.",
+              "when": {
+                "finding": "admissible"
+              },
+              "set": {
+                "admissibility": "answer.finding",
+                "inadmissibleReason": "\"\""
+              }
+            },
+            {
+              "event": "notAdmissible",
+              "description": "The registry did not find the complaint admissible.",
+              "when": {
+                "finding": "facts too old"
+              },
+              "require": [
+                "reason"
+              ],
+              "message": "Give the reason.",
+              "set": {
+                "admissibility": "answer.finding",
+                "inadmissibleReason": "trim(answer.reason)"
+              }
+            },
+            {
+              "event": "notAdmissible",
+              "description": "The registry did not find the complaint admissible.",
+              "when": "answer.finding == \"outside competence\" && vars.complaint.subject == \"other\"",
+              "require": [
+                "reason"
+              ],
+              "message": "Give the reason; a subject other than \"other\" is within the Board's competence.",
+              "set": {
+                "admissibility": "answer.finding",
+                "inadmissibleReason": "trim(answer.reason)"
+              }
+            },
+            {
+              "event": "notAdmissible",
+              "description": "The registry did not find the complaint admissible.",
+              "declined": true,
+              "set": {
+                "admissibility": "\"unanswered\"",
+                "inadmissibleReason": "\"The registry did not find the complaint admissible and recorded no further reason.\""
+              }
+            }
+          ],
+          "enters": {
+            "admissible": "complaint.admitted"
+          }
+        },
+        {
+          "id": "InadmissibleLetter",
+          "kind": "write",
+          "src": "An inadmissible complaint is closed with a reasoned letter to the tenant",
+          "description": "Write the reasoned letter telling the tenant the complaint is inadmissible.",
+          "outcome": "inadmissibleLetter.md holds the reason and the tenant's right to a review.",
+          "reads": [
+            "complaint",
+            "inadmissibleReason",
+            "reviewDays"
+          ],
+          "writes": [
+            "inadmissibleLetter.md"
+          ],
+          "next": {
+            "letterWritten": "AskReview"
+          },
+          "files": [
+            {
+              "path": "inadmissibleLetter.md",
+              "content": "To ${vars.complaint.tenantName}\n${vars.complaint.tenantAddress}\n\nYour complaint against ${vars.complaint.landlordName} is inadmissible.\n\nReason: ${vars.inadmissibleReason}\n\nYou may ask the president of the Board to review this decision within ${string(params.reviewDays)} days.\n"
+            }
+          ],
+          "event": "letterWritten",
+          "eventDescription": "The handler wrote inadmissibleLetter.md."
+        },
+        {
+          "id": "AskReview",
+          "kind": "form",
+          "src": "who may ask the president of the Board to review that decision within 15 days",
+          "description": "Ask the president to review the decision, if you want to.",
+          "outcome": "reviewGrounds holds why the tenant asks for a review, empty when they ask for none.",
+          "reads": [
+            "inadmissibleLetter.md",
+            "inadmissibleReason"
+          ],
+          "writes": [
+            "reviewGrounds"
+          ],
+          "next": {
+            "reviewAsked": "President",
+            "noReview": "CloseInadmissible",
+            "reviewTimeOver": "CloseInadmissible"
+          },
+          "role": "tenant",
+          "form": {
+            "kind": "questions",
+            "message": "Your complaint was found inadmissible: ${vars.inadmissibleReason}\n\nYou may ask the president of the Board to review this decision. Decline if you do not want a review.",
+            "fields": [
+              {
+                "name": "grounds",
+                "type": "string",
+                "description": "Why the decision should be reviewed."
+              }
+            ],
+            "display": "inadmissibleLetter.md"
+          },
+          "answers": [
+            {
+              "event": "reviewAsked",
+              "description": "The tenant asked the president for a review.",
+              "require": [
+                "grounds"
+              ],
+              "set": {
+                "reviewGrounds": "trim(answer.grounds)"
+              }
+            },
+            {
+              "event": "noReview",
+              "description": "The tenant asked for no review.",
+              "declined": true,
+              "set": {
+                "reviewGrounds": "\"\""
+              }
+            }
+          ],
+          "deadline": {
+            "after": "15d",
+            "event": "reviewTimeOver",
+            "description": "Fifteen days passed without a request for review.",
+            "set": {
+              "reviewGrounds": "\"\""
+            }
+          }
+        },
+        {
+          "id": "President",
+          "kind": "form",
+          "src": "The president either confirms it, which closes the file, or admits the complaint",
+          "description": "Review the decision: confirm it, or admit the complaint.",
+          "outcome": "presidentVerdict holds what the president decided.",
+          "reads": [
+            "complaint",
+            "inadmissibleReason",
+            "reviewGrounds"
+          ],
+          "writes": [
+            "presidentVerdict"
+          ],
+          "next": {
+            "admitted": "Lease",
+            "confirmed": "CloseInadmissible"
+          },
+          "role": "president",
+          "form": {
+            "kind": "questions",
+            "message": "**Complaint:** ${vars.complaint.tenantName} against ${vars.complaint.landlordName}, about ${vars.complaint.subject}.\n\n**Facts (${vars.complaint.factsDate}):** ${vars.complaint.facts}\n\n**Amount claimed:** ${vars.complaint.amountClaimed}\n\n**Found inadmissible because:** ${vars.inadmissibleReason}\n\n**The tenant asks for a review:** ${vars.reviewGrounds}",
+            "fields": [
+              {
+                "name": "verdict",
+                "type": "string",
+                "description": "Confirm the decision, or admit the complaint.",
+                "enum": [
+                  "admit",
+                  "confirm"
+                ]
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "admitted",
+              "description": "The president admitted the complaint.",
+              "when": {
+                "verdict": "admit"
+              },
+              "set": {
+                "presidentVerdict": "answer.verdict"
+              }
+            },
+            {
+              "event": "confirmed",
+              "description": "The president did not admit the complaint.",
+              "when": {
+                "verdict": "confirm"
+              },
+              "set": {
+                "presidentVerdict": "answer.verdict"
+              }
+            },
+            {
+              "event": "confirmed",
+              "description": "The president did not admit the complaint.",
+              "declined": true,
+              "set": {
+                "presidentVerdict": "\"unanswered\""
+              }
+            }
+          ],
+          "enters": {
+            "admitted": "complaint.admitted"
+          }
+        },
+        {
+          "id": "CloseInadmissible",
+          "kind": "write",
+          "src": "An inadmissible complaint is closed",
+          "description": "Close the file as inadmissible.",
+          "outcome": "closing.md states the result inadmissible and its reason.",
+          "reads": [
+            "complaint",
+            "inadmissibleReason"
+          ],
+          "writes": [
+            "closing.md"
+          ],
+          "next": {
+            "closedInadmissible": "inadmissible"
+          },
+          "files": [
+            {
+              "path": "closing.md",
+              "content": "# File closed\n\nComplaint of ${vars.complaint.tenantName} against ${vars.complaint.landlordName}.\n\nResult: inadmissible\n\nReason: ${vars.inadmissibleReason}\n"
+            }
+          ],
+          "event": "closedInadmissible",
+          "eventDescription": "The handler wrote closing.md with the result inadmissible.",
+          "enters": {
+            "closedInadmissible": "complaint.inadmissible"
+          }
+        },
+        {
+          "id": "LeaseGiven",
+          "kind": "decision",
+          "src": "If the lease is missing",
+          "description": "Read whether the lease came with the complaint.",
+          "outcome": "Whether the lease must be asked for is known: only when lease is empty.",
+          "reads": [
+            "lease"
+          ],
+          "writes": [],
+          "next": {
+            "leaseMissing": "AskLease",
+            "leaseThere": "NotifyLandlord"
+          },
+          "branches": [
+            {
+              "event": "leaseMissing",
+              "description": "The decision read no lease in the complaint.",
+              "when": "trim(vars.lease) == \"\"",
+              "example": {
+                "lease": ""
+              }
+            },
+            {
+              "event": "leaseThere",
+              "description": "The decision read a lease in the complaint.",
+              "when": "true",
+              "example": {
+                "lease": "lease-ruiz.pdf"
+              }
+            }
+          ]
+        },
+        {
+          "id": "AskLease",
+          "kind": "form",
+          "src": "the registry asks the tenant for it and gives 10 days",
+          "description": "Send the missing lease.",
+          "outcome": "lease holds the lease the tenant sent, when they sent it.",
+          "reads": [
+            "complaint"
+          ],
+          "writes": [
+            "lease"
+          ],
+          "next": {
+            "leaseSent": "NotifyLandlord",
+            "withdrawn": "withdrawn",
+            "leaseTimeOver": "StrikeOut"
+          },
+          "role": "tenant",
+          "form": {
+            "kind": "questions",
+            "message": "The lease is missing from your complaint against ${vars.complaint.landlordName}. Send it within 10 days, or the complaint is struck out.",
+            "fields": [
+              {
+                "name": "lease",
+                "type": "string",
+                "description": "The lease: its text, or where the attached document is.",
+                "example": "lease-ruiz.pdf"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "leaseSent",
+              "description": "The tenant sent the lease.",
+              "require": [
+                "lease"
+              ],
+              "set": {
+                "lease": "trim(answer.lease)"
+              }
+            },
+            {
+              "event": "withdrawn",
+              "description": "The tenant withdrew the complaint.",
+              "declined": true
+            }
+          ],
+          "deadline": {
+            "after": "10d",
+            "event": "leaseTimeOver",
+            "description": "Ten days passed without the lease.",
+            "set": {
+              "lease": "\"\""
+            }
+          },
+          "enters": {
+            "withdrawn": "complaint.withdrawn"
+          }
+        },
+        {
+          "id": "StrikeOut",
+          "kind": "write",
+          "src": "Without it after 10 days the complaint is struck out",
+          "description": "Strike the complaint out and close the file.",
+          "outcome": "closing.md states the result struck out.",
+          "reads": [
+            "complaint"
+          ],
+          "writes": [
+            "closing.md"
+          ],
+          "next": {
+            "closedStruckOut": "struckOut"
+          },
+          "files": [
+            {
+              "path": "closing.md",
+              "content": "# File closed\n\nComplaint of ${vars.complaint.tenantName} against ${vars.complaint.landlordName}.\n\nResult: struck out\n\nThe tenant did not send the lease in the time given.\n"
+            }
+          ],
+          "event": "closedStruckOut",
+          "eventDescription": "The handler wrote closing.md with the result struck out.",
+          "enters": {
+            "closedStruckOut": "complaint.struckOut"
+          }
+        },
+        {
+          "id": "NotifyLandlord",
+          "kind": "write",
+          "src": "The registry notifies the landlord, who has 30 days to answer",
+          "description": "Write the notice of the complaint to the landlord.",
+          "outcome": "landlordNotice.md holds the complaint and the ways to answer it; landlordNotified is true.",
+          "reads": [
+            "complaint",
+            "lease",
+            "answerDays"
+          ],
+          "writes": [
+            "landlordNotice.md",
+            "landlordNotified",
+            "postponed"
+          ],
+          "next": {
+            "notified": "LandlordAnswer"
+          },
+          "files": [
+            {
+              "path": "landlordNotice.md",
+              "content": "To ${vars.complaint.landlordName}\n${vars.complaint.landlordAddress}\n\n**Complaint:** ${vars.complaint.tenantName} against ${vars.complaint.landlordName}, about ${vars.complaint.subject}.\n\n**Facts (${vars.complaint.factsDate}):** ${vars.complaint.facts}\n\n**Amount claimed:** ${vars.complaint.amountClaimed}\n\n**Lease:** ${vars.lease}\n\nYou have ${string(params.answerDays)} days to accept the claim, contest it with your own statement and documents, or propose a settlement.\n"
+            }
+          ],
+          "event": "notified",
+          "eventDescription": "The handler wrote landlordNotice.md.",
+          "set": {
+            "landlordNotified": "true",
+            "postponed": "false"
+          },
+          "enters": {
+            "notified": "complaint.notified"
+          }
+        },
+        {
+          "id": "LandlordAnswer",
+          "kind": "form",
+          "src": "The landlord may accept the claim, contest it with their own statement and documents, or propose a settlement",
+          "description": "Answer the complaint: accept the claim, contest it, or propose a settlement.",
+          "outcome": "landlordAnswer holds how the landlord answered; landlordStatement, landlordDocuments and terms hold what came with it.",
+          "reads": [
+            "landlordNotice.md",
+            "complaint"
+          ],
+          "writes": [
+            "landlordAnswer",
+            "landlordStatement",
+            "landlordDocuments",
+            "terms",
+            "agreement",
+            "openPoints",
+            "refusedRecord",
+            "corrections"
+          ],
+          "next": {
+            "claimAccepted": "DraftEarlyRecord",
+            "contested": "WriteSummary",
+            "proposed": "TenantSettlement",
+            "noAnswer": "WriteSummary",
+            "answerTimeOver": "WriteSummary"
+          },
+          "role": "landlord",
+          "form": {
+            "kind": "questions",
+            "message": "Complaint of ${vars.complaint.tenantName}: ${vars.complaint.facts}\n\nAccept the claim, contest it, or propose a settlement.",
+            "fields": [
+              {
+                "name": "answer",
+                "type": "string",
+                "description": "Your answer.",
+                "enum": [
+                  "accept",
+                  "contest",
+                  "propose"
+                ]
+              },
+              {
+                "name": "statement",
+                "type": "string",
+                "description": "Your statement, when you contest.",
+                "required": false,
+                "example": "The landlord was told of the boiler only in December."
+              },
+              {
+                "name": "documents",
+                "type": "string",
+                "description": "The documents you rely on, when you contest.",
+                "required": false,
+                "example": "repair-log.pdf"
+              },
+              {
+                "name": "terms",
+                "type": "string",
+                "description": "When you accept or propose: who does what and by when.",
+                "required": false,
+                "example": "The landlord repairs the boiler by 2027-02-15."
+              }
+            ],
+            "display": "landlordNotice.md"
+          },
+          "answers": [
+            {
+              "event": "claimAccepted",
+              "description": "The landlord accepted the claim.",
+              "when": {
+                "answer": "accept"
+              },
+              "require": [
+                "terms"
+              ],
+              "message": "Say who does what and by when.",
+              "set": {
+                "landlordAnswer": "answer.answer",
+                "landlordStatement": "\"\"",
+                "landlordDocuments": "\"\"",
+                "terms": "trim(answer.terms)",
+                "agreement": "\"full\"",
+                "openPoints": "\"\"",
+                "refusedRecord": "\"\"",
+                "corrections": "\"\""
+              }
+            },
+            {
+              "event": "contested",
+              "description": "The landlord contested the claim.",
+              "when": {
+                "answer": "contest"
+              },
+              "require": [
+                "statement"
+              ],
+              "message": "Give your statement.",
+              "set": {
+                "landlordAnswer": "answer.answer",
+                "landlordStatement": "trim(answer.statement)",
+                "landlordDocuments": "has(answer.documents) ? trim(answer.documents) : \"\"",
+                "terms": "\"\"",
+                "agreement": "\"none\"",
+                "openPoints": "\"\"",
+                "refusedRecord": "\"\"",
+                "corrections": "\"\""
+              }
+            },
+            {
+              "event": "proposed",
+              "description": "The landlord proposed a settlement.",
+              "when": {
+                "answer": "propose"
+              },
+              "require": [
+                "terms"
+              ],
+              "message": "Say who would do what and by when.",
+              "set": {
+                "landlordAnswer": "answer.answer",
+                "landlordStatement": "has(answer.statement) ? trim(answer.statement) : \"\"",
+                "landlordDocuments": "has(answer.documents) ? trim(answer.documents) : \"\"",
+                "terms": "trim(answer.terms)",
+                "agreement": "\"none\"",
+                "openPoints": "\"\"",
+                "refusedRecord": "\"\"",
+                "corrections": "\"\""
+              }
+            },
+            {
+              "event": "noAnswer",
+              "description": "The landlord turned the request for an answer down.",
+              "declined": true,
+              "set": {
+                "landlordAnswer": "\"declined\"",
+                "landlordStatement": "\"\"",
+                "landlordDocuments": "\"\"",
+                "terms": "\"\"",
+                "agreement": "\"none\"",
+                "openPoints": "\"\"",
+                "refusedRecord": "\"\"",
+                "corrections": "\"\""
+              }
+            }
+          ],
+          "deadline": {
+            "after": "30d",
+            "event": "answerTimeOver",
+            "description": "Thirty days passed without the landlord's answer.",
+            "set": {
+              "landlordAnswer": "\"none\"",
+              "landlordStatement": "\"\"",
+              "landlordDocuments": "\"\"",
+              "terms": "\"\"",
+              "agreement": "\"none\"",
+              "openPoints": "\"\"",
+              "refusedRecord": "\"\"",
+              "corrections": "\"\""
+            }
+          }
+        },
+        {
+          "id": "TenantSettlement",
+          "kind": "form",
+          "src": "A settlement proposal is sent to the tenant, who accepts or refuses it",
+          "description": "Accept or refuse the landlord's settlement proposal.",
+          "outcome": "settlementVerdict holds the tenant's answer to the proposal.",
+          "reads": [
+            "complaint",
+            "terms"
+          ],
+          "writes": [
+            "settlementVerdict",
+            "terms",
+            "agreement"
+          ],
+          "next": {
+            "settlementAccepted": "DraftEarlyRecord",
+            "settlementRefused": "WriteSummary"
+          },
+          "role": "tenant",
+          "form": {
+            "kind": "questions",
+            "message": "${vars.complaint.landlordName} proposes this settlement:\n\n${vars.terms}\n\nAccept it, or refuse it: the case then goes to a hearing.",
+            "fields": [
+              {
+                "name": "verdict",
+                "type": "string",
+                "description": "Accept or refuse.",
+                "enum": [
+                  "accept",
+                  "refuse"
+                ]
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "settlementAccepted",
+              "description": "The tenant accepted the settlement.",
+              "when": {
+                "verdict": "accept"
+              },
+              "set": {
+                "settlementVerdict": "answer.verdict",
+                "agreement": "\"full\""
+              }
+            },
+            {
+              "event": "settlementRefused",
+              "description": "The tenant did not accept the settlement.",
+              "when": {
+                "verdict": "refuse"
+              },
+              "set": {
+                "settlementVerdict": "answer.verdict",
+                "terms": "\"\""
+              }
+            },
+            {
+              "event": "settlementRefused",
+              "description": "The tenant did not accept the settlement.",
+              "declined": true,
+              "set": {
+                "settlementVerdict": "\"unanswered\"",
+                "terms": "\"\""
+              }
+            }
+          ]
+        },
+        {
+          "id": "DraftEarlyRecord",
+          "kind": "agent",
+          "src": "If the landlord accepts, the registry draws up a record of agreement (step 10)",
+          "description": "Draft the record of agreement from the terms agreed, before any hearing.",
+          "outcome": "record.md holds who does what and by when; obligations lists the same, one by one.",
+          "reads": [
+            "complaint",
+            "terms",
+            "record.md?"
+          ],
+          "writes": [
+            "record.md",
+            "obligations",
+            "recordStopped"
+          ],
+          "next": {
+            "recordDrafted": "EarlyTenantSigns",
+            "failed": "EarlyRecordByHand",
+            "checkFailed": "EarlyRecordByHand"
+          },
+          "role": "assistant",
+          "brief": "Write record.md: name the tenant and the landlord, then under the heading `Obligations` one line for each thing agreed in terms: who does it, what, and by when. Return the same in obligations, each with who, what and by, worded as in record.md. Add nothing the terms do not hold.",
+          "outcomes": [
+            {
+              "event": "recordDrafted",
+              "description": "The assistant's record passed the check.",
+              "requires": [
+                "record.md",
+                "obligations"
+              ],
+              "check": "size(outputs.obligations) > 0 && outputs.obligations.all(o, trim(o.who) != \"\" && trim(o.what) != \"\" && trim(o.by) != \"\" && files[\"record.md\"].contains(o.what) && files[\"record.md\"].contains(o.by))",
+              "message": "Each obligation needs who, what and by, and record.md holds its what and by in the same words.",
+              "example": {
+                "record.md": "# Record of agreement\n\nAna Ruiz (tenant) and Hollis Lettings (landlord).\n\n## Obligations\n\n- The landlord: repair the boiler, by 2027-02-15.\n- The tenant: give access to the flat, by 2027-02-10.\n",
+                "obligations": [
+                  {
+                    "who": "The landlord",
+                    "what": "repair the boiler",
+                    "by": "2027-02-15"
+                  },
+                  {
+                    "who": "The tenant",
+                    "what": "give access to the flat",
+                    "by": "2027-02-10"
+                  }
+                ]
+              },
+              "counterExample": {
+                "obligations": [
+                  {
+                    "who": "The landlord",
+                    "what": "repair the boiler",
+                    "by": ""
+                  }
+                ]
+              },
+              "set": {
+                "recordStopped": "\"\""
+              }
+            }
+          ],
+          "failures": {
+            "failed": {
+              "set": {
+                "recordStopped": "\"The assistant finished no record: \" + state.reason"
+              }
+            },
+            "checkFailed": {
+              "set": {
+                "recordStopped": "\"The assistant finished no record: \" + state.reason"
+              }
+            }
+          }
+        },
+        {
+          "id": "EarlyRecordByHand",
+          "kind": "form",
+          "role": "registry assistant",
+          "src": "(assumed) the owner: a person takes over if the agent cannot produce a valid draft",
+          "description": "Write the obligations of the record of agreement the AI assistant could not finish, before any hearing.",
+          "outcome": "obligations holds who does what and by when, one by one.",
+          "reads": [
+            "complaint",
+            "terms",
+            "recordStopped"
+          ],
+          "writes": [
+            "obligations"
+          ],
+          "next": {
+            "obligationsGiven": "FileEarlyRecord",
+            "obligationsNotGiven": "EarlyRecordByHand"
+          },
+          "form": {
+            "kind": "questions",
+            "message": "${vars.recordStopped}\n\nWrite the record of agreement of ${vars.complaint.tenantName} against ${vars.complaint.landlordName} from the terms agreed:\n\n${vars.terms}",
+            "fields": [
+              {
+                "name": "obligations",
+                "type": "string",
+                "description": "One obligation a line: who | what | by when.",
+                "example": "The landlord | repair the boiler | 2027-02-15\nThe tenant | give access to the flat | 2027-02-10"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "obligationsGiven",
+              "description": "The registry assistant wrote the obligations.",
+              "when": "size(lines(answer.obligations).filter(l, trim(l) != \"\")) > 0 && lines(answer.obligations).filter(l, trim(l) != \"\").all(l, size(l.split(\"|\")) == 3 && l.split(\"|\").all(x, trim(x) != \"\"))",
+              "message": "Write each line as: who | what | by when.",
+              "set": {
+                "obligations": "lines(answer.obligations).filter(l, trim(l) != \"\").map(l, {\"who\": trim(l.split(\"|\")[0]), \"what\": trim(l.split(\"|\")[1]), \"by\": trim(l.split(\"|\")[2])})"
+              }
+            },
+            {
+              "event": "obligationsNotGiven",
+              "description": "The registry assistant left the record unwritten.",
+              "declined": true
+            }
+          ]
+        },
+        {
+          "id": "FileEarlyRecord",
+          "kind": "write",
+          "src": "(engine) the form's answer becomes the record file",
+          "description": "Put the obligations written by hand into record.md, before any hearing.",
+          "outcome": "record.md holds who does what and by when.",
+          "reads": [
+            "complaint",
+            "obligations"
+          ],
+          "writes": [
+            "record.md"
+          ],
+          "next": {
+            "recordFiled": "EarlyTenantSigns"
+          },
+          "files": [
+            {
+              "path": "record.md",
+              "content": "# Record of agreement\n\n${vars.complaint.tenantName} (tenant) and ${vars.complaint.landlordName} (landlord).\n\n## Obligations\n\n${join(vars.obligations.map(o, \"- \" + o.who + \": \" + o.what + \", by \" + o.by), \"\\n\")}\n"
+            }
+          ],
+          "event": "recordFiled",
+          "eventDescription": "The handler wrote record.md."
+        },
+        {
+          "id": "EarlyTenantSigns",
+          "kind": "form",
+          "src": "both parties sign it",
+          "description": "Sign the record of agreement, or refuse to, before any hearing.",
+          "outcome": "tenantSignature holds whether the tenant signed.",
+          "reads": [
+            "complaint",
+            "record.md",
+            "terms"
+          ],
+          "writes": [
+            "tenantSignature",
+            "agreement",
+            "terms",
+            "openPoints",
+            "refusedRecord"
+          ],
+          "next": {
+            "tenantSigned": "EarlyLandlordSigns",
+            "earlySignatureRefused": "Summary"
+          },
+          "role": "tenant",
+          "form": {
+            "kind": "choice",
+            "message": "Record of agreement between ${vars.complaint.tenantName} and ${vars.complaint.landlordName}:\n\n${files[\"record.md\"]}",
+            "options": [
+              {
+                "value": "sign",
+                "label": "Sign"
+              },
+              {
+                "value": "refuse",
+                "label": "Refuse to sign"
+              }
+            ],
+            "display": "record.md"
+          },
+          "answers": [
+            {
+              "event": "tenantSigned",
+              "description": "The tenant signed the record.",
+              "when": {
+                "choice": "sign"
+              },
+              "set": {
+                "tenantSignature": "answer.choice"
+              }
+            },
+            {
+              "event": "earlySignatureRefused",
+              "description": "The tenant did not sign the record.",
+              "when": {
+                "choice": "refuse"
+              },
+              "set": {
+                "tenantSignature": "answer.choice",
+                "agreement": "\"none\"",
+                "terms": "\"\"",
+                "openPoints": "\"\"",
+                "refusedRecord": "\"The tenant did not sign the record of agreement on: \" + vars.terms"
+              }
+            },
+            {
+              "event": "earlySignatureRefused",
+              "description": "The tenant did not sign the record.",
+              "declined": true,
+              "set": {
+                "tenantSignature": "\"unanswered\"",
+                "agreement": "\"none\"",
+                "terms": "\"\"",
+                "openPoints": "\"\"",
+                "refusedRecord": "\"The tenant did not sign the record of agreement on: \" + vars.terms"
+              }
+            }
+          ]
+        },
+        {
+          "id": "EarlyLandlordSigns",
+          "kind": "form",
+          "src": "both parties sign it",
+          "description": "Sign the record of agreement, or refuse to, before any hearing.",
+          "outcome": "landlordSignature holds whether the landlord signed.",
+          "reads": [
+            "complaint",
+            "record.md",
+            "terms"
+          ],
+          "writes": [
+            "landlordSignature",
+            "agreement",
+            "terms",
+            "openPoints",
+            "followUpAt",
+            "refusedRecord"
+          ],
+          "next": {
+            "landlordSigned": "EarlyAwaitFollowUp",
+            "earlySignatureRefused": "Summary"
+          },
+          "role": "landlord",
+          "form": {
+            "kind": "questions",
+            "message": "Record of agreement between ${vars.complaint.tenantName} and ${vars.complaint.landlordName}:\n\n${files[\"record.md\"]}",
+            "display": "record.md",
+            "fields": [
+              {
+                "name": "choice",
+                "type": "string",
+                "enum": [
+                  "sign",
+                  "refuse"
+                ],
+                "description": "Sign the record, or refuse to."
+              },
+              {
+                "name": "signedOn",
+                "type": "string",
+                "format": "date",
+                "required": false,
+                "description": "The date of your signature, when you sign.",
+                "example": "2027-02-10"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "landlordSigned",
+              "description": "The landlord signed the record.",
+              "when": {
+                "choice": "sign"
+              },
+              "set": {
+                "landlordSignature": "answer.choice",
+                "followUpAt": "((365 * (int(answer.signedOn.split(\"-\")[0]) - (int(answer.signedOn.split(\"-\")[1]) <= 2 ? 1 : 0)) + (int(answer.signedOn.split(\"-\")[0]) - (int(answer.signedOn.split(\"-\")[1]) <= 2 ? 1 : 0)) / 4 - (int(answer.signedOn.split(\"-\")[0]) - (int(answer.signedOn.split(\"-\")[1]) <= 2 ? 1 : 0)) / 100 + (int(answer.signedOn.split(\"-\")[0]) - (int(answer.signedOn.split(\"-\")[1]) <= 2 ? 1 : 0)) / 400 + (153 * ((int(answer.signedOn.split(\"-\")[1]) + 9) % 12) + 2) / 5 + int(answer.signedOn.split(\"-\")[2]) - 1 - 719468) + params.followUpDays) * 86400000"
+              },
+              "require": [
+                "signedOn"
+              ],
+              "message": "Give the date of your signature."
+            },
+            {
+              "event": "earlySignatureRefused",
+              "description": "The landlord did not sign the record.",
+              "when": {
+                "choice": "refuse"
+              },
+              "set": {
+                "landlordSignature": "answer.choice",
+                "agreement": "\"none\"",
+                "terms": "\"\"",
+                "openPoints": "\"\"",
+                "refusedRecord": "\"The landlord did not sign the record of agreement on: \" + vars.terms"
+              }
+            },
+            {
+              "event": "earlySignatureRefused",
+              "description": "The landlord did not sign the record.",
+              "declined": true,
+              "set": {
+                "landlordSignature": "\"unanswered\"",
+                "agreement": "\"none\"",
+                "terms": "\"\"",
+                "openPoints": "\"\"",
+                "refusedRecord": "\"The landlord did not sign the record of agreement on: \" + vars.terms"
+              }
+            }
+          ],
+          "enters": {
+            "landlordSigned": "complaint.agreed"
+          }
+        },
+        {
+          "id": "EarlyAwaitFollowUp",
+          "kind": "wait",
+          "src": "60 days after the signature",
+          "description": "Wait until followUpDays after the signature, for an agreement signed without a hearing.",
+          "outcome": "The time in followUpAt has come.",
+          "reads": [
+            "followUpAt"
+          ],
+          "writes": [],
+          "next": {
+            "followUpDue": "EarlyAskPerformed"
+          },
+          "wait": {
+            "at": "followUpAt",
+            "event": "followUpDue",
+            "description": "Sixty days passed since the signature."
+          }
+        },
+        {
+          "id": "EarlyAskPerformed",
+          "kind": "form",
+          "src": "the registry asks the tenant whether it has been carried out",
+          "description": "Say whether the agreement has been carried out, for an agreement signed without a hearing.",
+          "outcome": "performance holds the tenant's answer.",
+          "reads": [
+            "complaint",
+            "record.md",
+            "obligations"
+          ],
+          "writes": [
+            "performance"
+          ],
+          "next": {
+            "carriedOut": "CloseSettled",
+            "notCarriedOut": "Certify",
+            "noReport": "CloseSettled",
+            "replyTimeOver": "CloseSettled"
+          },
+          "role": "tenant",
+          "form": {
+            "kind": "choice",
+            "message": "Has the agreement with ${vars.complaint.landlordName} been carried out?\n\n${join(vars.obligations.map(o, \"- \" + o.who + \": \" + o.what + \", by \" + o.by), \"\\n\")}",
+            "options": [
+              {
+                "value": "yes",
+                "label": "Yes, it has been carried out"
+              },
+              {
+                "value": "no",
+                "label": "No, it has not"
+              }
+            ],
+            "display": "record.md"
+          },
+          "answers": [
+            {
+              "event": "carriedOut",
+              "description": "The tenant said that the agreement was carried out.",
+              "when": {
+                "choice": "yes"
+              },
+              "set": {
+                "performance": "answer.choice"
+              }
+            },
+            {
+              "event": "notCarriedOut",
+              "description": "The tenant said that the agreement was not carried out.",
+              "when": {
+                "choice": "no"
+              },
+              "set": {
+                "performance": "answer.choice"
+              }
+            },
+            {
+              "event": "noReport",
+              "description": "The tenant reported nothing on the agreement.",
+              "declined": true,
+              "set": {
+                "performance": "\"unanswered\""
+              }
+            }
+          ],
+          "deadline": {
+            "after": "15d",
+            "event": "replyTimeOver",
+            "description": "Fifteen days passed without the tenant's reply.",
+            "set": {
+              "performance": "\"unanswered\""
+            }
+          }
+        },
+        {
+          "id": "WriteSummary",
+          "kind": "agent",
+          "src": "Before the hearing a legal assistant writes a case summary for the conciliator",
+          "description": "Write the neutral case summary for the conciliator, or correct it as they ask.",
+          "outcome": "summary.md holds the agreed facts, the disputed facts, each side's documents and the open questions.",
+          "reads": [
+            "complaint",
+            "lease",
+            "landlordAnswer",
+            "landlordStatement",
+            "landlordDocuments",
+            "corrections",
+            "summary.md?",
+            "refusedRecord"
+          ],
+          "writes": [
+            "summary.md",
+            "summaryStopped"
+          ],
+          "next": {
+            "summarised": "ReviewSummary",
+            "checkFailed": "SummaryByHand",
+            "failed": "SummaryByHand"
+          },
+          "role": "assistant",
+          "brief": "Read the complaint, the lease and the landlord's answer, statement and documents. Write summary.md with the four headings: the facts agreed by both sides, the facts in dispute, the documents each side relies on, and the questions still open. When the landlord gave no answer, say so and count no fact as agreed. Take no side and suggest no outcome. A document you cannot open is listed by its name, as not read. When corrections is not empty, read summary.md and correct each point it names. When refusedRecord is not empty, a record of agreement was refused before the hearing: say so, and count nothing in it as agreed.",
+          "outcomes": [
+            {
+              "event": "summarised",
+              "description": "The assistant's summary passed the check.",
+              "requires": [
+                "summary.md"
+              ],
+              "set": {
+                "summaryStopped": "\"\""
+              },
+              "example": {
+                "summary.md": "# Case summary\n\n## Facts agreed\n\nThe tenant rents the flat from the landlord.\n\n## Facts in dispute\n\nWhether the landlord was told of the broken boiler in October.\n\n## Documents relied on\n\nTenant: the lease. Landlord: the repair log.\n\n## Open questions\n\nWhen was the landlord first told?\n"
+              }
+            }
+          ],
+          "failures": {
+            "checkFailed": {
+              "set": {
+                "summaryStopped": "\"The assistant finished no summary: \" + state.reason"
+              }
+            },
+            "failed": {
+              "set": {
+                "summaryStopped": "\"The assistant finished no summary: \" + state.reason"
+              }
+            }
+          }
+        },
+        {
+          "id": "SummaryByHand",
+          "kind": "form",
+          "role": "registry assistant",
+          "src": "(assumed) the owner: a person takes over if the agent cannot produce a valid draft",
+          "description": "Write the case summary the AI assistant could not finish.",
+          "outcome": "summaryParts holds the four parts of the case summary.",
+          "reads": [
+            "complaint",
+            "lease",
+            "landlordAnswer",
+            "landlordStatement",
+            "landlordDocuments",
+            "summaryStopped",
+            "corrections",
+            "refusedRecord"
+          ],
+          "writes": [
+            "summaryParts"
+          ],
+          "next": {
+            "summaryGiven": "FileSummary",
+            "summaryNotGiven": "SummaryByHand"
+          },
+          "form": {
+            "kind": "questions",
+            "message": "${vars.summaryStopped}\n\nWrite the case summary of ${vars.complaint.tenantName} against ${vars.complaint.landlordName} for the conciliator. Take no side and suggest no outcome.\n\n**Facts:** ${vars.complaint.facts}\n\n**Lease:** ${vars.lease}\n\n**Landlord's answer:** ${vars.landlordAnswer}. ${vars.landlordStatement}\n\n**Landlord's documents:** ${vars.landlordDocuments}\n\n**Refused record:** ${vars.refusedRecord}\n\n**Corrections asked for:** ${vars.corrections}",
+            "fields": [
+              {
+                "name": "agreedFacts",
+                "type": "string",
+                "description": "The facts agreed by both sides."
+              },
+              {
+                "name": "disputedFacts",
+                "type": "string",
+                "description": "The facts in dispute."
+              },
+              {
+                "name": "documents",
+                "type": "string",
+                "description": "The documents each side relies on."
+              },
+              {
+                "name": "openQuestions",
+                "type": "string",
+                "description": "The questions still open."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "summaryGiven",
+              "description": "The registry assistant wrote the summary.",
+              "require": [
+                "agreedFacts",
+                "disputedFacts",
+                "documents",
+                "openQuestions"
+              ],
+              "message": "Fill in all four parts; write none where there is nothing.",
+              "set": {
+                "summaryParts": "{\"agreedFacts\": trim(answer.agreedFacts), \"disputedFacts\": trim(answer.disputedFacts), \"documents\": trim(answer.documents), \"openQuestions\": trim(answer.openQuestions)}"
+              }
+            },
+            {
+              "event": "summaryNotGiven",
+              "description": "The registry assistant left the summary unwritten.",
+              "declined": true
+            }
+          ]
+        },
+        {
+          "id": "FileSummary",
+          "kind": "write",
+          "src": "(engine) the form's answer becomes the summary file",
+          "description": "Put the summary written by hand into summary.md.",
+          "outcome": "summary.md holds the four parts.",
+          "reads": [
+            "summaryParts"
+          ],
+          "writes": [
+            "summary.md"
+          ],
+          "next": {
+            "summaryFiled": "ReviewSummary"
+          },
+          "files": [
+            {
+              "path": "summary.md",
+              "content": "# Case summary\n\n## Facts agreed\n\n${vars.summaryParts.agreedFacts}\n\n## Facts in dispute\n\n${vars.summaryParts.disputedFacts}\n\n## Documents relied on\n\n${vars.summaryParts.documents}\n\n## Open questions\n\n${vars.summaryParts.openQuestions}\n"
+            }
+          ],
+          "event": "summaryFiled",
+          "eventDescription": "The handler wrote summary.md."
+        },
+        {
+          "id": "ReviewSummary",
+          "kind": "form",
+          "src": "The conciliator may send it back for correction",
+          "description": "Read the case summary; send it back when it needs correction.",
+          "outcome": "summaryVerdict holds the conciliator's verdict; corrections holds what to correct when it is sent back.",
+          "reads": [
+            "complaint",
+            "summary.md"
+          ],
+          "writes": [
+            "summaryVerdict",
+            "corrections"
+          ],
+          "next": {
+            "summaryTaken": "SetHearing",
+            "sentBack": "WriteSummary"
+          },
+          "role": "conciliator",
+          "form": {
+            "kind": "questions",
+            "message": "Case summary of ${vars.complaint.tenantName} against ${vars.complaint.landlordName}.",
+            "fields": [
+              {
+                "name": "verdict",
+                "type": "string",
+                "description": "Take the summary, or send it back.",
+                "enum": [
+                  "take",
+                  "send back"
+                ]
+              },
+              {
+                "name": "corrections",
+                "type": "string",
+                "description": "What to correct, when you send it back.",
+                "required": false
+              }
+            ],
+            "display": "summary.md"
+          },
+          "answers": [
+            {
+              "event": "summaryTaken",
+              "description": "The conciliator asked for no correction.",
+              "when": {
+                "verdict": "take"
+              },
+              "set": {
+                "summaryVerdict": "answer.verdict"
+              }
+            },
+            {
+              "event": "sentBack",
+              "description": "The conciliator sent the summary back for correction.",
+              "when": {
+                "verdict": "send back"
+              },
+              "require": [
+                "corrections"
+              ],
+              "message": "Say what to correct.",
+              "set": {
+                "summaryVerdict": "answer.verdict",
+                "corrections": "trim(answer.corrections)"
+              },
+              "reason": "answer.corrections"
+            },
+            {
+              "event": "summaryTaken",
+              "description": "The conciliator asked for no correction.",
+              "declined": true,
+              "set": {
+                "summaryVerdict": "\"unanswered\""
+              }
+            }
+          ]
+        },
+        {
+          "id": "SetHearing",
+          "kind": "form",
+          "src": "The registry sets the hearing date, at least 15 days ahead",
+          "description": "Set the hearing date, at least minHearingDays ahead.",
+          "outcome": "hearingAt holds the hearing's time and hearingDate its text.",
+          "reads": [
+            "complaint",
+            "minHearingDays"
+          ],
+          "writes": [
+            "hearingAt",
+            "hearingDate"
+          ],
+          "next": {
+            "dateSet": "TellHearing",
+            "dateNotSet": "SetHearing"
+          },
+          "role": "registry",
+          "form": {
+            "kind": "questions",
+            "message": "Set the hearing of ${vars.complaint.tenantName} against ${vars.complaint.landlordName}, at least ${string(params.minHearingDays)} days ahead.",
+            "fields": [
+              {
+                "name": "setOn",
+                "type": "string",
+                "format": "date",
+                "description": "Today's date.",
+                "example": "2027-01-20"
+              },
+              {
+                "name": "hearingDate",
+                "type": "string",
+                "format": "date",
+                "description": "The hearing's date.",
+                "example": "2027-02-10"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "dateSet",
+              "description": "The registry set the hearing date.",
+              "when": "(365 * (int(answer.hearingDate.split(\"-\")[0]) - (int(answer.hearingDate.split(\"-\")[1]) <= 2 ? 1 : 0)) + (int(answer.hearingDate.split(\"-\")[0]) - (int(answer.hearingDate.split(\"-\")[1]) <= 2 ? 1 : 0)) / 4 - (int(answer.hearingDate.split(\"-\")[0]) - (int(answer.hearingDate.split(\"-\")[1]) <= 2 ? 1 : 0)) / 100 + (int(answer.hearingDate.split(\"-\")[0]) - (int(answer.hearingDate.split(\"-\")[1]) <= 2 ? 1 : 0)) / 400 + (153 * ((int(answer.hearingDate.split(\"-\")[1]) + 9) % 12) + 2) / 5 + int(answer.hearingDate.split(\"-\")[2]) - 1 - 719468) >= (365 * (int(answer.setOn.split(\"-\")[0]) - (int(answer.setOn.split(\"-\")[1]) <= 2 ? 1 : 0)) + (int(answer.setOn.split(\"-\")[0]) - (int(answer.setOn.split(\"-\")[1]) <= 2 ? 1 : 0)) / 4 - (int(answer.setOn.split(\"-\")[0]) - (int(answer.setOn.split(\"-\")[1]) <= 2 ? 1 : 0)) / 100 + (int(answer.setOn.split(\"-\")[0]) - (int(answer.setOn.split(\"-\")[1]) <= 2 ? 1 : 0)) / 400 + (153 * ((int(answer.setOn.split(\"-\")[1]) + 9) % 12) + 2) / 5 + int(answer.setOn.split(\"-\")[2]) - 1 - 719468) + params.minHearingDays",
+              "message": "The hearing date is too close: leave the full notice period between today and the hearing.",
+              "set": {
+                "hearingAt": "(365 * (int(answer.hearingDate.split(\"-\")[0]) - (int(answer.hearingDate.split(\"-\")[1]) <= 2 ? 1 : 0)) + (int(answer.hearingDate.split(\"-\")[0]) - (int(answer.hearingDate.split(\"-\")[1]) <= 2 ? 1 : 0)) / 4 - (int(answer.hearingDate.split(\"-\")[0]) - (int(answer.hearingDate.split(\"-\")[1]) <= 2 ? 1 : 0)) / 100 + (int(answer.hearingDate.split(\"-\")[0]) - (int(answer.hearingDate.split(\"-\")[1]) <= 2 ? 1 : 0)) / 400 + (153 * ((int(answer.hearingDate.split(\"-\")[1]) + 9) % 12) + 2) / 5 + int(answer.hearingDate.split(\"-\")[2]) - 1 - 719468) * 86400000 + 32400000",
+                "hearingDate": "answer.hearingDate"
+              }
+            },
+            {
+              "event": "dateNotSet",
+              "description": "The registry left the hearing date open.",
+              "declined": true
+            }
+          ]
+        },
+        {
+          "id": "MoveHearing",
+          "kind": "form",
+          "src": "Either party may ask for a postponement",
+          "description": "Set the new date of the postponed hearing, at least minHearingDays ahead and later than the old one.",
+          "outcome": "hearingAt holds the hearing's time and hearingDate its text.",
+          "reads": [
+            "complaint",
+            "minHearingDays",
+            "hearingAt",
+            "hearingDate"
+          ],
+          "writes": [
+            "hearingAt",
+            "hearingDate"
+          ],
+          "next": {
+            "dateMoved": "TellHearing",
+            "newDateNotSet": "MoveHearing"
+          },
+          "role": "registry",
+          "form": {
+            "kind": "questions",
+            "message": "The hearing of ${vars.complaint.tenantName} against ${vars.complaint.landlordName} on ${vars.hearingDate} is postponed. Set the new date, later than that one and at least ${string(params.minHearingDays)} days ahead.",
+            "fields": [
+              {
+                "name": "setOn",
+                "type": "string",
+                "format": "date",
+                "description": "Today's date.",
+                "example": "2027-02-01"
+              },
+              {
+                "name": "hearingDate",
+                "type": "string",
+                "format": "date",
+                "description": "The hearing's date.",
+                "example": "2027-03-10"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "dateMoved",
+              "description": "The registry set the new hearing date.",
+              "when": "(365 * (int(answer.hearingDate.split(\"-\")[0]) - (int(answer.hearingDate.split(\"-\")[1]) <= 2 ? 1 : 0)) + (int(answer.hearingDate.split(\"-\")[0]) - (int(answer.hearingDate.split(\"-\")[1]) <= 2 ? 1 : 0)) / 4 - (int(answer.hearingDate.split(\"-\")[0]) - (int(answer.hearingDate.split(\"-\")[1]) <= 2 ? 1 : 0)) / 100 + (int(answer.hearingDate.split(\"-\")[0]) - (int(answer.hearingDate.split(\"-\")[1]) <= 2 ? 1 : 0)) / 400 + (153 * ((int(answer.hearingDate.split(\"-\")[1]) + 9) % 12) + 2) / 5 + int(answer.hearingDate.split(\"-\")[2]) - 1 - 719468) >= (365 * (int(answer.setOn.split(\"-\")[0]) - (int(answer.setOn.split(\"-\")[1]) <= 2 ? 1 : 0)) + (int(answer.setOn.split(\"-\")[0]) - (int(answer.setOn.split(\"-\")[1]) <= 2 ? 1 : 0)) / 4 - (int(answer.setOn.split(\"-\")[0]) - (int(answer.setOn.split(\"-\")[1]) <= 2 ? 1 : 0)) / 100 + (int(answer.setOn.split(\"-\")[0]) - (int(answer.setOn.split(\"-\")[1]) <= 2 ? 1 : 0)) / 400 + (153 * ((int(answer.setOn.split(\"-\")[1]) + 9) % 12) + 2) / 5 + int(answer.setOn.split(\"-\")[2]) - 1 - 719468) + params.minHearingDays && (365 * (int(answer.hearingDate.split(\"-\")[0]) - (int(answer.hearingDate.split(\"-\")[1]) <= 2 ? 1 : 0)) + (int(answer.hearingDate.split(\"-\")[0]) - (int(answer.hearingDate.split(\"-\")[1]) <= 2 ? 1 : 0)) / 4 - (int(answer.hearingDate.split(\"-\")[0]) - (int(answer.hearingDate.split(\"-\")[1]) <= 2 ? 1 : 0)) / 100 + (int(answer.hearingDate.split(\"-\")[0]) - (int(answer.hearingDate.split(\"-\")[1]) <= 2 ? 1 : 0)) / 400 + (153 * ((int(answer.hearingDate.split(\"-\")[1]) + 9) % 12) + 2) / 5 + int(answer.hearingDate.split(\"-\")[2]) - 1 - 719468) * 86400000 + 32400000 > vars.hearingAt",
+              "message": "The new date is later than the old one, with the full notice period from today.",
+              "set": {
+                "hearingAt": "(365 * (int(answer.hearingDate.split(\"-\")[0]) - (int(answer.hearingDate.split(\"-\")[1]) <= 2 ? 1 : 0)) + (int(answer.hearingDate.split(\"-\")[0]) - (int(answer.hearingDate.split(\"-\")[1]) <= 2 ? 1 : 0)) / 4 - (int(answer.hearingDate.split(\"-\")[0]) - (int(answer.hearingDate.split(\"-\")[1]) <= 2 ? 1 : 0)) / 100 + (int(answer.hearingDate.split(\"-\")[0]) - (int(answer.hearingDate.split(\"-\")[1]) <= 2 ? 1 : 0)) / 400 + (153 * ((int(answer.hearingDate.split(\"-\")[1]) + 9) % 12) + 2) / 5 + int(answer.hearingDate.split(\"-\")[2]) - 1 - 719468) * 86400000 + 32400000",
+                "hearingDate": "answer.hearingDate"
+              }
+            },
+            {
+              "event": "newDateNotSet",
+              "description": "The registry left the new hearing date open.",
+              "declined": true
+            }
+          ]
+        },
+        {
+          "id": "TellHearing",
+          "kind": "write",
+          "src": "tells both parties",
+          "description": "Write the notice of the hearing to both parties.",
+          "outcome": "hearingNotice.md holds the hearing date for the tenant and the landlord.",
+          "reads": [
+            "complaint",
+            "hearingDate",
+            "landlordAnswer"
+          ],
+          "writes": [
+            "hearingNotice.md"
+          ],
+          "next": {
+            "partiesTold": "PostponementLeft"
+          },
+          "files": [
+            {
+              "path": "hearingNotice.md",
+              "content": "To ${vars.complaint.tenantName}, ${vars.complaint.tenantAddress}\nTo ${vars.complaint.landlordName}, ${vars.complaint.landlordAddress}\n\nThe hearing takes place on ${vars.hearingDate}.${vars.landlordAnswer in [\"none\", \"declined\"] ? \" The landlord gave no answer: the hearing is held in their absence.\" : \"\"}\n"
+            }
+          ],
+          "event": "partiesTold",
+          "eventDescription": "The handler wrote hearingNotice.md."
+        },
+        {
+          "id": "PostponementLeft",
+          "kind": "decision",
+          "src": "the conciliator grants it at most once in a case",
+          "description": "Read whether the case was already postponed.",
+          "outcome": "Whether a postponement can still be granted is known: only when postponed is false.",
+          "reads": [
+            "postponed"
+          ],
+          "writes": [],
+          "next": {
+            "postponementSpent": "AwaitHearing",
+            "postponementOpen": "AskPostponement"
+          },
+          "branches": [
+            {
+              "event": "postponementSpent",
+              "description": "The decision read that the case was postponed once.",
+              "when": "vars.postponed",
+              "example": {
+                "postponed": true
+              }
+            },
+            {
+              "event": "postponementOpen",
+              "description": "The decision read that the case was never postponed.",
+              "when": "true",
+              "example": {
+                "postponed": false
+              }
+            }
+          ]
+        },
+        {
+          "id": "AskPostponement",
+          "kind": "form",
+          "src": "Either party may ask for a postponement",
+          "description": "Ask for a postponement of the hearing, if you need one.",
+          "outcome": "postponementReason holds who asks for a postponement and why.",
+          "reads": [
+            "complaint",
+            "hearingNotice.md",
+            "hearingDate",
+            "hearingAt",
+            "postponementVerdict?"
+          ],
+          "writes": [
+            "postponementReason"
+          ],
+          "next": {
+            "postponementAsked": "DecidePostponement",
+            "dateKept": "AskPostponement",
+            "hearingDue": "Hearing"
+          },
+          "role": "landlord",
+          "also": [
+            "tenant"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "The hearing of ${vars.complaint.tenantName} against ${vars.complaint.landlordName} is on ${vars.hearingDate}. Until then either party may ask for a postponement.",
+            "fields": [
+              {
+                "name": "askedBy",
+                "type": "string",
+                "description": "Who asks.",
+                "enum": [
+                  "tenant",
+                  "landlord"
+                ]
+              },
+              {
+                "name": "reason",
+                "type": "string",
+                "description": "Why the hearing should be postponed."
+              }
+            ],
+            "display": "hearingNotice.md"
+          },
+          "answers": [
+            {
+              "event": "postponementAsked",
+              "description": "A party asked for a postponement.",
+              "require": [
+                "reason"
+              ],
+              "set": {
+                "postponementReason": "answer.askedBy + \": \" + trim(answer.reason)"
+              }
+            },
+            {
+              "event": "dateKept",
+              "description": "A party asked for no postponement.",
+              "declined": true
+            }
+          ],
+          "deadline": {
+            "at": "hearingAt",
+            "event": "hearingDue",
+            "description": "The hearing date came without a further request.",
+            "set": {
+              "postponementReason": "\"\""
+            }
+          }
+        },
+        {
+          "id": "DecidePostponement",
+          "kind": "form",
+          "src": "the conciliator grants it at most once in a case",
+          "description": "Grant or refuse the postponement.",
+          "outcome": "postponementVerdict holds what the conciliator decided; postponed is true once one is granted.",
+          "reads": [
+            "complaint",
+            "postponementReason",
+            "hearingDate",
+            "hearingAt"
+          ],
+          "writes": [
+            "postponementVerdict",
+            "postponed"
+          ],
+          "next": {
+            "postponementGranted": "MoveHearing",
+            "postponementRefused": "AskPostponement",
+            "hearingCame": "Hearing"
+          },
+          "role": "conciliator",
+          "form": {
+            "kind": "approval",
+            "message": "A postponement of the hearing of ${vars.complaint.tenantName} against ${vars.complaint.landlordName} on ${vars.hearingDate} is asked for by the ${vars.postponementReason}\n\nIt can be granted once in a case."
+          },
+          "answers": [
+            {
+              "event": "postponementGranted",
+              "description": "The conciliator granted the postponement.",
+              "when": {
+                "decision": "approve"
+              },
+              "set": {
+                "postponementVerdict": "answer.decision",
+                "postponed": "true"
+              }
+            },
+            {
+              "event": "postponementRefused",
+              "description": "The conciliator did not grant the postponement.",
+              "when": {
+                "decision": "reject"
+              },
+              "set": {
+                "postponementVerdict": "answer.decision"
+              }
+            },
+            {
+              "event": "postponementRefused",
+              "description": "The conciliator did not grant the postponement.",
+              "declined": true,
+              "set": {
+                "postponementVerdict": "\"unanswered\""
+              }
+            }
+          ],
+          "deadline": {
+            "at": "hearingAt",
+            "event": "hearingCame",
+            "description": "The hearing date came before the request was decided.",
+            "set": {
+              "postponementVerdict": "\"undecided\""
+            }
+          }
+        },
+        {
+          "id": "AwaitHearing",
+          "kind": "wait",
+          "src": "The registry sets the hearing date",
+          "description": "Wait for the date of the postponed hearing.",
+          "outcome": "The time in hearingAt has come.",
+          "reads": [
+            "hearingAt"
+          ],
+          "writes": [],
+          "next": {
+            "hearingDay": "Hearing"
+          },
+          "wait": {
+            "at": "hearingAt",
+            "event": "hearingDay",
+            "description": "The date of the postponed hearing came."
+          }
+        },
+        {
+          "id": "Hearing",
+          "kind": "form",
+          "src": "At the hearing the conciliator records one of three results: agreement, partial agreement, or no agreement",
+          "description": "Record the result of the hearing.",
+          "outcome": "hearingResult holds the result; terms holds the points agreed and openPoints those left out.",
+          "reads": [
+            "complaint",
+            "summary.md",
+            "landlordAnswer"
+          ],
+          "writes": [
+            "hearingResult",
+            "agreement",
+            "terms",
+            "openPoints"
+          ],
+          "next": {
+            "agreed": "DraftRecord",
+            "partlyAgreed": "DraftRecord",
+            "notAgreed": "Recommend"
+          },
+          "role": "conciliator",
+          "form": {
+            "kind": "questions",
+            "message": "Hearing of ${vars.complaint.tenantName} against ${vars.complaint.landlordName}.${vars.landlordAnswer in [\"none\", \"declined\"] ? \" The landlord gave no answer: it is held in their absence.\" : \"\"}\n\nRecord its result.",
+            "fields": [
+              {
+                "name": "result",
+                "type": "string",
+                "description": "The result.",
+                "enum": [
+                  "agreement",
+                  "partial agreement",
+                  "no agreement"
+                ]
+              },
+              {
+                "name": "terms",
+                "type": "string",
+                "description": "The points agreed: who does what and by when.",
+                "required": false,
+                "example": "The landlord repairs the boiler by 2027-04-15."
+              },
+              {
+                "name": "openPoints",
+                "type": "string",
+                "description": "The points left out of a partial agreement.",
+                "required": false,
+                "example": "The rent for the months without heating."
+              }
+            ],
+            "display": "summary.md"
+          },
+          "answers": [
+            {
+              "event": "agreed",
+              "description": "The conciliator recorded an agreement.",
+              "when": {
+                "result": "agreement"
+              },
+              "require": [
+                "terms"
+              ],
+              "message": "Say who does what and by when.",
+              "set": {
+                "hearingResult": "answer.result",
+                "agreement": "\"full\"",
+                "terms": "trim(answer.terms)",
+                "openPoints": "\"\""
+              }
+            },
+            {
+              "event": "partlyAgreed",
+              "description": "The conciliator recorded a partial agreement.",
+              "when": {
+                "result": "partial agreement"
+              },
+              "require": [
+                "terms",
+                "openPoints"
+              ],
+              "message": "Give the points agreed and the points left out.",
+              "set": {
+                "hearingResult": "answer.result",
+                "agreement": "\"partial\"",
+                "terms": "trim(answer.terms)",
+                "openPoints": "trim(answer.openPoints)"
+              }
+            },
+            {
+              "event": "notAgreed",
+              "description": "The conciliator recorded no agreement of the parties.",
+              "when": {
+                "result": "no agreement"
+              },
+              "set": {
+                "hearingResult": "answer.result",
+                "agreement": "\"none\"",
+                "terms": "\"\"",
+                "openPoints": "\"The whole complaint.\""
+              }
+            },
+            {
+              "event": "notAgreed",
+              "description": "The conciliator recorded no agreement of the parties.",
+              "declined": true,
+              "set": {
+                "hearingResult": "\"unanswered\"",
+                "agreement": "\"none\"",
+                "terms": "\"\"",
+                "openPoints": "\"The whole complaint.\""
+              }
+            }
+          ]
+        },
+        {
+          "id": "DraftRecord",
+          "kind": "agent",
+          "src": "the assistant drafts a record of agreement stating who does what and by when",
+          "description": "Draft the record of agreement from the terms agreed.",
+          "outcome": "record.md holds who does what and by when; obligations lists the same, one by one.",
+          "reads": [
+            "complaint",
+            "terms",
+            "record.md?"
+          ],
+          "writes": [
+            "record.md",
+            "obligations",
+            "recordStopped"
+          ],
+          "next": {
+            "recordDrafted": "TenantSigns",
+            "failed": "RecordByHand",
+            "checkFailed": "RecordByHand"
+          },
+          "role": "assistant",
+          "brief": "Write record.md: name the tenant and the landlord, then under the heading `Obligations` one line for each thing agreed in terms: who does it, what, and by when. Return the same in obligations, each with who, what and by, worded as in record.md. Add nothing the terms do not hold.",
+          "outcomes": [
+            {
+              "event": "recordDrafted",
+              "description": "The assistant's record passed the check.",
+              "requires": [
+                "record.md",
+                "obligations"
+              ],
+              "check": "size(outputs.obligations) > 0 && outputs.obligations.all(o, trim(o.who) != \"\" && trim(o.what) != \"\" && trim(o.by) != \"\" && files[\"record.md\"].contains(o.what) && files[\"record.md\"].contains(o.by))",
+              "message": "Each obligation needs who, what and by, and record.md holds its what and by in the same words.",
+              "example": {
+                "record.md": "# Record of agreement\n\nAna Ruiz (tenant) and Hollis Lettings (landlord).\n\n## Obligations\n\n- The landlord: repair the boiler, by 2027-02-15.\n- The tenant: give access to the flat, by 2027-02-10.\n",
+                "obligations": [
+                  {
+                    "who": "The landlord",
+                    "what": "repair the boiler",
+                    "by": "2027-02-15"
+                  },
+                  {
+                    "who": "The tenant",
+                    "what": "give access to the flat",
+                    "by": "2027-02-10"
+                  }
+                ]
+              },
+              "counterExample": {
+                "obligations": [
+                  {
+                    "who": "The landlord",
+                    "what": "repair the boiler",
+                    "by": ""
+                  }
+                ]
+              },
+              "set": {
+                "recordStopped": "\"\""
+              }
+            }
+          ],
+          "failures": {
+            "failed": {
+              "set": {
+                "recordStopped": "\"The assistant finished no record: \" + state.reason"
+              }
+            },
+            "checkFailed": {
+              "set": {
+                "recordStopped": "\"The assistant finished no record: \" + state.reason"
+              }
+            }
+          }
+        },
+        {
+          "id": "RecordByHand",
+          "kind": "form",
+          "role": "registry assistant",
+          "src": "(assumed) the owner: a person takes over if the agent cannot produce a valid draft",
+          "description": "Write the obligations of the record of agreement the AI assistant could not finish.",
+          "outcome": "obligations holds who does what and by when, one by one.",
+          "reads": [
+            "complaint",
+            "terms",
+            "recordStopped"
+          ],
+          "writes": [
+            "obligations"
+          ],
+          "next": {
+            "obligationsGiven": "FileRecord",
+            "obligationsNotGiven": "RecordByHand"
+          },
+          "form": {
+            "kind": "questions",
+            "message": "${vars.recordStopped}\n\nWrite the record of agreement of ${vars.complaint.tenantName} against ${vars.complaint.landlordName} from the terms agreed:\n\n${vars.terms}",
+            "fields": [
+              {
+                "name": "obligations",
+                "type": "string",
+                "description": "One obligation a line: who | what | by when.",
+                "example": "The landlord | repair the boiler | 2027-02-15\nThe tenant | give access to the flat | 2027-02-10"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "obligationsGiven",
+              "description": "The registry assistant wrote the obligations.",
+              "when": "size(lines(answer.obligations).filter(l, trim(l) != \"\")) > 0 && lines(answer.obligations).filter(l, trim(l) != \"\").all(l, size(l.split(\"|\")) == 3 && l.split(\"|\").all(x, trim(x) != \"\"))",
+              "message": "Write each line as: who | what | by when.",
+              "set": {
+                "obligations": "lines(answer.obligations).filter(l, trim(l) != \"\").map(l, {\"who\": trim(l.split(\"|\")[0]), \"what\": trim(l.split(\"|\")[1]), \"by\": trim(l.split(\"|\")[2])})"
+              }
+            },
+            {
+              "event": "obligationsNotGiven",
+              "description": "The registry assistant left the record unwritten.",
+              "declined": true
+            }
+          ]
+        },
+        {
+          "id": "FileRecord",
+          "kind": "write",
+          "src": "(engine) the form's answer becomes the record file",
+          "description": "Put the obligations written by hand into record.md.",
+          "outcome": "record.md holds who does what and by when.",
+          "reads": [
+            "complaint",
+            "obligations"
+          ],
+          "writes": [
+            "record.md"
+          ],
+          "next": {
+            "recordFiled": "TenantSigns"
+          },
+          "files": [
+            {
+              "path": "record.md",
+              "content": "# Record of agreement\n\n${vars.complaint.tenantName} (tenant) and ${vars.complaint.landlordName} (landlord).\n\n## Obligations\n\n${join(vars.obligations.map(o, \"- \" + o.who + \": \" + o.what + \", by \" + o.by), \"\\n\")}\n"
+            }
+          ],
+          "event": "recordFiled",
+          "eventDescription": "The handler wrote record.md."
+        },
+        {
+          "id": "TenantSigns",
+          "kind": "form",
+          "src": "both parties sign it",
+          "description": "Sign the record of agreement, or refuse to.",
+          "outcome": "tenantSignature holds whether the tenant signed.",
+          "reads": [
+            "complaint",
+            "record.md"
+          ],
+          "writes": [
+            "tenantSignature",
+            "agreement",
+            "terms",
+            "openPoints"
+          ],
+          "next": {
+            "tenantSigned": "LandlordSigns",
+            "signatureRefused": "Recommend"
+          },
+          "role": "tenant",
+          "form": {
+            "kind": "choice",
+            "message": "Record of agreement between ${vars.complaint.tenantName} and ${vars.complaint.landlordName}:\n\n${files[\"record.md\"]}",
+            "options": [
+              {
+                "value": "sign",
+                "label": "Sign"
+              },
+              {
+                "value": "refuse",
+                "label": "Refuse to sign"
+              }
+            ],
+            "display": "record.md"
+          },
+          "answers": [
+            {
+              "event": "tenantSigned",
+              "description": "The tenant signed the record.",
+              "when": {
+                "choice": "sign"
+              },
+              "set": {
+                "tenantSignature": "answer.choice"
+              }
+            },
+            {
+              "event": "signatureRefused",
+              "description": "The tenant did not sign the record.",
+              "when": {
+                "choice": "refuse"
+              },
+              "set": {
+                "tenantSignature": "answer.choice",
+                "agreement": "\"none\"",
+                "terms": "\"\"",
+                "openPoints": "\"The whole complaint.\""
+              }
+            },
+            {
+              "event": "signatureRefused",
+              "description": "The tenant did not sign the record.",
+              "declined": true,
+              "set": {
+                "tenantSignature": "\"unanswered\"",
+                "agreement": "\"none\"",
+                "terms": "\"\"",
+                "openPoints": "\"The whole complaint.\""
+              }
+            }
+          ]
+        },
+        {
+          "id": "LandlordSigns",
+          "kind": "form",
+          "src": "both parties sign it",
+          "description": "Sign the record of agreement, or refuse to.",
+          "outcome": "landlordSignature holds whether the landlord signed.",
+          "reads": [
+            "complaint",
+            "record.md"
+          ],
+          "writes": [
+            "landlordSignature",
+            "agreement",
+            "terms",
+            "openPoints",
+            "followUpAt"
+          ],
+          "next": {
+            "landlordSigned": "PointsLeft",
+            "signatureRefused": "Recommend"
+          },
+          "role": "landlord",
+          "form": {
+            "kind": "questions",
+            "message": "Record of agreement between ${vars.complaint.tenantName} and ${vars.complaint.landlordName}:\n\n${files[\"record.md\"]}",
+            "display": "record.md",
+            "fields": [
+              {
+                "name": "choice",
+                "type": "string",
+                "enum": [
+                  "sign",
+                  "refuse"
+                ],
+                "description": "Sign the record, or refuse to."
+              },
+              {
+                "name": "signedOn",
+                "type": "string",
+                "format": "date",
+                "required": false,
+                "description": "The date of your signature, when you sign.",
+                "example": "2027-02-10"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "landlordSigned",
+              "description": "The landlord signed the record.",
+              "when": {
+                "choice": "sign"
+              },
+              "set": {
+                "landlordSignature": "answer.choice",
+                "followUpAt": "((365 * (int(answer.signedOn.split(\"-\")[0]) - (int(answer.signedOn.split(\"-\")[1]) <= 2 ? 1 : 0)) + (int(answer.signedOn.split(\"-\")[0]) - (int(answer.signedOn.split(\"-\")[1]) <= 2 ? 1 : 0)) / 4 - (int(answer.signedOn.split(\"-\")[0]) - (int(answer.signedOn.split(\"-\")[1]) <= 2 ? 1 : 0)) / 100 + (int(answer.signedOn.split(\"-\")[0]) - (int(answer.signedOn.split(\"-\")[1]) <= 2 ? 1 : 0)) / 400 + (153 * ((int(answer.signedOn.split(\"-\")[1]) + 9) % 12) + 2) / 5 + int(answer.signedOn.split(\"-\")[2]) - 1 - 719468) + params.followUpDays) * 86400000"
+              },
+              "require": [
+                "signedOn"
+              ],
+              "message": "Give the date of your signature."
+            },
+            {
+              "event": "signatureRefused",
+              "description": "The landlord did not sign the record.",
+              "when": {
+                "choice": "refuse"
+              },
+              "set": {
+                "landlordSignature": "answer.choice",
+                "agreement": "\"none\"",
+                "terms": "\"\"",
+                "openPoints": "\"The whole complaint.\""
+              }
+            },
+            {
+              "event": "signatureRefused",
+              "description": "The landlord did not sign the record.",
+              "declined": true,
+              "set": {
+                "landlordSignature": "\"unanswered\"",
+                "agreement": "\"none\"",
+                "terms": "\"\"",
+                "openPoints": "\"The whole complaint.\""
+              }
+            }
+          ],
+          "enters": {
+            "landlordSigned": "complaint.agreed"
+          }
+        },
+        {
+          "id": "PointsLeft",
+          "kind": "decision",
+          "src": "for the points left out of a partial one",
+          "description": "Read whether the signed agreement left points out.",
+          "outcome": "Whether a recommendation is due beside the agreement is known: only when hearingResult is a partial agreement.",
+          "reads": [
+            "hearingResult"
+          ],
+          "writes": [],
+          "next": {
+            "pointsLeft": "OpenPoints",
+            "allAgreed": "AwaitFollowUp"
+          },
+          "branches": [
+            {
+              "event": "pointsLeft",
+              "description": "The decision read a partial agreement.",
+              "when": "vars.hearingResult == \"partial agreement\"",
+              "example": {
+                "hearingResult": "partial agreement"
+              }
+            },
+            {
+              "event": "allAgreed",
+              "description": "The decision read an agreement on every point.",
+              "when": "true",
+              "example": {
+                "hearingResult": "agreement"
+              }
+            }
+          ]
+        },
+        {
+          "id": "Recommend",
+          "kind": "form",
+          "src": "the conciliator writes a recommendation",
+          "description": "Write the recommendation on the points without agreement.",
+          "outcome": "recommendation holds the conciliator's recommendation.",
+          "reads": [
+            "complaint",
+            "openPoints",
+            "summary.md"
+          ],
+          "writes": [
+            "recommendation"
+          ],
+          "next": {
+            "recommended": "TellRecommendation",
+            "notWritten": "Recommend"
+          },
+          "role": "conciliator",
+          "form": {
+            "kind": "questions",
+            "message": "**Complaint:** ${vars.complaint.tenantName} against ${vars.complaint.landlordName}, about ${vars.complaint.subject}.\n\n**Facts (${vars.complaint.factsDate}):** ${vars.complaint.facts}\n\n**Amount claimed:** ${vars.complaint.amountClaimed}\n\n**Points without agreement:** ${vars.openPoints}\n\nWrite your recommendation on them.",
+            "fields": [
+              {
+                "name": "recommendation",
+                "type": "string",
+                "description": "Your recommendation.",
+                "example": "The landlord should repair the boiler and lower the rent for the months without heating."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "recommended",
+              "description": "The conciliator wrote the recommendation.",
+              "require": [
+                "recommendation"
+              ],
+              "set": {
+                "recommendation": "trim(answer.recommendation)"
+              }
+            },
+            {
+              "event": "notWritten",
+              "description": "The conciliator left the recommendation unwritten.",
+              "declined": true
+            }
+          ]
+        },
+        {
+          "id": "TellRecommendation",
+          "kind": "write",
+          "src": "The parties are told that it is not binding and that they may go to court",
+          "description": "Write the recommendation to both parties, saying that it is not binding.",
+          "outcome": "recommendation.md holds the recommendation and the sentence that it is not binding, with the right to a court case.",
+          "reads": [
+            "complaint",
+            "openPoints",
+            "recommendation"
+          ],
+          "writes": [
+            "recommendation.md"
+          ],
+          "next": {
+            "recommendationTold": "CloseRecommendation"
+          },
+          "files": [
+            {
+              "path": "recommendation.md",
+              "content": "# Recommendation\n\nTo ${vars.complaint.tenantName}, ${vars.complaint.tenantAddress}\nTo ${vars.complaint.landlordName}, ${vars.complaint.landlordAddress}\n\nPoints without agreement: ${vars.openPoints}\n\n${vars.recommendation}\n\nThis recommendation is not binding. You may go to court.\n"
+            }
+          ],
+          "event": "recommendationTold",
+          "eventDescription": "The handler wrote recommendation.md."
+        },
+        {
+          "id": "RecommendOpenPoints",
+          "kind": "form",
+          "src": "for the points left out of a partial one",
+          "description": "Write the recommendation on the points the partial agreement leaves out.",
+          "outcome": "recommendation holds the conciliator's recommendation.",
+          "reads": [
+            "complaint",
+            "openPoints",
+            "summary.md"
+          ],
+          "writes": [
+            "recommendation"
+          ],
+          "next": {
+            "openPointsRecommended": "TellOpenPoints",
+            "openPointsNotWritten": "RecommendOpenPoints"
+          },
+          "role": "conciliator",
+          "form": {
+            "kind": "questions",
+            "message": "**Complaint:** ${vars.complaint.tenantName} against ${vars.complaint.landlordName}, about ${vars.complaint.subject}.\n\n**Facts (${vars.complaint.factsDate}):** ${vars.complaint.facts}\n\n**Amount claimed:** ${vars.complaint.amountClaimed}\n\nA partial agreement was signed. **Points left out of it:** ${vars.openPoints}\n\nWrite your recommendation on them.",
+            "fields": [
+              {
+                "name": "recommendation",
+                "type": "string",
+                "description": "Your recommendation.",
+                "example": "The landlord should lower the rent for the months without heating."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "openPointsRecommended",
+              "description": "The conciliator wrote the recommendation on the points left out.",
+              "require": [
+                "recommendation"
+              ],
+              "set": {
+                "recommendation": "trim(answer.recommendation)"
+              }
+            },
+            {
+              "event": "openPointsNotWritten",
+              "description": "The conciliator left the recommendation on the points left out unwritten.",
+              "declined": true
+            }
+          ]
+        },
+        {
+          "id": "TellOpenPoints",
+          "kind": "write",
+          "src": "The parties are told that it is not binding and that they may go to court",
+          "description": "Write the recommendation on the points left out to both parties, saying that it is not binding.",
+          "outcome": "recommendation.md holds the recommendation and the sentence that it is not binding, with the right to a court case.",
+          "reads": [
+            "complaint",
+            "openPoints",
+            "recommendation"
+          ],
+          "writes": [
+            "recommendation.md"
+          ],
+          "next": {
+            "openPointsTold": "AwaitFollowUp"
+          },
+          "files": [
+            {
+              "path": "recommendation.md",
+              "content": "# Recommendation\n\nTo ${vars.complaint.tenantName}, ${vars.complaint.tenantAddress}\nTo ${vars.complaint.landlordName}, ${vars.complaint.landlordAddress}\n\nPoints without agreement: ${vars.openPoints}\n\n${vars.recommendation}\n\nThis recommendation is not binding. You may go to court.\n"
+            }
+          ],
+          "event": "openPointsTold",
+          "eventDescription": "The handler wrote recommendation.md."
+        },
+        {
+          "id": "CloseRecommendation",
+          "kind": "write",
+          "src": "Every closed file states its result",
+          "description": "Close the file with the recommendation.",
+          "outcome": "closing.md states the result recommendation.",
+          "reads": [
+            "complaint",
+            "recommendation"
+          ],
+          "writes": [
+            "closing.md"
+          ],
+          "next": {
+            "closedRecommendation": "recommendation"
+          },
+          "files": [
+            {
+              "path": "closing.md",
+              "content": "# File closed\n\nComplaint of ${vars.complaint.tenantName} against ${vars.complaint.landlordName}.\n\nResult: recommendation\n\n${vars.recommendation}\n"
+            }
+          ],
+          "event": "closedRecommendation",
+          "eventDescription": "The handler wrote closing.md with the result recommendation.",
+          "enters": {
+            "closedRecommendation": "complaint.recommended"
+          }
+        },
+        {
+          "id": "AwaitFollowUp",
+          "kind": "wait",
+          "src": "60 days after the signature",
+          "description": "Wait until followUpDays after the signature.",
+          "outcome": "The time in followUpAt has come.",
+          "reads": [
+            "followUpAt"
+          ],
+          "writes": [],
+          "next": {
+            "followUpDue": "AskPerformed"
+          },
+          "wait": {
+            "at": "followUpAt",
+            "event": "followUpDue",
+            "description": "Sixty days passed since the signature."
+          }
+        },
+        {
+          "id": "AskPerformed",
+          "kind": "form",
+          "src": "the registry asks the tenant whether it has been carried out",
+          "description": "Say whether the agreement has been carried out.",
+          "outcome": "performance holds the tenant's answer.",
+          "reads": [
+            "complaint",
+            "record.md",
+            "obligations"
+          ],
+          "writes": [
+            "performance"
+          ],
+          "next": {
+            "carriedOut": "CloseSettled",
+            "notCarriedOut": "Certify",
+            "noReport": "CloseSettled",
+            "replyTimeOver": "CloseSettled"
+          },
+          "role": "tenant",
+          "form": {
+            "kind": "choice",
+            "message": "Has the agreement with ${vars.complaint.landlordName} been carried out?\n\n${join(vars.obligations.map(o, \"- \" + o.who + \": \" + o.what + \", by \" + o.by), \"\\n\")}",
+            "options": [
+              {
+                "value": "yes",
+                "label": "Yes, it has been carried out"
+              },
+              {
+                "value": "no",
+                "label": "No, it has not"
+              }
+            ],
+            "display": "record.md"
+          },
+          "answers": [
+            {
+              "event": "carriedOut",
+              "description": "The tenant said that the agreement was carried out.",
+              "when": {
+                "choice": "yes"
+              },
+              "set": {
+                "performance": "answer.choice"
+              }
+            },
+            {
+              "event": "notCarriedOut",
+              "description": "The tenant said that the agreement was not carried out.",
+              "when": {
+                "choice": "no"
+              },
+              "set": {
+                "performance": "answer.choice"
+              }
+            },
+            {
+              "event": "noReport",
+              "description": "The tenant reported nothing on the agreement.",
+              "declined": true,
+              "set": {
+                "performance": "\"unanswered\""
+              }
+            }
+          ],
+          "deadline": {
+            "after": "15d",
+            "event": "replyTimeOver",
+            "description": "Fifteen days passed without the tenant's reply.",
+            "set": {
+              "performance": "\"unanswered\""
+            }
+          }
+        },
+        {
+          "id": "CloseSettled",
+          "kind": "write",
+          "src": "Every closed file states its result",
+          "description": "Close the file as settled.",
+          "outcome": "closing.md states the result settled and what the tenant said of the performance.",
+          "reads": [
+            "complaint",
+            "performance",
+            "agreement",
+            "openPoints",
+            "record.md"
+          ],
+          "writes": [
+            "closing.md"
+          ],
+          "next": {
+            "closedSettled": "settled"
+          },
+          "files": [
+            {
+              "path": "closing.md",
+              "content": "# File closed\n\nComplaint of ${vars.complaint.tenantName} against ${vars.complaint.landlordName}.\n\nResult: settled\n\n${vars.performance == \"yes\" ? \"The tenant said that the agreement was carried out.\" : \"No performance was reported.\"}${vars.agreement == \"partial\" ? \" A recommendation was given on the points left out: \" + vars.openPoints : \"\"}\n\n${files[\"record.md\"]}\n"
+            }
+          ],
+          "event": "closedSettled",
+          "eventDescription": "The handler wrote closing.md with the result settled.",
+          "enters": {
+            "closedSettled": "complaint.settled"
+          }
+        },
+        {
+          "id": "Certify",
+          "kind": "write",
+          "src": "If not, the tenant gets a certificate of non-performance, which they can take to court",
+          "description": "Write the certificate of non-performance for the tenant and close the file.",
+          "outcome": "certificate.md certifies that the agreement was not carried out; closing.md states the result not performed.",
+          "reads": [
+            "complaint",
+            "record.md",
+            "agreement",
+            "openPoints"
+          ],
+          "writes": [
+            "certificate.md",
+            "closing.md"
+          ],
+          "next": {
+            "closedNotPerformed": "notPerformed"
+          },
+          "files": [
+            {
+              "path": "certificate.md",
+              "content": "# Certificate of non-performance\n\nTo ${vars.complaint.tenantName}, ${vars.complaint.tenantAddress}\n\nThe agreement below with ${vars.complaint.landlordName} has not been carried out, as the tenant told the Board. The tenant can take this certificate to court.\n\n${files[\"record.md\"]}\n"
+            },
+            {
+              "path": "closing.md",
+              "content": "# File closed\n\nComplaint of ${vars.complaint.tenantName} against ${vars.complaint.landlordName}.\n\nResult: not performed\n\nThe tenant was given a certificate of non-performance.${vars.agreement == \"partial\" ? \" A recommendation was given on the points left out: \" + vars.openPoints : \"\"}\n"
+            }
+          ],
+          "event": "closedNotPerformed",
+          "eventDescription": "The handler wrote certificate.md and closing.md.",
+          "enters": {
+            "closedNotPerformed": "complaint.notPerformed"
+          }
+        }
+      ],
+      "cancel": {
+        "role": "tenant",
+        "event": "withdrawn",
+        "description": "The tenant withdrew the complaint.",
+        "before": "Hearing",
+        "message": "Withdraw the complaint: the file is closed.",
+        "src": "The tenant may withdraw the complaint at any time before the hearing"
+      },
+      "ends": [
+        {
+          "event": "settled",
+          "description": "The agreement was signed and no failure to carry it out was reported.",
+          "success": true,
+          "src": "settled",
+          "outputs": [
+            "closing.md",
+            "record.md"
+          ]
+        },
+        {
+          "event": "recommendation",
+          "description": "The parties hold a recommendation that is not binding.",
+          "success": true,
+          "src": "recommendation",
+          "outputs": [
+            "closing.md",
+            "recommendation.md"
+          ]
+        },
+        {
+          "event": "notPerformed",
+          "description": "The tenant holds a certificate of non-performance.",
+          "success": false,
+          "src": "not performed",
+          "outputs": [
+            "closing.md",
+            "certificate.md",
+            "record.md"
+          ]
+        },
+        {
+          "event": "inadmissible",
+          "description": "The complaint was found inadmissible.",
+          "success": false,
+          "src": "inadmissible",
+          "outputs": [
+            "closing.md",
+            "inadmissibleLetter.md"
+          ]
+        },
+        {
+          "event": "struckOut",
+          "description": "The lease did not come in time.",
+          "success": false,
+          "src": "struck out",
+          "outputs": [
+            "closing.md"
+          ]
+        },
+        {
+          "event": "withdrawn",
+          "description": "The tenant withdrew the complaint; landlordNotified says whether the landlord is told.",
+          "success": false,
+          "src": "The file is then closed and the landlord, if already notified, is told",
+          "outputs": [
+            "landlordNotified"
+          ]
+        }
+      ],
+      "entities": [
+        {
+          "id": "complaint",
+          "description": "The tenant's complaint.",
+          "src": "a complaint by a tenant against a landlord",
+          "states": [
+            {
+              "id": "filed",
+              "fact": "The tenant filed the complaint.",
+              "src": "The tenant files a complaint"
+            },
+            {
+              "id": "admitted",
+              "fact": "The registry or the president admitted the complaint.",
+              "src": "admits the complaint"
+            },
+            {
+              "id": "notified",
+              "fact": "landlordNotice.md holds the notice to the landlord.",
+              "src": "The registry notifies the landlord"
+            },
+            {
+              "id": "agreed",
+              "fact": "Both parties signed the record of agreement.",
+              "src": "both parties sign it"
+            },
+            {
+              "id": "settled",
+              "fact": "closing.md states the result settled.",
+              "src": "settled"
+            },
+            {
+              "id": "recommended",
+              "fact": "closing.md states the result recommendation.",
+              "src": "recommendation"
+            },
+            {
+              "id": "notPerformed",
+              "fact": "The tenant holds a certificate of non-performance.",
+              "src": "not performed"
+            },
+            {
+              "id": "inadmissible",
+              "fact": "closing.md states the result inadmissible.",
+              "src": "inadmissible"
+            },
+            {
+              "id": "struckOut",
+              "fact": "closing.md states the result struck out.",
+              "src": "struck out"
+            },
+            {
+              "id": "withdrawn",
+              "fact": "The tenant withdrew the complaint.",
+              "src": "withdrawn"
+            }
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "name": "closing.md",
+          "src": "Every closed file states its result"
+        }
+      ],
+      "trial": {
+        "LandlordAnswer": "contested",
+        "Hearing": "partlyAgreed",
+        "PointsLeft": "pointsLeft"
+      }
+    }
+  ],
+  "questions": [
+    {
+      "id": "refusedBeforeHearing",
+      "question": "When a party refuses to sign a record drawn up without a hearing (the landlord accepted the claim, or the tenant the settlement), what comes next?",
+      "options": [
+        "No agreement: the conciliator writes a recommendation",
+        "The case goes to a hearing"
+      ],
+      "default": "No agreement: the conciliator writes a recommendation",
+      "src": "If either refuses to sign, the result is no agreement"
+    },
+    {
+      "id": "settlementAccepted",
+      "question": "When the tenant accepts the settlement proposal, is a record of agreement drafted and signed, then followed up, as in step 10?",
+      "options": [
+        "Yes, as for an accepted claim",
+        "No, the file closes as settled at once"
+      ],
+      "default": "Yes, as for an accepted claim",
+      "src": "A settlement proposal is sent to the tenant, who accepts or refuses it"
+    },
+    {
+      "id": "partialResult",
+      "question": "Is a partial agreement followed up after 60 days, and which result does its file state?",
+      "options": [
+        "Followed up: settled or not performed, with the recommendation mentioned",
+        "Not followed up: recommendation"
+      ],
+      "default": "Followed up: settled or not performed, with the recommendation mentioned",
+      "src": "An agreement is followed up"
+    },
+    {
+      "id": "noReport",
+      "question": "When the tenant does not say whether the agreement was carried out, how is the file closed?",
+      "options": [
+        "Settled, with no performance reported",
+        "Not performed, with a certificate"
+      ],
+      "default": "Settled, with no performance reported",
+      "src": "the registry asks the tenant whether it has been carried out"
+    },
+    {
+      "id": "assistantKind",
+      "question": "Is the legal assistant who writes the summary and drafts the record an AI agent or a person?",
+      "options": [
+        "An AI agent",
+        "A person"
+      ],
+      "default": "An AI agent",
+      "src": "a legal assistant writes a case summary for the conciliator"
+    }
+  ],
+  "departures": [
+    {
+      "what": "On a withdrawal no letter to the landlord and no closing.md is written: the run stops at the end withdrawn, whose output landlordNotified says whether the landlord must be told.",
+      "why": "A withdrawal allowed at any point stops the run at its end; no step can follow it.",
+      "src": "The file is then closed and the landlord, if already notified, is told"
+    },
+    {
+      "what": "The review, lease and answer periods (15, 10 and 30 days) are fixed durations on their forms; changing reviewDays or answerDays changes only the letters.",
+      "why": "A form's deadline takes a fixed duration, not a parameter.",
+      "src": "within 15 days"
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "The assistant drafts the record of agreement also when the landlord accepts the claim.",
+      "why": "Step 5 has the registry draw it up but points to step 10, where the assistant drafts it.",
+      "src": "the registry draws up a record of agreement (step 10)"
+    },
+    {
+      "what": "The tenant signs first, then the landlord; the 60 days run from the second signature.",
+      "why": "The source gives no order.",
+      "src": "both parties sign it"
+    },
+    {
+      "what": "Where an agreement is signed without a hearing, the tenant can withdraw the complaint until its file closes.",
+      "why": "The source ends the right to withdraw at the hearing, and in such a case none is held.",
+      "src": "at any time before the hearing"
+    },
+    {
+      "what": "Letters and notices are files the run writes; how they are sent is left to the registry.",
+      "why": "The source names no system or channel.",
+      "src": "tells both parties"
+    },
+    {
+      "what": "The registry judges the age of the facts from the date the tenant gives.",
+      "why": "The source leaves the check to the registry.",
+      "src": "The registry checks that the complaint is admissible"
+    },
+    {
+      "what": "A registry, conciliator or registry assistant who turns down the form for the hearing date, the recommendation, the summary or the record is asked again.",
+      "why": "The case cannot go on without it, and no result the source names fits.",
+      "src": "The registry sets the hearing date"
+    },
+    {
+      "what": "The registry gives the day it sets the hearing, and the landlord the date of the last signature; the notice period and the 60 days are counted from these. A hearing starts at nine o'clock UTC.",
+      "why": "Rules cannot read the clock, and the source gives no hour.",
+      "src": "at least 15 days ahead"
+    }
+  ],
+  "answers": [
+    {
+      "id": "refusedBeforeHearing",
+      "kind": "assume",
+      "answer": "The case goes to a hearing. The refused record counts as no agreement, but the conciliator should not write a recommendation on a case they have not heard. This matches step 7, where a refused proposal leads to a hearing. A refusal to sign at the hearing itself still leads to the recommendation.",
+      "applied": "EarlyRecord: a refusal of EarlyTenantSigns or EarlyLandlordSigns goes to the Summary phase and a hearing; a refusal of TenantSigns or LandlordSigns goes to Recommend.",
+      "question": "When a party refuses to sign a record drawn up without a hearing (the landlord accepted the claim, or the tenant the settlement), what comes next?"
+    },
+    {
+      "id": "agent-failure:Complaint.steps[DraftRecord].next.failed",
+      "kind": "assume",
+      "answer": "No, the run should not end failed. Keep everything done so far and hand the drafting to a person (a legal assistant in the registry), who writes the record of agreement. The process then continues to signature as usual. A drafting failure is not one of the results a file can close with.",
+      "applied": "DraftRecord and DraftEarlyRecord route failed and checkFailed to RecordByHand and EarlyRecordByHand (role registry assistant), then to the signatures.",
+      "question": "when an agent step of Complaint fails or cannot give a valid answer, the whole run ends failed: is that right for each, or does one keep what was done (a report, a hand-off)? DraftRecord"
+    },
+    {
+      "id": "settlementAccepted",
+      "kind": "fact",
+      "answer": "Yes, as for an accepted claim: a record of agreement is drafted and signed by both parties, then followed up after 60 days. The text says 'For an agreement or a partial agreement, the assistant drafts a record of agreement' and 'An agreement is followed up'. Treating an accepted proposal as an agreement is practice, not stated in the text.",
+      "applied": "TenantSettlement sends settlementAccepted to the EarlyRecord phase, then EarlyAwaitFollowUp and EarlyAskPerformed.",
+      "question": "When the tenant accepts the settlement proposal, is a record of agreement drafted and signed, then followed up, as in step 10?"
+    },
+    {
+      "id": "partialResult",
+      "kind": "assume",
+      "answer": "Followed up: the file states settled or not performed, and mentions the recommendation on the points left out. A partial agreement is signed with obligations (who does what and by when), so the tenant needs the same follow-up and certificate.",
+      "applied": "PointsLeft goes through OpenPoints to AwaitFollowUp; CloseSettled and Certify mention the recommendation in closing.md.",
+      "question": "Is a partial agreement followed up after 60 days, and which result does its file state?"
+    },
+    {
+      "id": "noReport",
+      "kind": "assume",
+      "answer": "Settled, noting that no performance was reported. The text gives the certificate only 'If not' carried out, and silence does not establish that. Allow a reasonable time to reply, for example 15 days, before closing.",
+      "applied": "AskPerformed and EarlyAskPerformed have a deadline of 15 days; their replyTimeOver and noReport go to CloseSettled, whose closing.md says that no performance was reported.",
+      "question": "When the tenant does not say whether the agreement was carried out, how is the file closed?"
+    },
+    {
+      "id": "assistantKind",
+      "kind": "assume",
+      "answer": "An AI agent is acceptable for the summary and the draft record, provided it takes no side and suggests no outcome. The conciliator can send the summary back for correction, and both parties must sign the record. A person takes over if the agent cannot produce a valid draft.",
+      "applied": "Role assistant is an agent; WriteSummary's brief takes no side and suggests no outcome; ReviewSummary sends back; SummaryByHand, RecordByHand and EarlyRecordByHand hand over to the registry assistant.",
+      "question": "Is the legal assistant who writes the summary and drafts the record an AI agent or a person?"
+    }
+  ]
+}

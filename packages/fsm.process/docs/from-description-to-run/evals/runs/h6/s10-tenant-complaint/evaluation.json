@@ -1,0 +1,66 @@
+{
+  "scenario": "s10-tenant-complaint",
+  "iteration": "h6",
+  "scores": {
+    "C1": 3,
+    "C2": 3,
+    "C3": 2,
+    "C4": 2,
+    "C5": 2,
+    "C6": 3,
+    "C7": 3,
+    "C8": 3
+  },
+  "total": 21,
+  "C9": "pass",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "A withdrawal ends the run at once: no closing.md states the result `withdrawn`, and the landlord, already notified, is not told. Source step 13 and the closing sentence ask for both. Reproduced with a probe that withdraws at LandlordAnswer: it ends `withdrawn` with landlordNotice.md as its only file. The writer recorded it as a departure (\"no step can follow it\").",
+      "fix": "Let `cancel` lead to a step or a closing phase, not only to an end: add `next` to `cancel` in packages/fsm.process/docs/from-description-to-run/formalize3/model.schema.json (about line 479), route the withdraw event there in packages/fsm.process/docs/from-description-to-run/formalize3/compiler/chart.ts, and describe it in packages/fsm.process/docs/from-description-to-run/formalize3/writer/GUIDE.md line 15 (a source that says who is told on a cancel gets a decision on what was already sent, a notice and a closing file)."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "A tenant who declines the withdraw form in AskReview, LandlordAnswer or EarlyAskPerformed is not offered it again in that step, so during the landlord's 30 days the right to withdraw \"at any time\" is lost by one click (RESULT.md, Departures). In AskLease the tenant's decline means withdrawal, but the form's message only says to send the lease or be struck out.",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/compiler/chart.ts (the re-offer rule, about line 688): offer the cancel form again without re-entering the step, so its timer keeps running; if the engine cannot reopen one form alone, that is the missing engine feature. Where a decline is the cancel, have the compiler append to the form's message what declining does."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Nothing in the summary's check looks for a suggested outcome. WriteSummary's rule tests the four headings and that a sent-back text changed; the source says the summary \"takes no side and does not suggest an outcome\", which stands only in the brief and in the by-hand form's message. No finding told the writer.",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/writer/GUIDE.md, the agent section (line 40): a prohibition in the source needs a `check` that refuses its plain wordings, with a `counterExample`; packages/fsm.process/docs/from-description-to-run/formalize3/compiler/completeness.ts: report a brief with such a prohibition and no counterExample."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "The generated paths withdraw only at File, CheckAdmissible, AskLease and EarlyAwaitFollowUp. None withdraws after the notice and before a hearing (LandlordAnswer, Summary, Scheduling), and the withdrawal paths check no closing file, so the missing notice shows in no check.",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/compiler/routes.ts: one cancel path per phase the cancel is offered in, at least one on each side of a cell that the end's outputs name (landlordNotified)."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "The chart holds two copies of the record phase, of the 60-day wait and of the follow-up question (Early… and late), and two of the recommendation. The copies of the record and follow-up keep the cancel on one side only; the prompts DraftRecord.md and DraftEarlyRecord.md are identical. The follow-up steps stand loose at the root, in no phase. Because of the split, a tenant may still withdraw after both parties signed (a stated assumption).",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/model.schema.json and packages/fsm.process/docs/from-description-to-run/formalize3/compiler/chart.ts: let `cancel` take a condition beside `before` (for example `while: hearingResult is unset`), so one phase can serve both routes."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "The two-year limit is judged by the registry alone: the form accepts `admissible` for any factsDate. A probe with facts of 2019-01-01 found admissible went on to the landlord. The source gives the check to the registry, so this is a missing guard, not an omission.",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/writer/GUIDE.md: where a person applies a dated limit, ask for today's date as SetHearing does and refuse an answer the dates contradict."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "Record's and EarlyRecord's outcome says both signatures are known, but tenantSignature and landlordSignature are not in their declared outputs. reviewDays and answerDays change the letters but not the deadlines (15d and 30d are fixed), so a changed parameter makes the letter wrong.",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/compiler/chart.ts: declare as phase outputs the cells its outcome names; packages/fsm.process/docs/from-description-to-run/formalize3/compiler/completeness.ts: report a parameter that restates a fixed deadline."
+    },
+    {
+      "target": "engine",
+      "severity": "low",
+      "text": "check.sh on the library as delivered cannot end a path that waits on a real 10 to 60 day timer: each such path runs to the 300 s limit. My first plain run was stopped after about ten minutes with 4 paths reported, 3 of them NOT ENDED on such timers.",
+      "fix": ".claude/skills/fsm-process-from-description/scripts/check.sh: when only a timer beyond the limit is armed, stop at once and say so, or build the short-timer copies itself."
+    }
+  ]
+}
