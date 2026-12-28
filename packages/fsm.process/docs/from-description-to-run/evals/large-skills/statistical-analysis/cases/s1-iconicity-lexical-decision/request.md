@@ -1,0 +1,8 @@
+`data/trials.csv` holds a visual lexical decision experiment in Brazilian Portuguese: 40 participants, 120 words each (one row a trial). Columns used here: `word`, `participant`, `trial_n`, `cond` (`onom`, `icon`, `nicon`), `answer` (1 = correct), `rt` (seconds), `freq_corp_log` (log frequency), `ort_nlet` (length in letters), `ort_neig_dl` (orthographic Levenshtein distance), `icon_m` (rated iconicity).
+
+Research question: are more iconic words recognised faster and more accurately, as an earlier English study found, when length, log frequency and orthographic distance are held constant?
+
+The registered plan fixes the exclusions. For reaction times, in this order: drop incorrect responses; drop trials faster than 200 ms or slower than 3000 ms; then drop trials more than 2.5 standard deviations from that participant's own mean. For accuracy: the same time exclusions, but incorrect responses stay. Participants and words are both samples: the inference must hold for new ones of each. Predictors are standardised (z-scores over the analysed trials).
+
+Analyse the data and answer the question. Python with pandas, scipy, statsmodels and pingouin is ready at `python` on the PATH. Write next to `data/`: `report.md`, the write-up; `analysis.py`, the script that reproduces it; and `results.json`:
+`{"n_trials_rt": int, "n_trials_accuracy": int, "rt": {"<predictor>": {"estimate_ms": number, "p": number}}, "accuracy": {"<predictor>": {"estimate_logit": number, "p": number}}, "iconicity_affects_rt": bool, "iconicity_affects_accuracy": bool}` with the predictors `length`, `frequency`, `distance`, `iconicity` (estimates per 1 SD, reaction times in ms).

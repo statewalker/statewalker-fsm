@@ -1,0 +1,20 @@
+# Measures, fixed before any run
+
+Written and committed before the first evaluated run. A later change is listed at the end with its reason.
+
+**Sides.** *Flat*: one `claude -p` session with the skill installed as a project skill (`.claude/skills/<name>/`, all its files) and told to use it. *Machine*: the same skill modelled by Formalize3 and run with real agents. Both get the same request (`request.md`), the same folder of material, the same model (every tier of the machine pinned to it), the same built-in tools, a clean CLI configuration, no GitHub token, and the instruction to work offline. A question to a person goes to a fresh expert that sees only the request. Limit per run: 40 minutes and $4.
+
+| | Measure | How |
+| --- | --- | --- |
+| M1 | **Closeness** to the real result, 0 to 1 | by code (`harness/score.mjs` and the case's `key.json`): the share of the case's checks that hold. No model judges it. |
+| M2 | **Steps** of the skill done, partly done, skipped, out of order | a blind judge with the skill's fixed list (`<skill>/steps.json`), over the run's actions and texts in time order with names of states, skills and tools of the engine removed. Reported: steps done / applicable. |
+| M3 | **Rules** of the skill broken | the same judge, the list's `rules`. |
+| M4 | **Cost** | `total_cost_usd` of each call of the run (each call is a session of its own; a resumed one is counted once, at its last total). The expert's cost is apart. The modelling cost is apart too: it is paid once per skill. |
+| M5 | **Time** | wall clock of the run less the expert's time. |
+| M6 | **Spread** | one case per side run three times: lowest and highest of M1, M2, M4, M5. |
+
+A run that ends without the asked files scores 0 on the checks it cannot meet; it is not repeated, unless the harness itself failed (said so in the case's table).
+
+**What decides.** *Better*: higher M1. *More reliable*: smaller spread in M1, more of M2, less of M3. *Cheaper*: lower M4. A difference smaller than the spread of M6 is called no difference.
+
+**The judge** can sometimes guess the side from the shape of a transcript (several sessions against one). It is told neither that there are two sides nor what is compared.

@@ -1,0 +1,8 @@
+`data/flanker.csv` holds an arrow flanker experiment: 40 participants, 960 trials each in 8 blocks of 120, one row a trial, in order. Columns: `Participant`, `Trial Number`, `RT` (ms), `Accuracy` (1 = correct), `Congruency` (1 = congruent, 0 = incongruent), `SOA` (ms between distractor and target onset: -100, -50, 0, 100; negative: the distractor comes first).
+
+Research questions: how does the congruency effect on reaction time change with the SOA, and is the effect smaller after an incongruent trial than after a congruent one (the congruency sequence effect), and does that depend on the SOA?
+
+The plan fixes the exclusions: the first trial of each block, error trials and trials that follow an error, and reaction times below 200 ms or above 1500 ms. "Previous" always means the trial just before in the full record, before any exclusion. The dependent variable is each participant's mean reaction time per cell of current congruency x previous congruency x SOA.
+
+Analyse the data and answer the questions. Python with pandas, scipy, statsmodels and pingouin is ready at `python` on the PATH. Write next to `data/`: `report.md`, the write-up; `analysis.py`, the script that reproduces it; and `results.json`:
+`{"mean_rt": {"congruent": ms, "incongruent": ms}, "effects": {"<effect>": {"F": number, "p": number, "partial_eta_sq": number}}, "congruency_effect_by_soa": {"-100": ms, "-50": ms, "0": ms, "100": ms}, "cse_by_soa_p": {"-100": p, "-50": p, "0": p, "100": p}, "overall_sequence_effect": bool, "sequence_effect_depends_on_soa": bool}` with the effects named `cong`, `prev`, `soa`, `cong*prev`, `cong*soa`, `prev*soa`, `cong*prev*soa`.
