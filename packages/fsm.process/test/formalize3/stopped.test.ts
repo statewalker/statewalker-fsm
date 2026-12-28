@@ -230,6 +230,28 @@ describe("a step with two documents", () => {
   });
 });
 
+describe("a step that writes a second document only at times", () => {
+  it("may change that one alone when it is sent back", async () => {
+    const m = talkModel();
+    m.processes[0].cells?.push({
+      name: "handout.md",
+      kind: "file",
+      description: "The handout, where the talk has one.",
+      example: "# Handout\n\nThe table, to take home.\n",
+    });
+    stepIn(m, "Draft").writes?.push("handout.md");
+    const { at } = await build(m);
+    const rule = at("Draft").events[0];
+    // absent at both rounds, it is no change
+    const handout = '(("handout.md" in files) ? files["handout.md"] : "")';
+    expect(rule.when).toContain(
+      `files["blurb.md"] != vars.sentDraft || !has(vars.sentDraft2) || ${handout} != vars.sentDraft2`,
+    );
+    expect(rule.set.sentDraft2).toBe(handout);
+    expect(rule.message).toContain("must change blurb.md or handout.md");
+  });
+});
+
 describe("an event of the engine", () => {
   it("is no name the writer can change", () => {
     const m = stopping((x) => {

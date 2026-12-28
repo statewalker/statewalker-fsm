@@ -252,10 +252,18 @@ function keptOf(p: Process, s: Step, o: Outcome): { name: string; now: string; c
   const list = listEvidenceOf(p, s, o);
   if (list) return [{ name: list, now: `outputs.${list}`, cell: sentOf(s) }];
   const all = [...new Set((s.outcomes ?? []).flatMap((x) => evidenceOf(p, s, x)))];
-  return evidenceOf(p, s, o).map((f) => ({
+  const must = evidenceOf(p, s, o);
+  if (!must.length) return [];
+  // a document it writes only at times (an agreement, where there are several founders) may be the one to change
+  const others = [...new Set((s.outcomes ?? []).flatMap((x) => x.requires ?? []))];
+  const may = evidenceOf(p, s, { ...o, requires: s.writes ?? [] }).filter(
+    (f) => !others.includes(f),
+  );
+  const names = [...all, ...may];
+  return [...must, ...may].map((f) => ({
     name: f,
-    now: `files[${q(f)}]`,
-    cell: sentOf(s, all.indexOf(f)),
+    now: must.includes(f) ? `files[${q(f)}]` : guardFiles(`files[${q(f)}]`),
+    cell: sentOf(s, names.indexOf(f)),
   }));
 }
 
@@ -324,7 +332,7 @@ export function keepSent(p0: Process): Process {
         if (s.kind === "write") s.set = { ...(s.set ?? {}), [cell]: now };
         else for (const o of s.outcomes ?? []) o.set = { ...(o.set ?? {}), [cell]: now };
       for (const o of t.outcomes ?? [])
-        if (evidenceOf(p, t, o).includes(name)) o.set = { ...(o.set ?? {}), [cell]: now };
+        if (keptOf(p, t, o).some((k) => k.name === name)) o.set = { ...(o.set ?? {}), [cell]: now };
     }
   }
   return p;
