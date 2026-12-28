@@ -123,6 +123,49 @@ export const VARIANTS: Record<string, Variant> = {
     }),
     prompt: (t) => types(t).replace(/3\. `kit\/talk[^\n]*\n4\. /, "3. "),
   },
+  "layers-page2": {
+    layers: "one",
+    aspect: "guidance",
+    says: "Contracts by layers, written with the short guide.",
+    kit: (f) => ({
+      ...compact(f),
+      "kit/GUIDE.md":
+        readFileSync(join(HERE, "page.md"), "utf8") +
+        readFileSync(join(HERE, "page-patterns.md"), "utf8"),
+      "kit/talk/model.json": null,
+      "kit/talk/source.md": null,
+    }),
+    prompt: (t) => types(t).replace(/3\. `kit\/talk[^\n]*\n4\. /, "3. "),
+  },
+  page3: {
+    aspect: "guidance",
+    says: "The page with the three things it lacked (children, deadlines, lists) and what an outcome is; the checker's findings teach the rest.",
+    kit: (f) => ({
+      ...compact(f),
+      "kit/GUIDE.md":
+        readFileSync(join(HERE, "page.md"), "utf8") +
+        readFileSync(join(HERE, "page-patterns.md"), "utf8") +
+        readFileSync(join(HERE, "page-outcomes.md"), "utf8"),
+      "kit/talk/model.json": null,
+      "kit/talk/source.md": null,
+    }),
+    prompt: (t) => types(t).replace(/3\. `kit\/talk[^\n]*\n4\. /, "3. "),
+  },
+  "layers-page3": {
+    layers: "one",
+    aspect: "guidance",
+    says: "Contracts by layers, written with the short guide.",
+    kit: (f) => ({
+      ...compact(f),
+      "kit/GUIDE.md":
+        readFileSync(join(HERE, "page.md"), "utf8") +
+        readFileSync(join(HERE, "page-patterns.md"), "utf8") +
+        readFileSync(join(HERE, "page-outcomes.md"), "utf8"),
+      "kit/talk/model.json": null,
+      "kit/talk/source.md": null,
+    }),
+    prompt: (t) => types(t).replace(/3\. `kit\/talk[^\n]*\n4\. /, "3. "),
+  },
   examples: {
     aspect: "guidance",
     says: "No guide: the types and two worked examples.",

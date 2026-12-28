@@ -116,13 +116,24 @@ const last = `The blocks were written, each against its contract, and merged int
 export async function layered(
   dir: string,
   files: Record<string, string>,
-  options: { way: "one" | "fork" | "roles" | "grow" | "plots"; model: string; effort: string },
+  options: {
+    way:
+      | "one"
+      | "fork"
+      | "roles"
+      | "grow"
+      | "plots" /** What another guide changes in the prompt. */;
+    say?: (t: string) => string;
+    model: string;
+    effort: string;
+  },
 ): Promise<Used & { calls: Json[] }> {
   for (const d of ["blocks", "versions"]) mkdirSync(join(dir, d), { recursive: true });
   for (const [p, t] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, p)), { recursive: true });
     writeFileSync(join(dir, p), t);
   }
+  const say = options.say ?? ((t: string) => t);
   const calls: Json[] = [];
   const ask = (what: string, prompt: string, from?: { id: string; fork: boolean }) =>
     new Promise<string>((done, fail) => {
@@ -161,9 +172,9 @@ export async function layered(
   const json = (p: string) => JSON.parse(readFileSync(join(dir, p), "utf8"));
 
   if (options.way !== "fork")
-    await ask("all", { one: ONE, roles: ROLES, grow: GROW, plots: PLOTS }[options.way]);
+    await ask("all", say({ one: ONE, roles: ROLES, grow: GROW, plots: PLOTS }[options.way]));
   else {
-    const first = await ask("contracts", FIRST);
+    const first = await ask("contracts", say(FIRST));
     const contracts = json("contracts.json");
     // two forks at a time
     let busy = 0;

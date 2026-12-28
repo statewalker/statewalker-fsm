@@ -17,13 +17,18 @@ import { numbered, VARIANTS } from "./variants.ts";
 
 const [name, scenario, out] = process.argv.slice(2);
 // `g-<variant>`: the variant starts from the ground a grilling session settled (grill.mjs)
-const grilled = name.startsWith("g-");
-const v = VARIANTS[grilled ? name.slice(2) : name];
+// `gs-<variant>`: from the short session's
+const [, prefix] = /^(gs?)-/.exec(name) ?? [];
+const grilled = prefix !== undefined;
+const v = VARIANTS[grilled ? name.slice(prefix.length + 1) : name];
 const EVALS = process.env.EVALS_DIR!;
 mkdirSync(out, { recursive: true });
 const source = join(out, "source.md");
 const ground = grilled
-  ? readFileSync(join(process.env.GROUND_DIR!, scenario, "ground.md"), "utf8")
+  ? readFileSync(
+      join(process.env.GROUND_DIR! + (prefix === "gs" ? "-short" : ""), scenario, "ground.md"),
+      "utf8",
+    )
   : "";
 writeFileSync(
   source,
@@ -115,6 +120,7 @@ process.stdout.write(r.stdout + r.stderr); process.exit(r.status ?? 1);
     const t = Date.now();
     spent = await layered(work, asked, {
       way: v.layers,
+      say: v.prompt,
       model: String(call.agent.model),
       effort: String(call.agent.effort),
     });

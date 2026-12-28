@@ -12,7 +12,9 @@ import { fileURLToPath } from "node:url";
 
 const [scenario, to] = process.argv.slice(2);
 const dir = resolve(to);
-const ROUNDS = 5;
+// SHORT=1: at most twelve questions in two rounds, only those that change where a run goes; the rest is left out of scope
+const SHORT = !!process.env.SHORT;
+const ROUNDS = SHORT ? 2 : 5;
 const source = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), "../scenarios", scenario, "source.md"),
   "utf8",
@@ -89,14 +91,14 @@ Work the tree in **rounds**. The **frontier** is every decision whose prerequisi
 
 - Facts the text settles are yours to find: never ask them. Decisions are the owner's: put each to them.
 - Ask only what changes what happens in some case. Test fuzzy words and boundaries with a concrete case ("Ana is asked twice and never answers: what then?").
-- At most ten questions a round and ${ROUNDS} rounds. The session is done when the frontier is empty: every branch visited, nothing left silently assumed.
+${SHORT ? "- You have twelve questions in all, over two rounds. Spend them on what changes where a run goes or how it ends: who decides, what a refusal, a repeat, a silence or a reached limit leads to, what must hold before a stage may start or the process may end. Prefer the case that happens every month to the one that happens once. Ask nothing about wording, formats, notices, records or rare coincidences.\n" : ""}- At most ten questions a round and ${ROUNDS} rounds. The session is done when the frontier is empty: every branch visited, nothing left silently assumed.
 
 Return \`{ "questions": [{ "id", "branch", "title", "question", "recommended" }] }\`; an empty list when the frontier is empty.
 
 <process>
 ${source}
 </process>`;
-const GROUND = `The interview is over. Write the **ground**: what you and the owner now both hold of this process, for someone who has the process text too and will formalize it without being able to ask. Plain facts, no advice on how to build it, and nothing neither the text nor the owner said. Where the owner settled something the text leaves open, mark it "(owner)". Markdown, these headings, each entry a line or two:
+const GROUND = `The interview is over. Write the **ground**: what you and the owner now both hold of this process, for someone who has the process text too and will formalize it without being able to ask. Plain facts, no advice on how to build it, and nothing neither the text nor the owner said.${SHORT ? " At most 700 words: what the text says already in one place needs no second one." : ""} Where the owner settled something the text leaves open, mark it "(owner)". Markdown, these headings, each entry a line or two:
 
 ## Purpose and ends
 ## Roles
