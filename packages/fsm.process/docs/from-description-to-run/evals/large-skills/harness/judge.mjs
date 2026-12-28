@@ -3,7 +3,7 @@
 // order, with what names the side (states, skills, the engine's tools and folders) taken out. The engine does not record
 // what a tool gave back, so that is left out on every side.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { charge, claude, guard, HARNESS, jsonLines, LARGE, S } from "./lib.mjs";
 
@@ -46,6 +46,7 @@ for (const run of runs) {
     execFileSync(python, [join(HARNESS, "score.py"), LARGE, m.skill, kase, join(W, "work")], { encoding: "utf8", maxBuffer: 1 << 26 }),
   );
   guard(0.5);
+  mkdirSync(join(W, "expert"), { recursive: true });
   const events = jsonLines(readFileSync(join(W, "events.jsonl"), "utf8"));
   const text = (m.side !== "machine" ? flatText(events) : machineText(events))
     .map((l, i) => `[${i + 1}] ${l}`)

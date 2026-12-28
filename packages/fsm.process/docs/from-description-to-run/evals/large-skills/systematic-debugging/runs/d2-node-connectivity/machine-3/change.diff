@@ -1,0 +1,35 @@
+diff --git a/networkx/algorithms/approximation/connectivity.py b/networkx/algorithms/approximation/connectivity.py
+index 236f728..4af3bd0 100644
+--- a/networkx/algorithms/approximation/connectivity.py
++++ b/networkx/algorithms/approximation/connectivity.py
+@@ -203,6 +203,12 @@ def node_connectivity(G, s=None, t=None):
+     v, minimum_degree = min(G.degree(), key=itemgetter(1))
+     # Node connectivity is bounded by minimum degree
+     K = minimum_degree
++    if G.is_directed():
++        # G.degree() adds in-degree and out-degree, but isolating a node only
++        # requires removing all its predecessors or all its successors.
++        K = min(
++            min(len(G.pred[n].keys() - {n}), len(G.succ[n].keys() - {n})) for n in G
++        )
+     # compute local node connectivity with all non-neighbors nodes
+     # and store the minimum
+     for w in set(G) - set(neighbors(v)) - {v}:
+diff --git a/networkx/algorithms/approximation/tests/test_connectivity.py b/networkx/algorithms/approximation/tests/test_connectivity.py
+index 887db20..1bdaee6 100644
+--- a/networkx/algorithms/approximation/tests/test_connectivity.py
++++ b/networkx/algorithms/approximation/tests/test_connectivity.py
+@@ -130,6 +130,13 @@ def test_directed_node_connectivity():
+     assert 2 == approx.node_connectivity(D, 1, 4)
+ 
+ 
++@pytest.mark.parametrize("edges", [[(0, 2), (2, 1)], [(0, 1), (1, 0)]])
++def test_directed_node_connectivity_degree_bound(edges):
++    # A node is cut off by removing only its predecessors or only its successors
++    G = nx.DiGraph(edges)
++    assert approx.node_connectivity(G) <= nx.node_connectivity(G)
++
++
+ class TestAllPairsNodeConnectivityApprox:
+     @classmethod
+     def setup_class(cls):
