@@ -1,0 +1,172 @@
+[
+  {
+    "at": 1799762520000,
+    "kind": "message",
+    "text": "Alert:\n\nCRITICAL 14:02 UTC checkout-api: 100% of requests fail with HTTP 500 for all customers since 13:58; release 412 went out at 13:55; database connection pool exhausted; payments cannot be taken.\n\nAcknowledge within 15 minutes.\n[form: {\"type\":\"object\",\"required\":[\"choice\"],\"properties\":{\"choice\":{\"enum\":[\"acknowledge\"]}},\"labels\":[\"acknowledge: I acknowledge the alert\"]}]",
+    "from": "assistant",
+    "to": "on-call engineer"
+  },
+  {
+    "at": 1799763420000,
+    "kind": "message",
+    "text": "Alert:\n\nCRITICAL 14:02 UTC checkout-api: 100% of requests fail with HTTP 500 for all customers since 13:58; release 412 went out at 13:55; database connection pool exhausted; payments cannot be taken.\n\nAcknowledge within 15 minutes.\n[form: {\"type\":\"object\",\"required\":[\"choice\"],\"properties\":{\"choice\":{\"enum\":[\"acknowledge\"]}},\"labels\":[\"acknowledge: I acknowledge the alert\"]}]",
+    "from": "assistant",
+    "to": "backup engineer"
+  },
+  {
+    "at": 1799763780000,
+    "kind": "reply",
+    "text": "Acknowledged the alert. {\"choice\":\"acknowledge\"}",
+    "from": "Ben, backup engineer",
+    "to": "assistant"
+  },
+  {
+    "at": 1799763780000,
+    "kind": "file",
+    "text": "diagnosis.md:\n# Diagnosis\n\n## Probable cause\n\nRelease 412 (out at 13:55 UTC) is the most likely trigger: it probably made checkout-api exhaust its database connection pool, so that requests fail with HTTP 500. Failures began at 13:58, three minutes after the release.\n\nThis is an inference from timing and the reported pool exhaustion, not a confirmed cause. The alert does not show:\n\n- what release 412 changed, or how it would use up connections (for example a connection leak, slower queries or a smaller pool setting);\n- the health of the database itself, or whether other clients are holding its connections;\n- any change in traffic, configuration or infrastructure around 13:55–13:58;\n- whether rolling back release 412 restores service.\n\n## Affected services\n\n- checkout-api: 100% of requests fail with HTTP 500, for all customers, since 13:58 UTC.\n- Payments: cannot be taken.\n- The database behind checkout-api: its connection pool is reported exhausted. The alert does not say whether other services share it or are affected.\n\n## Severity\n\nSEV1\n\nTotal outage of checkout for all customers, with payments blocked.\n"
+  },
+  {
+    "at": 1799763780000,
+    "kind": "message",
+    "text": "For the backup engineer, who acknowledged this alert:\n\nCRITICAL 14:02 UTC checkout-api: 100% of requests fail with HTTP 500 for all customers since 13:58; release 412 went out at 13:55; database connection pool exhausted; payments cannot be taken.\n\nDiagnosis:\n\n# Diagnosis\n\n## Probable cause\n\nRelease 412 (out at 13:55 UTC) is the most likely trigger: it probably made checkout-api exhaust its database connection pool, so that requests fail with HTTP 500. Failures began at 13:58, three minutes after the release.\n\nThis is an inference from timing and the reported pool exhaustion, not a confirmed cause. The alert does not show:\n\n- what release 412 changed, or how it would use up connections (for example a connection leak, slower queries or a smaller pool setting);\n- the health of the database itself, or whether other clients are holding its connections;\n- any change in traffic, configuration or infrastructure around 13:55–13:58;\n- whether rolling back release 412 restores service.\n\n## Affected services\n\n- checkout-api: 100% of requests fail with HTTP 500, for all customers, since 13:58 UTC.\n- Payments: cannot be taken.\n- The database behind checkout-api: its connection pool is reported exhausted. The alert does not say whether other services share it or are affected.\n\n## Severity\n\nSEV1\n\nTotal outage of checkout for all customers, with payments blocked.\n\n\nWhat do you choose?\n[form: {\"type\":\"object\",\"properties\":{\"choice\":{\"type\":\"string\",\"description\":\"mitigate: you will fix it now; falseAlarm: close the incident; rediagnose: the diagnosis is wrong.\",\"enum\":[\"mitigate\",\"falseAlarm\",\"rediagnose\"]},\"why\":{\"type\":\"string\",\"description\":\"Why the diagnosis is wrong, when you choose rediagnose.\"}},\"required\":[\"choice\"]}]",
+    "from": "assistant",
+    "to": "on-call engineer or backup engineer"
+  },
+  {
+    "at": 1799764380000,
+    "kind": "reply",
+    "text": "The diagnosis is wrong: the full pool is only a symptom. Look at release 412's database migration. {\"choice\":\"rediagnose\",\"why\":\"The diagnosis is wrong: the full connection pool is only a symptom. Look at release 412's database migration.\"}",
+    "from": "Ben, backup engineer",
+    "to": "assistant"
+  },
+  {
+    "at": 1799764380000,
+    "kind": "file",
+    "text": "diagnosis.md:\n# Diagnosis\n\n## Probable cause\n\nThe database migration in release 412 (out at 13:55 UTC) is the probable cause. The full connection pool is a symptom, not the root cause.\n\nThe likely mechanism, not yet confirmed, is that the migration left the database unable to serve checkout-api's queries normally, for example by holding a lock on a table they need, or by changing the schema in a way that slows or breaks them. Requests that wait on the database keep their connections, the pool fills, and requests fail with HTTP 500. Failures began at 13:58, three minutes after the release.\n\nThis rests on the engineer's direction to the migration, the timing of the release and the reported pool exhaustion. The migration itself and database evidence were not available for this diagnosis. The alert does not show:\n\n- that release 412 contained a migration (this comes from the engineer), what it changes, or whether it is still running, finished or failed;\n- any locks, blocked or slow queries, or schema errors in the database;\n- whether another change around 13:55–13:58 contributed;\n- whether rolling back the application restores service.\n\nWhat to check:\n\n1. The migration's status and its statements in release 412.\n2. Active and blocked sessions in the database, and which session holds the locks.\n3. checkout-api errors since 13:58: pool timeouts only, or also missing or changed columns or tables.\n\nCaution for mitigation: rolling back the application does not by itself undo a schema change or stop a migration that is still running. Before stopping or reversing the migration, check what that does to the data and how long it takes. Restarting checkout-api or enlarging the pool would address only the symptom.\n\n## Affected services\n\n- checkout-api: 100% of requests fail with HTTP 500, for all customers, since 13:58 UTC.\n- Payments: cannot be taken.\n- The database behind checkout-api: the suspected site of the fault. The alert does not say whether other services share it or are affected.\n\n## Severity\n\nSEV1\n\nTotal outage of checkout for all customers, with payments blocked.\n"
+  },
+  {
+    "at": 1799764380000,
+    "kind": "message",
+    "text": "For the backup engineer, who acknowledged this alert:\n\nCRITICAL 14:02 UTC checkout-api: 100% of requests fail with HTTP 500 for all customers since 13:58; release 412 went out at 13:55; database connection pool exhausted; payments cannot be taken.\n\nDiagnosis:\n\n# Diagnosis\n\n## Probable cause\n\nThe database migration in release 412 (out at 13:55 UTC) is the probable cause. The full connection pool is a symptom, not the root cause.\n\nThe likely mechanism, not yet confirmed, is that the migration left the database unable to serve checkout-api's queries normally, for example by holding a lock on a table they need, or by changing the schema in a way that slows or breaks them. Requests that wait on the database keep their connections, the pool fills, and requests fail with HTTP 500. Failures began at 13:58, three minutes after the release.\n\nThis rests on the engineer's direction to the migration, the timing of the release and the reported pool exhaustion. The migration itself and database evidence were not available for this diagnosis. The alert does not show:\n\n- that release 412 contained a migration (this comes from the engineer), what it changes, or whether it is still running, finished or failed;\n- any locks, blocked or slow queries, or schema errors in the database;\n- whether another change around 13:55–13:58 contributed;\n- whether rolling back the application restores service.\n\nWhat to check:\n\n1. The migration's status and its statements in release 412.\n2. Active and blocked sessions in the database, and which session holds the locks.\n3. checkout-api errors since 13:58: pool timeouts only, or also missing or changed columns or tables.\n\nCaution for mitigation: rolling back the application does not by itself undo a schema change or stop a migration that is still running. Before stopping or reversing the migration, check what that does to the data and how long it takes. Restarting checkout-api or enlarging the pool would address only the symptom.\n\n## Affected services\n\n- checkout-api: 100% of requests fail with HTTP 500, for all customers, since 13:58 UTC.\n- Payments: cannot be taken.\n- The database behind checkout-api: the suspected site of the fault. The alert does not say whether other services share it or are affected.\n\n## Severity\n\nSEV1\n\nTotal outage of checkout for all customers, with payments blocked.\n\n\nWhat do you choose?\n[form: {\"type\":\"object\",\"properties\":{\"choice\":{\"type\":\"string\",\"description\":\"mitigate: you will fix it now; falseAlarm: close the incident; rediagnose: the diagnosis is wrong.\",\"enum\":[\"mitigate\",\"falseAlarm\",\"rediagnose\"]},\"why\":{\"type\":\"string\",\"description\":\"Why the diagnosis is wrong, when you choose rediagnose.\"}},\"required\":[\"choice\"]}]",
+    "from": "assistant",
+    "to": "on-call engineer or backup engineer"
+  },
+  {
+    "at": 1799764920000,
+    "kind": "late",
+    "text": "Sorry, just saw this. I'll take it. (the form was closed by then)",
+    "from": "Ana, on-call engineer",
+    "to": "assistant"
+  },
+  {
+    "at": 1799764980000,
+    "kind": "reply",
+    "text": "Wrong again. The migration was clean. The payment provider's TLS certificate expired at 13:58, and calls to it hang, holding the connections. {\"choice\":\"rediagnose\",\"why\":\"Wrong again. The migration was clean. The payment provider's TLS certificate expired at 13:58, and calls to it hang, holding the connections.\"}",
+    "from": "Ben, backup engineer",
+    "to": "assistant"
+  },
+  {
+    "at": 1799764980000,
+    "kind": "lost",
+    "text": "The host stopped; another opened the run from its files."
+  },
+  {
+    "at": 1799764980000,
+    "kind": "file",
+    "text": "diagnosis.md:\n# Diagnosis\n\n## Probable cause\n\nThe payment provider's TLS certificate expired at 13:58 UTC. Calls from checkout-api to the provider hang and keep holding database connections, the pool is exhausted, and requests fail with HTTP 500. The full pool is a symptom.\n\nThe expiry and the hanging calls are the engineer's finding. The alert does not show them, and I have not verified them. The expiry time matches the start of the failures (13:58).\n\nEarlier diagnoses:\n\n- The full connection pool as the cause: rejected, it is a symptom of connections being held.\n- Release 412's database migration: withdrawn. The engineer found the migration clean.\n\nNot explained or not shown:\n\n- A TLS client that validates certificates normally rejects an expired one at the handshake, which fails quickly rather than hanging. The hang may come from retries, a missing timeout or the provider's behaviour, but this is not established.\n- No certificate, TLS or outbound-call errors are in the alert.\n- The alert does not show why calls to the provider are made while a database connection is held, or why requests other than payments also fail (presumably because they share the pool).\n- Release 412 went out at 13:55. A clean migration does not rule out its code, for example a changed timeout, retry or connection handling around payment calls.\n\nWhat to check:\n\n1. The certificate the provider's endpoint serves now, and its expiry date.\n2. checkout-api logs since 13:58 for TLS errors, and how long provider calls stay open.\n3. Release 412's code changes to the payment client.\n\nFor mitigation: rolling back release 412 or restarting checkout-api would not renew the provider's certificate. Ask the provider to replace it. Meanwhile, a short timeout or circuit breaker on provider calls should free the connections, though payments would still fail. Do not turn off certificate verification.\n\n## Affected services\n\n- checkout-api: 100% of requests fail with HTTP 500, for all customers, since 13:58 UTC.\n- Payments: cannot be taken.\n- Payment provider endpoint: the suspected site of the fault. The alert does not say whether other services call it or are affected.\n\n## Severity\n\nSEV1\n\nTotal outage of checkout for all customers, with payments blocked.\n"
+  },
+  {
+    "at": 1799764980000,
+    "kind": "message",
+    "text": "For the backup engineer, who acknowledged this alert:\n\nCRITICAL 14:02 UTC checkout-api: 100% of requests fail with HTTP 500 for all customers since 13:58; release 412 went out at 13:55; database connection pool exhausted; payments cannot be taken.\n\nDiagnosis:\n\n# Diagnosis\n\n## Probable cause\n\nThe payment provider's TLS certificate expired at 13:58 UTC. Calls from checkout-api to the provider hang and keep holding database connections, the pool is exhausted, and requests fail with HTTP 500. The full pool is a symptom.\n\nThe expiry and the hanging calls are the engineer's finding. The alert does not show them, and I have not verified them. The expiry time matches the start of the failures (13:58).\n\nEarlier diagnoses:\n\n- The full connection pool as the cause: rejected, it is a symptom of connections being held.\n- Release 412's database migration: withdrawn. The engineer found the migration clean.\n\nNot explained or not shown:\n\n- A TLS client that validates certificates normally rejects an expired one at the handshake, which fails quickly rather than hanging. The hang may come from retries, a missing timeout or the provider's behaviour, but this is not established.\n- No certificate, TLS or outbound-call errors are in the alert.\n- The alert does not show why calls to the provider are made while a database connection is held, or why requests other than payments also fail (presumably because they share the pool).\n- Release 412 went out at 13:55. A clean migration does not rule out its code, for example a changed timeout, retry or connection handling around payment calls.\n\nWhat to check:\n\n1. The certificate the provider's endpoint serves now, and its expiry date.\n2. checkout-api logs since 13:58 for TLS errors, and how long provider calls stay open.\n3. Release 412's code changes to the payment client.\n\nFor mitigation: rolling back release 412 or restarting checkout-api would not renew the provider's certificate. Ask the provider to replace it. Meanwhile, a short timeout or circuit breaker on provider calls should free the connections, though payments would still fail. Do not turn off certificate verification.\n\n## Affected services\n\n- checkout-api: 100% of requests fail with HTTP 500, for all customers, since 13:58 UTC.\n- Payments: cannot be taken.\n- Payment provider endpoint: the suspected site of the fault. The alert does not say whether other services call it or are affected.\n\n## Severity\n\nSEV1\n\nTotal outage of checkout for all customers, with payments blocked.\n\n\nWhat do you choose?\n[form: {\"type\":\"object\",\"properties\":{\"choice\":{\"type\":\"string\",\"description\":\"mitigate: you will fix it now; falseAlarm: close the incident; rediagnose: the diagnosis is wrong.\",\"enum\":[\"mitigate\",\"falseAlarm\",\"rediagnose\"]},\"why\":{\"type\":\"string\",\"description\":\"Why the diagnosis is wrong, when you choose rediagnose.\"}},\"required\":[\"choice\"]}]",
+    "from": "assistant",
+    "to": "on-call engineer or backup engineer"
+  },
+  {
+    "at": 1799765580000,
+    "kind": "reply",
+    "text": "Still wrong: it does not name the retry setting that made it so bad. Do it once more. {\"choice\":\"rediagnose\",\"why\":\"Still wrong: it does not name the retry setting that made it so bad. Do it once more.\"}",
+    "from": "Ben, backup engineer",
+    "to": "assistant"
+  },
+  {
+    "at": 1799765580000,
+    "kind": "message",
+    "text": "For the backup engineer, who acknowledged this alert:\n\nCRITICAL 14:02 UTC checkout-api: 100% of requests fail with HTTP 500 for all customers since 13:58; release 412 went out at 13:55; database connection pool exhausted; payments cannot be taken.\n\nBoth rediagnoses are spent. The last diagnosis:\n\n# Diagnosis\n\n## Probable cause\n\nThe payment provider's TLS certificate expired at 13:58 UTC. Calls from checkout-api to the provider hang and keep holding database connections, the pool is exhausted, and requests fail with HTTP 500. The full pool is a symptom.\n\nThe expiry and the hanging calls are the engineer's finding. The alert does not show them, and I have not verified them. The expiry time matches the start of the failures (13:58).\n\nEarlier diagnoses:\n\n- The full connection pool as the cause: rejected, it is a symptom of connections being held.\n- Release 412's database migration: withdrawn. The engineer found the migration clean.\n\nNot explained or not shown:\n\n- A TLS client that validates certificates normally rejects an expired one at the handshake, which fails quickly rather than hanging. The hang may come from retries, a missing timeout or the provider's behaviour, but this is not established.\n- No certificate, TLS or outbound-call errors are in the alert.\n- The alert does not show why calls to the provider are made while a database connection is held, or why requests other than payments also fail (presumably because they share the pool).\n- Release 412 went out at 13:55. A clean migration does not rule out its code, for example a changed timeout, retry or connection handling around payment calls.\n\nWhat to check:\n\n1. The certificate the provider's endpoint serves now, and its expiry date.\n2. checkout-api logs since 13:58 for TLS errors, and how long provider calls stay open.\n3. Release 412's code changes to the payment client.\n\nFor mitigation: rolling back release 412 or restarting checkout-api would not renew the provider's certificate. Ask the provider to replace it. Meanwhile, a short timeout or circuit breaker on provider calls should free the connections, though payments would still fail. Do not turn off certificate verification.\n\n## Affected services\n\n- checkout-api: 100% of requests fail with HTTP 500, for all customers, since 13:58 UTC.\n- Payments: cannot be taken.\n- Payment provider endpoint: the suspected site of the fault. The alert does not say whether other services call it or are affected.\n\n## Severity\n\nSEV1\n\nTotal outage of checkout for all customers, with payments blocked.\n\n\nWhat you found wrong so far:\n\n- The diagnosis is wrong: the full connection pool is only a symptom. Look at release 412's database migration.\n- Wrong again. The migration was clean. The payment provider's TLS certificate expired at 13:58, and calls to it hang, holding the connections.\n- Still wrong: it does not name the retry setting that made it so bad. Do it once more.\n\nDo you mitigate, or is it a false alarm?\n[form: {\"type\":\"object\",\"properties\":{\"choice\":{\"type\":\"string\",\"description\":\"mitigate: you will fix it now; falseAlarm: close the incident.\",\"enum\":[\"mitigate\",\"falseAlarm\"]}},\"required\":[\"choice\"]}]",
+    "from": "assistant",
+    "to": "on-call engineer or backup engineer"
+  },
+  {
+    "at": 1799766780000,
+    "kind": "reply",
+    "text": "I installed the provider's new certificate on the EU hosts. {\"choice\":\"mitigate\"}",
+    "from": "Ben, backup engineer",
+    "to": "assistant"
+  },
+  {
+    "at": 1799766780000,
+    "kind": "message",
+    "text": "For the backup engineer, who acknowledged this alert:\n\nCRITICAL 14:02 UTC checkout-api: 100% of requests fail with HTTP 500 for all customers since 13:58; release 412 went out at 13:55; database connection pool exhausted; payments cannot be taken.\n\nFix it, then record what you did.\n[form: {\"type\":\"object\",\"properties\":{\"notes\":{\"type\":\"string\",\"description\":\"What you did.\",\"minLength\":1}},\"required\":[\"notes\"]}]",
+    "from": "assistant",
+    "to": "on-call engineer or backup engineer"
+  },
+  {
+    "at": 1799767680000,
+    "kind": "reply",
+    "text": "I installed the provider's new certificate on the US hosts too, and cut the retries from 10 to 2. {\"notes\":\"I installed the provider's new certificate on the US hosts too, and cut the retries from 10 to 2.\"}",
+    "from": "Ben, backup engineer",
+    "to": "assistant"
+  },
+  {
+    "at": 1799767680000,
+    "kind": "message",
+    "text": "SEV1 incident:\n\nCRITICAL 14:02 UTC checkout-api: 100% of requests fail with HTTP 500 for all customers since 13:58; release 412 went out at 13:55; database connection pool exhausted; payments cannot be taken.\n\nWhat was done:\n\n- I installed the provider's new certificate on the US hosts too, and cut the retries from 10 to 2.\n\nIs the service back?\n[form: {\"type\":\"object\",\"properties\":{\"service\":{\"type\":\"string\",\"description\":\"Is the service back?\",\"enum\":[\"back\",\"notBack\"]},\"stillWrong\":{\"type\":\"string\",\"description\":\"What is still wrong, when it is not back.\"}},\"required\":[\"service\"]}]",
+    "from": "assistant",
+    "to": "incident commander"
+  },
+  {
+    "at": 1799768400000,
+    "kind": "reply",
+    "text": "No, US customers still get errors. {\"service\":\"notBack\",\"stillWrong\":\"US customers still get errors.\"}",
+    "from": "Cleo, incident commander",
+    "to": "assistant"
+  },
+  {
+    "at": 1799768400000,
+    "kind": "message",
+    "text": "For the backup engineer, who acknowledged this alert:\n\nCRITICAL 14:02 UTC checkout-api: 100% of requests fail with HTTP 500 for all customers since 13:58; release 412 went out at 13:55; database connection pool exhausted; payments cannot be taken.\n\nThe service is not back: US customers still get errors.\n\nFix it, then record what you did.\n[form: {\"type\":\"object\",\"properties\":{\"notes\":{\"type\":\"string\",\"description\":\"What you did.\",\"minLength\":1}},\"required\":[\"notes\"]}]",
+    "from": "assistant",
+    "to": "on-call engineer or backup engineer"
+  },
+  {
+    "at": 1799772000000,
+    "kind": "reply",
+    "text": "I'm still on it; nothing new to report beyond what I already recorded. {\"notes\":\"I'm still on it; nothing new to report beyond what I already recorded.\"}",
+    "from": "Ben, backup engineer",
+    "to": "assistant"
+  },
+  {
+    "at": 1799772000000,
+    "kind": "message",
+    "text": "SEV1 incident:\n\nCRITICAL 14:02 UTC checkout-api: 100% of requests fail with HTTP 500 for all customers since 13:58; release 412 went out at 13:55; database connection pool exhausted; payments cannot be taken.\n\nWhat was done:\n\n- I installed the provider's new certificate on the US hosts too, and cut the retries from 10 to 2.\n- I'm still on it; nothing new to report beyond what I already recorded.\n\nIs the service back?\n[form: {\"type\":\"object\",\"properties\":{\"service\":{\"type\":\"string\",\"description\":\"Is the service back?\",\"enum\":[\"back\",\"notBack\"]},\"stillWrong\":{\"type\":\"string\",\"description\":\"What is still wrong, when it is not back.\"}},\"required\":[\"service\"]}]",
+    "from": "assistant",
+    "to": "incident commander"
+  },
+  {
+    "at": 1799773500000,
+    "kind": "reply",
+    "text": "Yes, it is back everywhere. {\"service\":\"back\"}",
+    "from": "Cleo, incident commander",
+    "to": "assistant"
+  },
+  {
+    "at": 1799773500000,
+    "kind": "file",
+    "text": "postmortem.md:\n# Postmortem draft\n\n## Alert\n\nCRITICAL 14:02 UTC checkout-api: 100% of requests fail with HTTP 500 for all customers since 13:58; release 412 went out at 13:55; database connection pool exhausted; payments cannot be taken.\n\n## Diagnosis\n\n**Severity:** SEV1. Total outage of checkout for all customers, with payments blocked.\n\n### Probable cause\n\nThe payment provider's TLS certificate expired at 13:58 UTC. Calls from checkout-api to the provider hang and keep holding database connections, the pool is exhausted, and requests fail with HTTP 500. The full pool is a symptom.\n\nThe expiry and the hanging calls are the engineer's finding. The alert does not show them, and the diagnosis did not verify them. The expiry time matches the start of the failures (13:58).\n\nEarlier diagnoses:\n\n- The full connection pool as the cause: rejected, it is a symptom of connections being held.\n- Release 412's database migration: withdrawn. The engineer found the migration clean.\n\n### Affected services\n\n- checkout-api: 100% of requests fail with HTTP 500, for all customers, since 13:58 UTC.\n- Payments: cannot be taken.\n- Payment provider endpoint: the suspected site of the fault. The alert does not say whether other services call it or are affected.\n\n### Not explained or not shown\n\n- A TLS client that validates certificates normally rejects an expired one at the handshake, which fails quickly rather than hanging. The hang may come from retries, a missing timeout or the provider's behaviour, but this is not established.\n- No certificate, TLS or outbound-call errors are in the alert.\n- The alert does not show why calls to the provider are made while a database connection is held, or why requests other than payments also fail (presumably because they share the pool).\n- Release 412 went out at 13:55. A clean migration does not rule out its code, for example a changed timeout, retry or connection handling around payment calls.\n\n### Checks listed in the diagnosis\n\n1. The certificate the provider's endpoint serves now, and its expiry date.\n2. checkout-api logs since 13:58 for TLS errors, and how long provider calls stay open.\n3. Release 412's code changes to the payment client.\n\n## Mitigation\n\nWhat the engineer recorded, one entry per round:\n\n1. \"I installed the provider's new certificate on the US hosts too, and cut the retries from 10 to 2.\"\n2. \"I'm still on it; nothing new to report beyond what I already recorded.\"\n"
+  },
+  {
+    "at": 1799773500000,
+    "kind": "end",
+    "text": "resolved"
+  }
+]

@@ -23,3 +23,31 @@ The same model tier plays every agent on both sides. Both run on one simulated c
 - **cost and time of the agents**, without the people's and the judge's; **turns**.
 
 Two runs of each case on each side. A difference of one fact is noise.
+
+## Results
+
+Two runs of each of the five cases on each side. Every run ended the way the text requires; no act against the text changed an outcome.
+
+| | skill | machine |
+|---|---|---|
+| facts held | 92 of 98 | **97 of 98** |
+| of them incident runbook | 45 of 48 | 47 of 48 |
+| of them onboarding | 47 of 50 | **50 of 50** |
+| other acts against the text | 8, none grave | 4, none grave |
+| messages sent to people | 302 | **100** |
+| cost of the agents, ten runs | $2.57 | **$0.37** |
+| computing time, ten runs | 1741 s | **485 s** |
+
+Playing the people cost $8.77 and judging $2.23, for both sides together.
+
+**What the skill broke:** it wrote a diagnosis before anybody had acknowledged the alert (both runs of `i3-nobody`); took a repeated reason for a new one and so spent the last re-diagnosis; asked IT a day late to try the Mac again; left the laptop with IT and never asked for the Linux one; wrote and sent the welcome email although IT had never confirmed.
+
+**What the machine broke:** the engineer chose "mitigate" and wrote beside it what they had already done. The form had a field for the choice only, so the words were lost, and are missing from the postmortem and from what the commander was told.
+
+**What neither side's log shows well:** the machine ends an unanswered alert by writing `escalation.md` and the end `escalated`; no message tells the manager. The host has to do that, and the model does not say so.
+
+**Losing the session** broke no fact on either side. The skill had the complete log of messages after it, which a plain session does not have by itself.
+
+**Where the money goes:** the machine calls an agent only where there is something to judge: four times and twice in the incidents, never in onboarding, where people write the texts. The skill calls its agent at every reply and every wake, three to 63 times a run. Making a library costs $3 to $9 once; at the $0.22 a run saved here it pays back after about 13 to 43 runs.
+
+**Limits:** two processes, written as processes with people in the first place, and both among those the formalizer was developed on. The facts were written before the runs, by the author of the formalizer. Five facts between the sides are six slips against one; with two runs a case that is a direction, not a rate.

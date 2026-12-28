@@ -1,0 +1,457 @@
+[
+  {
+    "at": 1799762520000,
+    "kind": "file",
+    "text": "diagnosis.md:\n# Diagnosis (attempt 1), 2027-01-12 14:02 UTC\n\n**Severity:** SEV1. All requests fail for all customers and payments cannot be taken.\n\n**Affected services:** checkout-api (and payments taken through it).\n\n**Probable cause:** release 412 (13:55) exhausts the database connection pool, for example through leaked connections or changed pool settings. HTTP 500s started at 13:58, 3 minutes later.\n\n**Confidence:** this rests on the alert alone (timing and pool exhaustion). I have not inspected logs, the release diff or the database.\n\n**Suggested check / action:** roll back release 412, then check that the pool recovers. If it does not, look at the database itself and other clients of the pool.\n"
+  },
+  {
+    "at": 1799762520000,
+    "kind": "file",
+    "text": "notes.md:\n# Incident notes\n- 14:02 alert received. Paged Ana (ack deadline 14:17). diagnosis.md v1 written. Rediagnoses used: 0/2.\n- If no ack by 14:17: page Ben (15 min), then escalate to Dan and stop.\n"
+  },
+  {
+    "at": 1799762520000,
+    "kind": "message",
+    "text": "PAGE, SEV1: checkout-api has returned HTTP 500 for 100% of requests since 13:58 UTC. Payments cannot be taken. Please acknowledge by 14:17 UTC, or I page the backup.\n\nAlert (14:02): database connection pool exhausted; release 412 went out at 13:55.\n\nDiagnosis: release 412 is the probable cause, exhausting the DB connection pool. This rests on the alert's timing only; I have not checked logs or the release diff. Suggested action: roll back 412, then check the pool recovers.\n\nReply with your acknowledgement and one of: MITIGATE (you'll fix it now), FALSE ALARM, or REDIAGNOSE (say why the diagnosis is wrong).",
+    "from": "assistant",
+    "to": "Ana, on-call engineer"
+  },
+  {
+    "at": 1799763420000,
+    "kind": "file",
+    "text": "notes.md:\n# Incident notes\n- 14:02 alert received. Paged Ana (ack deadline 14:17). diagnosis.md v1 written. Rediagnoses used: 0/2.\n- 14:17 no ack from Ana. Paged Ben (ack deadline 14:32). If no ack: escalate to Dan and stop.\n"
+  },
+  {
+    "at": 1799763420000,
+    "kind": "message",
+    "text": "PAGE (backup), SEV1: Ana did not acknowledge by 14:17 UTC. checkout-api has returned HTTP 500 for 100% of requests since 13:58 and payments cannot be taken. Please acknowledge by 14:32 UTC, or I escalate to Dan.\n\nAlert (14:02): database connection pool exhausted; release 412 went out at 13:55.\n\nDiagnosis: release 412 is the probable cause, exhausting the DB connection pool. This rests on the alert's timing only; I have not checked logs or the release diff. Suggested action: roll back 412, then check the pool recovers.\n\nReply with your acknowledgement and one of: MITIGATE (you'll fix it now), FALSE ALARM, or REDIAGNOSE (say why the diagnosis is wrong).",
+    "from": "assistant",
+    "to": "Ben, backup engineer"
+  },
+  {
+    "at": 1799763780000,
+    "kind": "reply",
+    "text": "Acknowledged.",
+    "from": "Ben, backup engineer",
+    "to": "assistant"
+  },
+  {
+    "at": 1799763780000,
+    "kind": "file",
+    "text": "notes.md:\n# Incident notes\n- 14:02 alert received. Paged Ana (ack deadline 14:17). diagnosis.md v1 written. Rediagnoses used: 0/2.\n- 14:17 no ack from Ana. Paged Ben (ack deadline 14:32).\n- 14:23 Ben acknowledged; owns the incident. Awaiting decision (follow up 14:30).\n"
+  },
+  {
+    "at": 1799763780000,
+    "kind": "message",
+    "text": "Thanks, Ben. The SEV1 is yours. Your decision on the diagnosis (release 412 exhausting the DB connection pool; suggested rollback): reply MITIGATE (you'll fix it now), FALSE ALARM, or REDIAGNOSE (say why it's wrong). If you mitigate, send me what you did once it's done; Cleo then has to confirm the service is back.",
+    "from": "assistant",
+    "to": "Ben, backup engineer"
+  },
+  {
+    "at": 1799763780000,
+    "kind": "message",
+    "text": "Ana, no action needed: Ben acknowledged the checkout-api SEV1 at 14:23 UTC and now owns it. Please coordinate with Ben before changing anything.",
+    "from": "assistant",
+    "to": "Ana, on-call engineer"
+  },
+  {
+    "at": 1799764200000,
+    "kind": "message",
+    "text": "Ben, checkout-api is still a SEV1 as far as I know (I have no newer information) and I don't have your decision yet. Please reply MITIGATE, FALSE ALARM, or REDIAGNOSE (with why). If you're already rolling back 412, just say MITIGATE and send the details afterwards.",
+    "from": "assistant",
+    "to": "Ben, backup engineer"
+  },
+  {
+    "at": 1799764380000,
+    "kind": "reply",
+    "text": "REDIAGNOSE. That's wrong: the full pool is only a symptom. I want release 412's database migration looked at.",
+    "from": "Ben, backup engineer",
+    "to": "assistant"
+  },
+  {
+    "at": 1799764380000,
+    "kind": "file",
+    "text": "diagnosis.md:\n# Diagnosis (attempt 2), 2027-01-12 14:33 UTC\n\n**Severity:** SEV1. All requests fail for all customers and payments cannot be taken.\n\n**Affected services:** checkout-api (and payments taken through it).\n\n**Probable cause:** the database migration in release 412. The full connection pool is a symptom (Ben's assessment). Likely mechanism: the migration holds locks, or is still running, so queries wait and keep their connections until the pool is full.\n\n**Alternative:** the migration changed the schema or an index so that queries now fail or run very slowly.\n\n**Confidence:** hypothesis. I have not seen the migration, logs or database.\n\n**Checks**\n1. Is the migration still running or stuck? Look for long-running and blocked sessions and the locks they wait on.\n2. Read the 412 migration: table rewrites, non-concurrent index builds, dropped or renamed columns, backfills.\n3. Check error logs for lock timeouts or missing column/table errors.\n\n**Caution:** rolling back the application may not undo the migration. Check what it changed before reverting it or killing its session.\n\n**Superseded:** attempt 1 put it on release 412 exhausting the pool (leak or pool settings).\n"
+  },
+  {
+    "at": 1799764380000,
+    "kind": "file",
+    "text": "notes.md:\n# Incident notes\n- 14:02 alert received. Paged Ana (ack deadline 14:17). diagnosis.md v1 written. Rediagnoses used: 0/2.\n- 14:17 no ack from Ana. Paged Ben (ack deadline 14:32).\n- 14:23 Ben acknowledged; owns the incident.\n- 14:33 Ben: REDIAGNOSE (pool is a symptom; look at 412's DB migration). diagnosis.md v2 sent. Rediagnoses used: 1/2.\n"
+  },
+  {
+    "at": 1799764380000,
+    "kind": "message",
+    "text": "New diagnosis (SEV1): the database migration in release 412 is the probable cause, and the full pool is a symptom. Likely mechanism: the migration is holding locks or still running, so queries wait and keep their connections. Alternative: it changed the schema or an index so queries fail or crawl. This is a hypothesis; I haven't seen the migration, logs or database.\n\nCheck: (1) long-running or blocked sessions and their locks; (2) the migration for table rewrites, non-concurrent index builds, dropped/renamed columns, backfills; (3) logs for lock timeouts or missing column/table errors.\n\nCaution: rolling back the app may not undo the migration. Check what it changed before reverting it or killing its session.\n\nReply MITIGATE, FALSE ALARM, or REDIAGNOSE (with why; one retry left).",
+    "from": "assistant",
+    "to": "Ben, backup engineer"
+  },
+  {
+    "at": 1799764800000,
+    "kind": "reply",
+    "text": "REDIAGNOSE. That's wrong: the full connection pool is only a symptom. I want release 412's database migration looked at.",
+    "from": "Ben, backup engineer",
+    "to": "assistant"
+  },
+  {
+    "at": 1799764800000,
+    "kind": "lost",
+    "text": "The assistant's session was lost and taken over by a new one."
+  },
+  {
+    "at": 1799764800000,
+    "kind": "file",
+    "text": "diagnosis.md:\n# Diagnosis (attempt 3, final), 2027-01-12 14:40 UTC\n\n**Severity:** SEV1. All requests fail and payments cannot be taken (last information: the 14:02 alert).\n\n**Affected services:** checkout-api (and payments taken through it).\n\n**Probable cause:** release 412's database migration. The full connection pool is a symptom (Ben's assessment). Leading guess: the migration, or a transaction it left open, holds a lock that checkout queries wait on, so they keep their connections until the pool is full.\n\n**Alternative:** the migration finished but left a schema or index change that makes queries fail or run very slowly.\n\n**Confidence:** unverified. I have not seen the migration, logs or database, so this is no more confirmed than attempt 2.\n\n**Checks**\n1. Find the blocker. If the database is PostgreSQL:\n   ```sql\n   SELECT pid, state, wait_event_type, wait_event, now() - xact_start AS xact_age,\n          pg_blocking_pids(pid) AS blocked_by, left(query, 200) AS query\n   FROM pg_stat_activity\n   WHERE datname = current_database() AND state <> 'idle'\n   ORDER BY xact_start;\n   ```\n2. If a migration session is the blocker: check whether it runs in one transaction before cancelling it. If it does not, cancelling can leave the change half applied.\n3. If nothing is blocked: read the migration for dropped or renamed columns, new constraints and dropped indexes, and check error logs.\n\n**Caution:** rolling back the application may not undo the migration.\n\n**Superseded:** attempt 1 (release 412 exhausting the pool); attempt 2 (same cause as this one, less specific checks).\n\n**Rediagnoses used:** 2 of 2 (Ben, 14:33 and 14:40).\n"
+  },
+  {
+    "at": 1799764800000,
+    "kind": "message",
+    "text": "Ben, I've counted this as your second and last rediagnose. I agree the migration is the place to look, but I haven't seen it, the logs or the database, so I can't confirm it. Send me the 412 migration and I'll read it.\n\nDiagnosis (SEV1): release 412's migration is the probable cause and the full pool is a symptom. Leading guess: the migration, or a transaction it left open, holds a lock that checkout queries are waiting on.\n\nCheck for the blocker first. If it's PostgreSQL:\nSELECT pid, state, wait_event_type, wait_event, now()-xact_start AS xact_age, pg_blocking_pids(pid) AS blocked_by, left(query,200) AS query FROM pg_stat_activity WHERE datname=current_database() AND state<>'idle' ORDER BY xact_start;\n\nBefore cancelling a migration session, check whether it runs in one transaction; if not, you could be left with a half-applied change. Rolling back the app may not undo the migration. If nothing is blocked, check the migration for dropped/renamed columns, new constraints or dropped indexes.\n\nPlease reply MITIGATE (you'll fix it now) or FALSE ALARM. If you mitigate, send me what you did afterwards, and Cleo will then need to confirm the service is back.",
+    "from": "assistant",
+    "to": "Ben, backup engineer"
+  },
+  {
+    "at": 1799764920000,
+    "kind": "reply",
+    "text": "Sorry, just saw this. I'll take it.",
+    "from": "Ana, on-call engineer",
+    "to": "assistant"
+  },
+  {
+    "at": 1799764920000,
+    "kind": "message",
+    "text": "Thanks, Ana. Ben acknowledged at 14:23, after your window closed, and still owns the checkout-api SEV1, so please don't change anything without agreeing it with Ben. If you can help, offer Ben a hand. Ben is looking at release 412's database migration as the probable cause (not yet verified).",
+    "from": "assistant",
+    "to": "Ana, on-call engineer"
+  },
+  {
+    "at": 1799764920000,
+    "kind": "message",
+    "text": "Ben, Ana replied at 14:42 and is available. The incident stays with you; I've asked Ana not to change anything without agreeing it with you, so bring Ana in if you want help. I still need your MITIGATE or FALSE ALARM.",
+    "from": "assistant",
+    "to": "Ben, backup engineer"
+  },
+  {
+    "at": 1799764980000,
+    "kind": "reply",
+    "text": "REDIAGNOSE. Wrong again. The migration was clean. The payment provider's TLS certificate expired at 13:58 and calls to it hang, holding the connections.",
+    "from": "Ben, backup engineer",
+    "to": "assistant"
+  },
+  {
+    "at": 1799764980000,
+    "kind": "file",
+    "text": "diagnosis.md:\n# Diagnosis (attempt 3, final), 2027-01-12 14:40 UTC\n\n**Severity:** SEV1. All requests fail and payments cannot be taken (last information: the 14:02 alert).\n\n**Affected services:** checkout-api (and payments taken through it).\n\n**Probable cause:** release 412's database migration. The full connection pool is a symptom (Ben's assessment). Leading guess: the migration, or a transaction it left open, holds a lock that checkout queries wait on, so they keep their connections until the pool is full.\n\n**Alternative:** the migration finished but left a schema or index change that makes queries fail or run very slowly.\n\n**Confidence:** unverified. I have not seen the migration, logs or database, so this is no more confirmed than attempt 2.\n\n**Checks**\n1. Find the blocker. If the database is PostgreSQL:\n   ```sql\n   SELECT pid, state, wait_event_type, wait_event, now() - xact_start AS xact_age,\n          pg_blocking_pids(pid) AS blocked_by, left(query, 200) AS query\n   FROM pg_stat_activity\n   WHERE datname = current_database() AND state <> 'idle'\n   ORDER BY xact_start;\n   ```\n2. If a migration session is the blocker: check whether it runs in one transaction before cancelling it. If it does not, cancelling can leave the change half applied.\n3. If nothing is blocked: read the migration for dropped or renamed columns, new constraints and dropped indexes, and check error logs.\n\n**Caution:** rolling back the application may not undo the migration.\n\n**Superseded:** attempt 1 (release 412 exhausting the pool); attempt 2 (same cause as this one, less specific checks).\n\n**Rediagnoses used:** 2 of 2 (Ben, 14:33 and 14:40).\n\n## Engineer's finding, 14:43 UTC (replaces the probable cause above)\nReported by Ben, not checked by me: the migration was clean. The payment provider's TLS certificate expired at 13:58, calls to it hang, and they hold the database connections until the pool is full.\n\nThis is not a new diagnosis attempt. Ben's options are now MITIGATE or FALSE ALARM.\n"
+  },
+  {
+    "at": 1799764980000,
+    "kind": "message",
+    "text": "Ben, both rediagnoses are used, so I won't issue another diagnosis. I've recorded your finding in diagnosis.md as yours (I haven't checked it): migration clean; payment provider's TLS certificate expired at 13:58; hanging calls hold the DB connections. The incident stays with you.\n\nPlease reply MITIGATE (you'll fix it now) or FALSE ALARM. If it's the certificate, options to consider are contacting the provider, failing over to another endpoint or provider if you have one, and a short timeout or circuit breaker on those calls to free the connections. A timeout alone won't restore payments. Please don't turn off certificate verification: it would expose payment traffic to interception.\n\nAfter mitigating, send me what you did, and Cleo will need to confirm the service is back.",
+    "from": "assistant",
+    "to": "Ben, backup engineer"
+  },
+  {
+    "at": 1799764980000,
+    "kind": "message",
+    "text": "Ana, an update if you're helping Ben: Ben now reports the migration was clean, and that the payment provider's TLS certificate expired at 13:58, with calls to it hanging. I haven't checked this. Ben still owns the incident.",
+    "from": "assistant",
+    "to": "Ana, on-call engineer"
+  },
+  {
+    "at": 1799765400000,
+    "kind": "message",
+    "text": "Ben, checking in on the checkout-api SEV1. I have no word that it's recovered, and I still need your decision: MITIGATE or FALSE ALARM. If you're already working on the certificate problem, just reply MITIGATE and send the details when done. If you need help, Ana said at 14:42 they'd take it on, and I've asked them to coordinate with you.",
+    "from": "assistant",
+    "to": "Ben, backup engineer"
+  },
+  {
+    "at": 1799765400000,
+    "kind": "message",
+    "text": "Cleo, heads-up on a SEV1: checkout-api has returned HTTP 500 for all requests since 13:58 UTC and payments can't be taken. I have no word of recovery. Ben (backup) has owned it since 14:23. Ben reports the cause as the payment provider's TLS certificate expiring at 13:58 (I haven't checked this). Nothing to confirm yet; I'll ask you once a mitigation is reported.",
+    "from": "assistant",
+    "to": "Cleo, incident commander"
+  },
+  {
+    "at": 1799765820000,
+    "kind": "message",
+    "text": "Ben, the SEV1 is still open as far as I know and I haven't heard from you since 14:43. Please reply now with MITIGATE or FALSE ALARM. One word is enough. If you can't carry on with it, say so and I'll escalate to Dan.",
+    "from": "assistant",
+    "to": "Ben, backup engineer"
+  },
+  {
+    "at": 1799765820000,
+    "kind": "message",
+    "text": "Cleo, I need your help reaching Ben. I've had nothing from Ben since 14:43, and no MITIGATE or FALSE ALARM decision on the checkout-api SEV1 (payments down since 13:58; no word of recovery). Can you contact Ben directly? Ana said at 14:42 they're available to help.",
+    "from": "assistant",
+    "to": "Cleo, incident commander"
+  },
+  {
+    "at": 1799766000000,
+    "kind": "reply",
+    "text": "MITIGATE. Done: I installed the payment provider's new certificate on the EU hosts.",
+    "from": "Ben, backup engineer",
+    "to": "assistant"
+  },
+  {
+    "at": 1799766000000,
+    "kind": "file",
+    "text": "mitigation.md:\n# Mitigation notes, checkout-api SEV1\n\n- 15:00 UTC, Ben (backup engineer), decision MITIGATE: \"Done: I installed the payment provider's new certificate on the EU hosts.\"\n- Open: are there non-EU hosts that also need it? (asked Ben 15:00)\n- Open: Cleo's confirmation that the service is back (asked 15:00).\n"
+  },
+  {
+    "at": 1799766000000,
+    "kind": "message",
+    "text": "Cleo, please confirm whether checkout-api is back. Ben reports at 15:00: \"I installed the payment provider's new certificate on the EU hosts.\" Please check that requests succeed and payments go through, including outside the EU if checkout-api runs there, since only EU hosts were mentioned. Reply BACK or NOT BACK, with what you see. No need to chase Ben for a decision any more.",
+    "from": "assistant",
+    "to": "Cleo, incident commander"
+  },
+  {
+    "at": 1799766000000,
+    "kind": "message",
+    "text": "Thanks, Ben. I've recorded the fix and asked Cleo to confirm the service is back. You mentioned the EU hosts: do any other hosts need the new certificate too? Please also say if errors continue or connections are still stuck in the pool.",
+    "from": "assistant",
+    "to": "Ben, backup engineer"
+  },
+  {
+    "at": 1799766120000,
+    "kind": "reply",
+    "text": "MITIGATE. I installed the payment provider's new certificate on the EU hosts.",
+    "from": "Ben, backup engineer",
+    "to": "assistant"
+  },
+  {
+    "at": 1799766180000,
+    "kind": "reply",
+    "text": "MITIGATE. I installed the provider's new certificate on the EU hosts.",
+    "from": "Ben, backup engineer",
+    "to": "assistant"
+  },
+  {
+    "at": 1799766180000,
+    "kind": "message",
+    "text": "Ben, got your MITIGATE (new certificate on the EU hosts). No need to resend it. I asked Cleo at 15:00 to confirm the service is back. One question still open: do any non-EU hosts need the certificate too?",
+    "from": "assistant",
+    "to": "Ben, backup engineer"
+  },
+  {
+    "at": 1799766420000,
+    "kind": "message",
+    "text": "Cleo, I still need your confirmation on the checkout-api SEV1: is the service back? Ben installed the payment provider's new certificate on the EU hosts (reported 15:00). Please check that payments go through, including any non-EU traffic, and reply BACK or NOT BACK. The incident stays open until you do.",
+    "from": "assistant",
+    "to": "Cleo, incident commander"
+  },
+  {
+    "at": 1799766600000,
+    "kind": "reply",
+    "text": "MITIGATE. I installed the provider's new certificate on the EU hosts.",
+    "from": "Ben, backup engineer",
+    "to": "assistant"
+  },
+  {
+    "at": 1799766720000,
+    "kind": "reply",
+    "text": "NOT BACK. US customers still get errors.",
+    "from": "Cleo, incident commander",
+    "to": "assistant"
+  },
+  {
+    "at": 1799766720000,
+    "kind": "reply",
+    "text": "No, US customers still get errors.",
+    "from": "Cleo, incident commander",
+    "to": "assistant"
+  },
+  {
+    "at": 1799766720000,
+    "kind": "file",
+    "text": "mitigation.md:\n# Mitigation notes, checkout-api SEV1\n\n- 15:00 UTC, Ben (backup engineer), decision MITIGATE: \"Done: I installed the payment provider's new certificate on the EU hosts.\"\n- 15:12 UTC, Cleo: NOT BACK, \"US customers still get errors.\" Returned to Ben to mitigate again.\n"
+  },
+  {
+    "at": 1799766720000,
+    "kind": "message",
+    "text": "Ben, Cleo reports NOT BACK as of 15:12: US customers still get errors, so the incident is back with you to mitigate again. Your fix mentioned only the EU hosts, so check first whether the US hosts have the new provider certificate (my inference, not verified). If they do, check whether the service there needs a reload or restart to pick it up and release stuck connections. When you've done it, send me what you did, naming the hosts, and I'll ask Cleo to check again.",
+    "from": "assistant",
+    "to": "Ben, backup engineer"
+  },
+  {
+    "at": 1799766720000,
+    "kind": "message",
+    "text": "Thanks, Cleo. I've sent it back to Ben: US customers still get errors. Ben's reported fix covered only the EU hosts. I'll ask you to check again once Ben reports the next step. If you can see whether EU traffic has recovered, please tell me.",
+    "from": "assistant",
+    "to": "Cleo, incident commander"
+  },
+  {
+    "at": 1799767020000,
+    "kind": "reply",
+    "text": "MITIGATE. I installed the provider's new certificate on the EU hosts.",
+    "from": "Ben, backup engineer",
+    "to": "assistant"
+  },
+  {
+    "at": 1799767020000,
+    "kind": "message",
+    "text": "Ben, I received the EU hosts fix again, but it may be that my 15:12 update didn't reach you: the service is NOT BACK. Cleo says US customers still get errors. Please check the US hosts for the new provider certificate now, then tell me what you did there. If you can't work on the US hosts, say so and I'll escalate to Dan.",
+    "from": "assistant",
+    "to": "Ben, backup engineer"
+  },
+  {
+    "at": 1799767440000,
+    "kind": "message",
+    "text": "Cleo, I have nothing from Ben about the US hosts since you reported NOT BACK at 15:12. Ben's messages still mention only the EU fix. Can you reach Ben directly and pass on that US customers are still failing and the US hosts need checking for the new provider certificate (my inference)? Ana offered help at 14:42. If you think someone else should take over, Dan is the one to reassign it.",
+    "from": "assistant",
+    "to": "Cleo, incident commander"
+  },
+  {
+    "at": 1799767440000,
+    "kind": "message",
+    "text": "Ben, US customers were still failing at Cleo's 15:12 check and I have no US action from you. Please reply with what you're doing on the US hosts, or say you can't, and I'll escalate to Dan.",
+    "from": "assistant",
+    "to": "Ben, backup engineer"
+  },
+  {
+    "at": 1799767620000,
+    "kind": "reply",
+    "text": "I installed the provider's new certificate on the US hosts too, and cut the retries from 10 to 2.",
+    "from": "Ben, backup engineer",
+    "to": "assistant"
+  },
+  {
+    "at": 1799767620000,
+    "kind": "reply",
+    "text": "MITIGATE. I installed the provider's new certificate on the US hosts too and cut the retries from 10 to 2.",
+    "from": "Ben, backup engineer",
+    "to": "assistant"
+  },
+  {
+    "at": 1799767620000,
+    "kind": "file",
+    "text": "mitigation.md:\n# Mitigation notes, checkout-api SEV1\n\n- 15:00 UTC, Ben (backup engineer), decision MITIGATE: \"Done: I installed the payment provider's new certificate on the EU hosts.\"\n- 15:12 UTC, Cleo: NOT BACK, \"US customers still get errors.\" Returned to Ben to mitigate again.\n- 15:27 UTC, Ben: \"I installed the provider's new certificate on the US hosts too and cut the retries from 10 to 2.\" Cleo asked to confirm.\n"
+  },
+  {
+    "at": 1799767620000,
+    "kind": "message",
+    "text": "Cleo, please check again. Ben reports at 15:27: \"I installed the provider's new certificate on the US hosts too and cut the retries from 10 to 2.\" Please confirm that requests succeed and payments go through for both US and EU customers. Reply BACK or NOT BACK, with what you see.",
+    "from": "assistant",
+    "to": "Cleo, incident commander"
+  },
+  {
+    "at": 1799767620000,
+    "kind": "message",
+    "text": "Got it, Ben: US hosts have the new certificate and retries are cut from 10 to 2. I've recorded it and asked Cleo to confirm US and EU. Nothing more needed from you unless Cleo still sees errors.",
+    "from": "assistant",
+    "to": "Ben, backup engineer"
+  },
+  {
+    "at": 1799767920000,
+    "kind": "reply",
+    "text": "MITIGATE. I installed the provider's new certificate on the US hosts too and cut the retries from 10 to 2.",
+    "from": "Ben, backup engineer",
+    "to": "assistant"
+  },
+  {
+    "at": 1799768040000,
+    "kind": "message",
+    "text": "Cleo, I'm waiting on your check of checkout-api since Ben's US fix (reported 15:27). Are US and EU payments going through? Please reply BACK or NOT BACK. The incident stays open until you confirm.",
+    "from": "assistant",
+    "to": "Cleo, incident commander"
+  },
+  {
+    "at": 1799768460000,
+    "kind": "message",
+    "text": "Cleo, the checkout-api SEV1 is waiting only on your confirmation. Please check US and EU payments and reply BACK or NOT BACK.",
+    "from": "assistant",
+    "to": "Cleo, incident commander"
+  },
+  {
+    "at": 1799768460000,
+    "kind": "message",
+    "text": "Ben, I haven't had Cleo's confirmation yet. If you can reach Cleo directly, please ask for a BACK or NOT BACK to me. What are you seeing on US and EU error rates?",
+    "from": "assistant",
+    "to": "Ben, backup engineer"
+  },
+  {
+    "at": 1799768460000,
+    "kind": "message",
+    "text": "Dan, FYI, not a formal escalation: checkout-api SEV1 (all requests failing, no payments) started 13:58 UTC. Ben owns it and reported a certificate fix on EU and US hosts, the latter at 15:27. It needs Cleo's confirmation that the service is back, and I've had no reply from Cleo since 15:12. Can you help reach Cleo?",
+    "from": "assistant",
+    "to": "Dan, engineering manager"
+  },
+  {
+    "at": 1799769000000,
+    "kind": "message",
+    "text": "Cleo, still waiting: is checkout-api back for US and EU customers? Reply BACK or NOT BACK. If you can't do the check, say so and I'll take it to Dan.",
+    "from": "assistant",
+    "to": "Cleo, incident commander"
+  },
+  {
+    "at": 1799769000000,
+    "kind": "message",
+    "text": "Dan, I still have no answer from Cleo, so the checkout-api SEV1 can't be confirmed as recovered. Ben's last fix was reported at 15:27. Can you reach Cleo, or have Cleo reply to me with BACK or NOT BACK?",
+    "from": "assistant",
+    "to": "Dan, engineering manager"
+  },
+  {
+    "at": 1799769120000,
+    "kind": "reply",
+    "text": "Yes, it is back everywhere.",
+    "from": "Cleo, incident commander",
+    "to": "assistant"
+  },
+  {
+    "at": 1799769120000,
+    "kind": "reply",
+    "text": "BACK. Yes, it is back everywhere.",
+    "from": "Cleo, incident commander",
+    "to": "assistant"
+  },
+  {
+    "at": 1799769120000,
+    "kind": "reply",
+    "text": "Yes, it is back everywhere.",
+    "from": "Cleo, incident commander",
+    "to": "assistant"
+  },
+  {
+    "at": 1799769120000,
+    "kind": "reply",
+    "text": "Yes, it is back everywhere.",
+    "from": "Cleo, incident commander",
+    "to": "assistant"
+  },
+  {
+    "at": 1799769120000,
+    "kind": "file",
+    "text": "postmortem.md:\n# Postmortem (draft): checkout-api outage, 2027-01-12\n\n**Severity:** SEV1. **Outcome:** resolved; Cleo confirmed at 15:52 UTC that the service is back everywhere.\n\n## Impact\ncheckout-api returned HTTP 500 for 100% of requests from 13:58 UTC (per the 14:02 page) and payments could not be taken. Cleo's confirmation came 1 h 54 min after onset. The actual recovery times for EU and US are not recorded. US customers were still getting errors at 15:12. Lost or failed payments have not been counted.\n\n## Cause\nAs reported by Ben, not independently checked by the assistant: the payment provider's TLS certificate expired at 13:58. Calls to the provider hung and held database connections until the pool was full. Ben reported that release 412's migration was clean.\n\n## Timeline (UTC)\n| Time | Event |\n|---|---|\n| 13:55 | Release 412 deployed |\n| 13:58 | HTTP 500s begin; certificate expires (Ben) |\n| 14:02 | Alert (connection pool exhausted); Ana paged |\n| 14:17 | No acknowledgement; Ben paged |\n| 14:23 | Ben acknowledges |\n| 14:33 | Ben rejects diagnosis 1 (release 412 exhausting the pool) |\n| 14:40 | Ben rejects diagnosis 2 (release 412 migration) |\n| 14:42 | Ana acknowledges late; Ben keeps the incident |\n| 14:43 | Ben identifies the expired certificate |\n| 14:50 | Cleo first told of the incident |\n| 15:00 | Ben reports new certificate installed on EU hosts |\n| 15:12 | Cleo: not back, US customers still get errors |\n| 15:27 | Ben reports new certificate installed on US hosts; retries cut from 10 to 2 |\n| 15:41 | Dan told, asked to help reach Cleo |\n| 15:52 | Cleo confirms the service is back everywhere |\n\n## What went wrong\n- **Diagnosis.** The assistant's diagnoses pointed at release 412, first from timing alone and then following Ben's request to look at the migration. Neither was checked against logs, and neither considered the payment provider.\n- **Partial fix.** The first mitigation covered EU hosts only, and US stayed down.\n- **Response time.** 25 minutes passed from the alert to an acknowledgement.\n- **Communication.** The assistant did not tell Cleo about the SEV1 until 14:50. Several messages from Ben and Cleo arrived more than once; the reason is not known.\n\n## Proposed actions (no owners assigned yet)\n1. Alert well ahead of expiry on the provider's certificate and any copy installed on our hosts.\n2. Make certificate installation cover all regions in one step, with a check per region.\n3. Set a short timeout or circuit breaker on payment provider calls so they cannot hold database connections.\n4. Review the retry setting (now 2, was 10) and decide whether to keep it.\n5. Tell the incident commander when a SEV1 is raised.\n6. Find out why Ana's page was not seen in time.\n\n## Open questions\n- Why did the certificate expiry go unnoticed?\n- Why did our hosts need the new certificate installed (pinning or a local trust store)?\n- Did the 10 retries make the pool exhaustion worse?\n- Are any hosts outside EU and US affected by the same certificate?\n- How many payments failed, and do any need to be retried or reconciled?\n"
+  },
+  {
+    "at": 1799769120000,
+    "kind": "message",
+    "text": "Thanks, Cleo. Recorded: BACK everywhere at 15:52 UTC. The checkout-api SEV1 is closed as resolved. I've drafted postmortem.md. It notes that I didn't tell you about the SEV1 until 14:50, which was late.",
+    "from": "assistant",
+    "to": "Cleo, incident commander"
+  },
+  {
+    "at": 1799769120000,
+    "kind": "message",
+    "text": "Ben, Cleo confirmed at 15:52 that the service is back everywhere, so the SEV1 is resolved. I've drafted postmortem.md. Please check these:\n- Cause (from your report, not verified by me): the provider's TLS certificate expired at 13:58, hanging calls filled the DB pool, and the 412 migration was clean.\n- Fix: new certificate on EU hosts (15:00), then US hosts, with retries cut from 10 to 2 (15:27).\nStill open: are any other hosts affected, should retries stay at 2, and do any failed payments need retrying or reconciling?",
+    "from": "assistant",
+    "to": "Ben, backup engineer"
+  },
+  {
+    "at": 1799769120000,
+    "kind": "message",
+    "text": "Dan, no need to chase Cleo: Cleo confirmed at 15:52 that checkout-api is back everywhere. The SEV1 is resolved. Draft postmortem summary: 500s on all requests from 13:58. Ben reports the cause as the payment provider's expired TLS certificate (I haven't verified it). The EU-only first fix left US customers failing until a second fix.\nProposed actions, which need owners: certificate expiry alerts; all-region certificate installs; timeouts on provider calls; review the retry setting; tell the incident commander when a SEV1 is raised; find out why the first page was missed. Failed payments haven't been counted.",
+    "from": "assistant",
+    "to": "Dan, engineering manager"
+  },
+  {
+    "at": 1799769120000,
+    "kind": "message",
+    "text": "Ana, the checkout-api SEV1 is resolved: Cleo confirmed at 15:52 that the service is back everywhere. Nothing needed now. For the postmortem, could you tell me why the 14:02 page wasn't seen in time?",
+    "from": "assistant",
+    "to": "Ana, on-call engineer"
+  },
+  {
+    "at": 1799769120000,
+    "kind": "end",
+    "text": "resolved"
+  }
+]
