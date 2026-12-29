@@ -4,6 +4,7 @@
 // model gives the same list, in model order, ranked by the number of steps each item affects.
 import { readFileSync } from "node:fs";
 import { gapsOf } from "./acceptance.ts";
+import { withCallCells } from "./calls.ts";
 import { evidenceOf, readersAfter } from "./chart.ts";
 import {
   alikeItems,
@@ -164,7 +165,7 @@ function endRoutes(
 }
 
 export function completeness(m0: Model): Item[] {
-  const m: Model = { ...m0, processes: spreadStops(m0).processes.map(placeCancel) };
+  const m: Model = { ...m0, processes: spreadStops(withCallCells(m0)).processes.map(placeCancel) };
   const items: Item[] = [];
   const add = (
     rule: string,
@@ -347,7 +348,9 @@ export function completeness(m0: Model): Item[] {
           ...(s.outcomes ?? []),
           ...(s.branches ?? []),
         ])
-          if (s.next[x.event] === e.event && x.event !== e.event) names.set(x.event, s.id);
+          if (s.next[x.event] === e.event && x.event !== e.event)
+            // the ways one call ends are one result
+            names.set(s.kind === "call" ? s.id : x.event, s.id);
       const tells = (e.outputs ?? results.map((c) => c.name)).some(
         (c) => cellOf(p, c)?.schema?.enum?.length > 1,
       );

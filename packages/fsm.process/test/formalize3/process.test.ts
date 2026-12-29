@@ -131,6 +131,49 @@ describe("Formalize3", () => {
     expect(existsSync(join(target, "RESULT.md"))).toBe(true);
   });
 
+  it("gives the writer of an automation the operations, and writes what starts it", async () => {
+    const loan = join(F3, "examples/loan");
+    const target = join(dir, "t");
+    const seen: string[] = [];
+    const model = readFileSync(join(loan, "model.json"), "utf8");
+    const out = await formalize({
+      source: join(loan, "source.md"),
+      operations: join(loan, "operations.json"),
+      event: join(loan, "event.json"),
+      target,
+      trial: false,
+      interview: false,
+      review: false,
+      commands: { check: checked("PASS       lent (lent)") },
+      writer: scriptedAdapter({
+        standIns: {
+          async Model(call: AgentCall) {
+            for (const f of [
+              "GUIDE.md",
+              "CALLS.md",
+              "event.json",
+              "operations.json",
+              "loan/model.json",
+            ])
+              if (await call.files.exists(`/kit/${f}`)) seen.push(f);
+            await call.files.write("/model.json", [new TextEncoder().encode(model)]);
+            return { outputs: { event: "modelled" } };
+          },
+        },
+      }),
+    });
+    expect(seen).toEqual([
+      "GUIDE.md",
+      "CALLS.md",
+      "event.json",
+      "operations.json",
+      "loan/model.json",
+    ]);
+    expect(out.end).toBe("formalized");
+    const automation = JSON.parse(readFileSync(join(target, "automation.json"), "utf8"));
+    expect(automation).toMatchObject({ process: "Loan", startsOn: { event: "loan.asked" } });
+  });
+
   it("sends findings to the writer, tries real agents, and sends what went wrong back once", async () => {
     const said: Said[] = [];
     const out = await formalize({

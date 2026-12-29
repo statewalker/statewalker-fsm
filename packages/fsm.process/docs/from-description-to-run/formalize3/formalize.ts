@@ -24,6 +24,8 @@ import {
   nodeBundler,
   readLibrary,
 } from "../../../src/node/index.ts";
+import type { Connector } from "../../automation/engine/operations.ts";
+import { STANDARD } from "../../automation/engine/standard.ts";
 import { findingsOf, questionsOf, readLogs, writerText } from "./compiler/findings.ts";
 import { type Json, type Model, spreadStops } from "./compiler/model.ts";
 import {
@@ -56,6 +58,10 @@ export type FormalizeOptions = {
   light?: boolean;
   /** Answers a round of questions: `<id>: <answer>` lines, "" for the defaults; undefined stops the run there. */
   answer?: (questions: Json[]) => Promise<string | undefined>;
+  /** The operations code can call (a JSON file, docs/automation): with it, the process is an automation. */
+  operations?: string;
+  /** A sample of the event that starts the automation (a JSON file). */
+  event?: string;
   /** Plays the writer, and the reviewer (default: the claude CLI). */
   writer?: AgentAdapter;
   /** The check and the trial, as commands (default: check.sh, and the skill's): tests give stubs. */
@@ -110,9 +116,11 @@ function codeStates(opts: {
   source: string;
   target: string;
   light?: boolean;
+  operations?: string;
+  event?: string;
   commands?: FormalizeOptions["commands"];
 }): AgentAdapter {
-  const { source, target, light } = opts;
+  const { source, target, light, operations, event } = opts;
   const at = (path: string) => join(target, path);
   /** The model as the writer left it, in the target folder. */
   const model = async (call: AgentCall): Promise<Model> => {
@@ -149,6 +157,26 @@ function codeStates(opts: {
         ...["plots", "seams", "held"].map((x) => [`writer/${x}.mjs`, `${x}.mjs`]),
       ])
         await write(call, `kit/${to}`, await readFile(join(HERE, from), "utf8"));
+      if (operations) {
+        const given: Connector[] = JSON.parse(await readFile(operations, "utf8"));
+        const all = [...given.filter((c) => c.system !== STANDARD.system), STANDARD];
+        const text = `${JSON.stringify(all, null, 1)}\n`;
+        // beside the model, where the compiler reads it, and in the writer's kit
+        await writeFile(at("operations.json"), text);
+        await write(call, "kit/operations.json", text);
+        if (event) {
+          const sample = await readFile(event, "utf8");
+          await writeFile(at("event.json"), sample);
+          await write(call, "kit/event.json", sample);
+        }
+        for (const f of ["source.md", "operations.json", "model.json"])
+          await write(
+            call,
+            `kit/loan/${f}`,
+            await readFile(join(HERE, "examples/loan", f), "utf8"),
+          );
+        await write(call, "kit/CALLS.md", await readFile(join(HERE, "writer/CALLS.md"), "utf8"));
+      }
       // a draft for each folder it is run in: the writer checks copies of the model at once
       const args = [join(HERE, "check-model.sh"), "model.json"];
       const drafts = at(".home/draft-");
@@ -325,7 +353,14 @@ export async function formalize(options: FormalizeOptions): Promise<Formalized> 
     agents: () =>
       createAgents({
         adapters: {
-          code: codeStates({ source, target, light: options.light, commands: options.commands }),
+          code: codeStates({
+            source,
+            target,
+            light: options.light,
+            commands: options.commands,
+            ...(options.operations ? { operations: resolve(options.operations) } : {}),
+            ...(options.event ? { event: resolve(options.event) } : {}),
+          }),
           claude: withFiles(
             options.writer ??
               cliAdapter({ preset: "claude", sessionsDir: join(home, "sessions"), tmpDir: home }),
@@ -380,6 +415,8 @@ export async function main(args: string[]) {
   };
   const home = take("--home", true);
   const answers = take("--answers", true);
+  const operations = take("--operations", true);
+  const event = take("--event", true);
   const trial = take("--no-trial") === undefined;
   const review = take("--no-review") === undefined;
   const interview = take("--no-interview") === undefined;
@@ -387,7 +424,7 @@ export async function main(args: string[]) {
   const [source, target] = args;
   if (!target) {
     console.log(
-      "usage: formalize.mjs <source.md> <target> [--no-trial] [--no-review] [--no-interview] [--light] [--home <dir>] [--answers <file>]",
+      "usage: formalize.mjs <source.md> <target> [--no-trial] [--no-review] [--no-interview] [--light] [--home <dir>] [--answers <file>] [--operations <file> [--event <file>]]",
     );
     process.exit(2);
   }
@@ -400,6 +437,8 @@ export async function main(args: string[]) {
     interview,
     light,
     ...(home ? { home } : {}),
+    ...(operations ? { operations } : {}),
+    ...(event ? { event } : {}),
     // one round's answers: a later round stops the run again
     async answer() {
       const now = given;

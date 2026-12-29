@@ -127,6 +127,9 @@ export type Outcome = {
   reason?: string;
   example?: Record<string, Json>;
   counterExample?: Record<string, Json>;
+  /** Of a call: which way of ending this is (calls.ts), and the cell that tells what went wrong. */
+  on?: string;
+  tell?: string;
 };
 export type Branch = {
   event: string;
@@ -140,7 +143,7 @@ export type Branch = {
 };
 export type Step = {
   id: string;
-  kind: "form" | "agent" | "decision" | "spawn" | "write" | "wait";
+  kind: "form" | "agent" | "decision" | "spawn" | "write" | "wait" | "call";
   description: string;
   outcome: string;
   goal?: string;
@@ -175,6 +178,17 @@ export type Step = {
   wait?: { after?: string; at?: string; event: string; description: string };
   /** The cancel offered while the step waits: placed by `placeCancel`, never written in a model. */
   withdraw?: Cancel;
+  /** A call of an outside system's operation by code (calls.ts writes it out). */
+  call?: {
+    operation: string;
+    input?: Record<string, string>;
+    each?: string;
+    itemKey?: string;
+    save?: Record<string, string>;
+    retry?: { every?: string; times?: number };
+  };
+  /** The compiler's own: a call written out, as the chart carries it. */
+  code?: Json;
   brief?: string;
   tools?: string[];
   ask?: boolean;
@@ -246,6 +260,16 @@ export type Process = {
   entities?: Entity[];
   imports?: Flow[];
   exports?: Flow[];
+  /** What starts a run of the root (docs/automation). */
+  startsOn?: {
+    kind: "event" | "schedule";
+    event?: string;
+    every?: string;
+    at?: string;
+    once?: string;
+    parameters?: Record<string, string>;
+    src?: string;
+  };
 };
 export type Note = { what: string; why: string; src?: string; finding?: string };
 export type Model = {
@@ -382,8 +406,13 @@ function allMoves(p: Process, s: Step): Edge[] {
   } else if (s.kind === "agent") {
     for (const o of s.outcomes ?? [])
       withLoops(o.event, "outcome", [...(o.requires ?? []), ...setTargets(o.set)]);
-    add("revise", "revise", []);
-    for (const ev of ["checkFailed", "failed", ...(s.timeout ? ["timedOut"] : [])] as const)
+    // code is not sent back with its answer, and its answer needs no check
+    if (!s.code) add("revise", "revise", []);
+    for (const ev of [
+      ...(s.code ? [] : ["checkFailed"]),
+      "failed",
+      ...(s.timeout ? ["timedOut"] : []),
+    ] as const)
       add(ev, ev as Edge["how"], setTargets(s.failures?.[ev]?.set));
   } else if (s.kind === "decision") {
     for (const [i, b] of (s.branches ?? []).entries()) {
@@ -663,7 +692,7 @@ export function modelProblems(m: Model): string[] {
       }
       if (s.kind === "agent") {
         if (!s.role) out.push(`${at(s.id)}: an agent step needs its agent role`);
-        if (!(s.writes ?? []).length)
+        if (!(s.writes ?? []).length && !s.code)
           out.push(`${at(s.id)}: an agent step writes at least one cell`);
         for (const o of s.outcomes ?? [])
           for (const r of o.requires ?? [])
@@ -1001,7 +1030,7 @@ export function spreadStops(m0: Model): Model {
       if (!x) continue;
       const said = (t: string) => t.replaceAll("{{step}}", s.id);
       for (const ev of NO_RESULT) {
-        if (s.next[ev]) continue;
+        if (s.next[ev] || s.code) continue;
         s.next[ev] = x.next;
         const own = s.failures?.[ev];
         const reason = own?.reason ?? (x.reason === undefined ? undefined : said(x.reason));

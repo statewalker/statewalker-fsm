@@ -26,7 +26,10 @@ const kindOf = (m: Model, s: Step): string => {
   switch (s.kind) {
     case "form":
       return `a person's step${role}: ${s.form!.kind}${s.deadline ? `, with a deadline (${s.deadline.after ?? s.deadline.at})` : ""}`;
+    case "call": // written out as an agent step the host gives to code (calls.ts)
+      return `code: calls ${s.call?.operation}`;
     case "agent":
+      if (s.code) return `code: calls \`${s.code.operation}\``;
       return `agent work${role}, checked by its events table, ${s.rounds ?? 3} calls at most`;
     case "decision":
       return "a decision from data";

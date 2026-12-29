@@ -2,6 +2,7 @@
 // them, every leaf's events table, and each cell declared at the nearest common parent of its users.
 
 import { stageOf } from "./acceptance.ts";
+import { callSpecOf } from "./calls.ts";
 import {
   alikeItems,
   bare,
@@ -582,7 +583,9 @@ function rulesOf(m: Model, p: Process, s: Step): Json[] {
   } else if (s.kind === "agent") {
     for (const o of s.outcomes ?? []) {
       const conds = [`outputs.event == ${q(o.event)}`];
-      for (const r of o.requires ?? []) conds.push(...nonBlank(p, r, "outputs"));
+      // an empty list or text is a fair answer of a system
+      for (const r of o.requires ?? [])
+        conds.push(...(s.code ? [`has(outputs.${r})`] : nonBlank(p, r, "outputs")));
       if (o.check) conds.push(`(${guardFiles(o.check)})`);
       // an answer that changes nothing it was sent back for is no answer
       const kept = keptOf(p, s, o);
@@ -1076,7 +1079,7 @@ export function compileProcess(
         ...(outputs.variables ?? []),
       ];
       const { tier, effort } = tierOf(m, p, s, t);
-      j.agent = { tools: toolsOf(p, s), tier, effort };
+      j.agent = s.code ? { call: callSpecOf(s) } : { tools: toolsOf(p, s), tier, effort };
       if (s.timeout) j.timeout = s.timeout;
     }
     if (Object.keys(outputs).length) j.outputs = outputs;
@@ -1117,7 +1120,7 @@ export function compileProcess(
         ...(f.shared ? { shared: true } : {}),
       }));
     j.events = rulesOf(m, p, s);
-    if (isAgent) j.rounds = { max: s.rounds ?? 3, onExhausted: "checkFailed" };
+    if (isAgent && !s.code) j.rounds = { max: s.rounds ?? 3, onExhausted: "checkFailed" };
     return j;
   };
 

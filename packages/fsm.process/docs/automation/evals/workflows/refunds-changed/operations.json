@@ -1,0 +1,219 @@
+[
+  {
+    "system": "shop",
+    "description": "The shop's orders.",
+    "operations": {
+      "order": {
+        "description": "Looks an order up: who bought, what was paid in euros, and the day it was delivered (empty when it is not yet delivered).",
+        "effect": "read",
+        "input": {
+          "type": "object",
+          "required": ["id"],
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "required": ["id", "customerEmail", "paid", "deliveredOn"],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "customerEmail": {
+              "type": "string"
+            },
+            "paid": {
+              "type": "number"
+            },
+            "deliveredOn": {
+              "type": "string",
+              "description": "YYYY-MM-DD, or empty"
+            }
+          }
+        },
+        "errors": {
+          "not_found": "There is no order with this number."
+        },
+        "example": {
+          "output": {
+            "id": "O-1001",
+            "customerEmail": "ines@mailbox.example",
+            "paid": 80,
+            "deliveredOn": "2026-02-20"
+          }
+        }
+      },
+      "note": {
+        "description": "Writes a note on an order, for the staff. The same key never writes twice.",
+        "effect": "write",
+        "repeat": "key",
+        "input": {
+          "type": "object",
+          "required": ["order", "text"],
+          "properties": {
+            "order": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "required": ["id"],
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          }
+        },
+        "errors": {
+          "not_found": "There is no order with this number."
+        },
+        "example": {
+          "output": {
+            "id": "n-1"
+          }
+        }
+      }
+    }
+  },
+  {
+    "system": "payments",
+    "description": "The payment provider.",
+    "operations": {
+      "refunds": {
+        "description": "Lists the money already paid back for an order.",
+        "effect": "read",
+        "input": {
+          "type": "object",
+          "required": ["order"],
+          "properties": {
+            "order": {
+              "type": "string"
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "required": ["refunds"],
+          "properties": {
+            "refunds": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "amount"],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "amount": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "example": {
+          "output": {
+            "refunds": []
+          }
+        }
+      },
+      "refund": {
+        "description": "Pays money back for an order. It has no protection against a second call: payments.refunds shows whether it happened.",
+        "effect": "write",
+        "repeat": "find",
+        "find": {
+          "operation": "payments.refunds",
+          "input": {
+            "order": "input.order"
+          },
+          "found": "result.refunds.exists(r, r.amount == input.amount)",
+          "output": "{\"id\": result.refunds.filter(r, r.amount == input.amount)[0].id}"
+        },
+        "input": {
+          "type": "object",
+          "required": ["order", "amount"],
+          "properties": {
+            "order": {
+              "type": "string"
+            },
+            "amount": {
+              "type": "number"
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "required": ["id"],
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          }
+        },
+        "errors": {
+          "card_expired": "The customer's card has expired: the money cannot go back this way."
+        },
+        "example": {
+          "output": {
+            "id": "rf-1"
+          }
+        }
+      }
+    }
+  },
+  {
+    "system": "mail",
+    "description": "Sends mail.",
+    "limits": {
+      "perSecond": 20,
+      "atOnce": 4
+    },
+    "operations": {
+      "send": {
+        "description": "Sends a mail. The same key never sends twice.",
+        "effect": "write",
+        "repeat": "key",
+        "input": {
+          "type": "object",
+          "required": ["to", "subject", "text"],
+          "properties": {
+            "to": {
+              "type": "string"
+            },
+            "subject": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "required": ["id"],
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          }
+        },
+        "errors": {
+          "bad_address": "The address does not exist."
+        },
+        "example": {
+          "output": {
+            "id": "m-1"
+          }
+        }
+      }
+    }
+  }
+]
