@@ -131,6 +131,12 @@ export function scannedReads(p: Process, s: Step): string[] {
     add(f.when);
   }
   add(s.set);
+  for (const h of s.heard ?? []) {
+    add(h.when);
+    add(h.set);
+    add(h.binds);
+    add(h.reason);
+  }
   add(s.deadline?.set);
   for (const f of Object.values(s.failures ?? {})) {
     add(f.set);
@@ -669,10 +675,20 @@ function rulesOf(m: Model, p: Process, s: Step): Json[] {
     if (s.set)
       rule.set = Object.fromEntries(Object.entries(s.set).map(([k, v]) => [k, guardFiles(v)]));
     rules.push(rule);
-  } else if (s.kind === "wait") {
+  } else if (s.kind === "wait" && s.wait) {
     // the timer sends it: the rule only declares the event, and tells a pure wait from a deadline (short.ts)
     rules.push({ event: s.wait!.event, description: s.wait!.description, when: "false" });
   }
+  // what the other storylines made true comes before what is asked here
+  rules.unshift(
+    ...(s.heard ?? []).map((h) => ({
+      event: h.event,
+      description: h.description,
+      when: h.when,
+      ...(h.reason ? { reason: h.reason } : {}),
+      ...(h.set || h.binds ? { set: { ...h.set, ...h.binds } } : {}),
+    })),
+  );
   // bounded loops: the exhausted event, before the event it bounds, once the count reaches the bound
   for (const l of p.loops ?? []) {
     if (l.step !== s.id) continue;
@@ -777,6 +793,7 @@ function toldWhy(p: Process, form: Step): boolean {
 function formAsk(m: Model, s: Step, why = false, before: string[] = []): Json {
   const f = s.form!;
   const ask: Json = { kind: f.kind };
+  if (s.open) ask.declinable = false;
   if (s.role) ask.addressee = { roles: [s.role, ...(s.also ?? [])] };
   // the reason a step gives for opening the form (again): what was wrong with the last answer, a question
   ask.message = `${guardFiles(f.message)}${why ? '${state.reason != "" ? "\\n\\n" + state.reason : ""}' : ""}${before
@@ -1082,6 +1099,16 @@ export function compileProcess(
       j.agent = s.code ? { call: callSpecOf(s) } : { tools: toolsOf(p, s), tier, effort };
       if (s.timeout) j.timeout = s.timeout;
     }
+    // a sleeping child learns its own parameters
+    for (const x of new Set((s.heard ?? []).flatMap((h) => Object.keys(h.binds ?? {})))) {
+      const prm = paramOf(p, x)!;
+      listAt<Json>(outputs, "variables").push({
+        name: x,
+        description: prm.description,
+        schema: prm.schema,
+        required: false,
+      });
+    }
     if (Object.keys(outputs).length) j.outputs = outputs;
     if (s.kind === "form") {
       j.asks = { [askIdOf(s)]: formAsk(m, s, toldWhy(p, s), askedBefore(p, s)) };
@@ -1198,6 +1225,20 @@ export function compileProcess(
       );
       if (o) j.outputs = o;
       if (p.constants) j.constants = p.constants;
+    }
+    const starts = (p.handlers ?? []).filter((h) => h.state === (ph?.id ?? p.name));
+    if (starts.length) {
+      j.spawns = starts.flatMap((h) => h.spawns);
+      // what the handler hands to them: the start parameters it names
+      const names = starts.flatMap((h) =>
+        [...h.code.matchAll(/ctx\.variables\.(\w+)/g)].map((x) => x[1]),
+      );
+      for (const x of new Set(names)) {
+        const prm = paramOf(p, x);
+        if (!prm || (j.inputs?.variables ?? []).some((y: Json) => y.name === x)) continue;
+        j.inputs ??= {};
+        listAt<Json>(j.inputs, "variables").push({ name: x, description: prm.description });
+      }
     }
     j.transitions = trans.get(c) ?? [];
     j.states = (t.items.get(c) ?? []).map((x) =>
@@ -1330,6 +1371,7 @@ export function prunePhases(p0: Process): { p: Process; dropped: string[] } {
     }
     let worst: { id: string; why: string } | undefined;
     for (const ph of p.phases ?? []) {
+      if (ph.kept) continue;
       const inPh = (id: string) => inside(t, id, ph.id);
       let shared = 0,
         contract = 0;

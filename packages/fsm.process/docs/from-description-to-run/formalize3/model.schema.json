@@ -28,6 +28,32 @@
       },
       "description": "The first is the root; the others are children it (or another child) spawns."
     },
+    "facts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/fact"
+      },
+      "description": "Only where storylines live side by side: what is true for all of them."
+    },
+    "conditions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/condition"
+      }
+    },
+    "doors": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/door"
+      }
+    },
+    "duties": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/duty"
+      },
+      "description": "With facts: everybody the source names, and each thing they must do or may expect."
+    },
     "questions": {
       "type": "array",
       "items": {
@@ -209,6 +235,11 @@
               "$ref": "#/$defs/src"
             }
           }
+        },
+        "many": {
+          "type": "integer",
+          "minimum": 2,
+          "description": "Several people have this role in one run, at most so many: every form, telling and door for them says which one (`who`)."
         }
       }
     },
@@ -603,6 +634,13 @@
               "$ref": "#/$defs/src"
             }
           }
+        },
+        "reacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/reaction"
+          },
+          "description": "What every step that waits in this process reacts to, once for each change, wherever it stands."
         }
       }
     },
@@ -649,6 +687,20 @@
         },
         "src": {
           "$ref": "#/$defs/src"
+        },
+        "alongside": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/alongside"
+          },
+          "description": "Processes that live beside this phase's steps until the phase is left."
+        },
+        "reacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/reaction"
+          },
+          "description": "As a process's, for the steps of this phase."
         }
       }
     },
@@ -675,6 +727,16 @@
             "type": "string"
           },
           "description": "Default: the result cells. The cells this end gives its caller, written on every route into it."
+        },
+        "tells": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/tell"
+          },
+          "description": "Who is told that it ended so."
+        },
+        "untold": {
+          "$ref": "#/$defs/untold"
         }
       }
     },
@@ -741,7 +803,7 @@
           "$ref": "#/$defs/id"
         },
         "kind": {
-          "enum": ["form", "agent", "decision", "spawn", "write", "wait", "call"]
+          "enum": ["form", "agent", "decision", "spawn", "write", "wait", "call", "share", "tell"]
         },
         "description": {
           "type": "string",
@@ -861,7 +923,14 @@
               "const": "wait"
             }
           },
-          "required": ["wait"]
+          "anyOf": [
+            {
+              "required": ["wait"]
+            },
+            {
+              "required": ["reacts"]
+            }
+          ]
         },
         {
           "properties": {
@@ -870,6 +939,22 @@
             }
           },
           "required": ["call", "outcomes"]
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "share"
+            }
+          },
+          "required": ["share"]
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "tell"
+            }
+          },
+          "required": ["tell"]
         }
       ],
       "properties": {
@@ -1090,6 +1175,64 @@
               }
             }
           }
+        },
+        "who": {
+          "$ref": "#/$defs/cel",
+          "description": "Of a form: which person of the role is asked."
+        },
+        "noLimit": {
+          "type": "string",
+          "description": "Of a form to somebody else without a deadline: why the run may wait for them for ever."
+        },
+        "share": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/shared"
+          },
+          "description": "The facts it writes, together. Its event is `shared` (or `event`)."
+        },
+        "lost": {
+          "type": "object",
+          "required": ["event", "description"],
+          "additionalProperties": false,
+          "description": "Of a share whose fact has `firstWins`: somebody was first, and nothing of this step was written.",
+          "properties": {
+            "event": {
+              "$ref": "#/$defs/event"
+            },
+            "description": {
+              "type": "string"
+            },
+            "set": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/cel"
+              }
+            }
+          }
+        },
+        "tell": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/tell"
+          },
+          "description": "Whom it tells what. Its event is `told` (or `event`)."
+        },
+        "reacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/reaction"
+          },
+          "description": "Of a form, spawn or wait: what is true now moves it on (of a list, each entry once). A `wait` with only `reacts` waits to hear."
+        },
+        "ignores": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Conditions its phase or process reacts to that make no difference here."
         }
       },
       "additionalProperties": false
@@ -1487,6 +1630,340 @@
         "when": {
           "type": "string",
           "description": "The case it holds for, when a successful route passes the proving step by."
+        },
+        "src": {
+          "$ref": "#/$defs/src"
+        }
+      }
+    },
+    "tell": {
+      "type": "object",
+      "required": ["role", "text"],
+      "additionalProperties": false,
+      "description": "Somebody is told something and need not answer. They can always say something back.",
+      "properties": {
+        "role": {
+          "type": "string"
+        },
+        "who": {
+          "$ref": "#/$defs/cel",
+          "description": "Which person of a role that is `many`."
+        },
+        "forEach": {
+          "$ref": "#/$defs/cel",
+          "description": "A list: one telling for each `item`."
+        },
+        "when": {
+          "$ref": "#/$defs/cel"
+        },
+        "text": {
+          "type": "string",
+          "description": "What they are told, whole and in the words of their life: what happened, what it means for them. ${<cel>} inserts data; in a fact's own tellings `it.<field>` is what was written."
+        }
+      }
+    },
+    "untold": {
+      "type": "object",
+      "required": ["roles", "why"],
+      "additionalProperties": false,
+      "description": "Who is not told, and why it changes nothing for them.",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "why": {
+          "type": "string"
+        }
+      }
+    },
+    "fact": {
+      "type": "object",
+      "required": ["name", "description", "form", "fields", "writtenBy", "concerns", "src"],
+      "additionalProperties": false,
+      "description": "A shared fact: true of the whole run, written once, seen by every storyline. In any CEL `facts.<name>`: a value's entry (`{}` before it is written), its entries by key where it is kept `per` something, a list's entries in order. Every entry also has `by`, `at` and, in a list, `n`.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9]*$"
+        },
+        "description": {
+          "type": "string",
+          "description": "What is true once it is written."
+        },
+        "form": {
+          "enum": ["value", "list"],
+          "description": "value: what is true now, each writing replaces the last. list: numbered entries, each of which counts."
+        },
+        "per": {
+          "type": "string",
+          "description": "Of a value: kept once for each what (each guest, each lot); `of` then says which."
+        },
+        "fields": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["type", "description"],
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": ["string", "number", "integer", "boolean", "array", "object"]
+              },
+              "description": {
+                "type": "string"
+              },
+              "enum": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "required": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "firstWins": {
+          "type": "boolean",
+          "description": "Of a value: it is written once; whoever comes later learns that somebody was first. For what two storylines may decide against each other."
+        },
+        "writtenBy": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The processes and doors that write it."
+        },
+        "concerns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The processes whose way it changes, whatever they are waiting for."
+        },
+        "tells": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/tell"
+          },
+          "description": "Who is told whenever it is written, by itself."
+        },
+        "untold": {
+          "$ref": "#/$defs/untold"
+        },
+        "src": {
+          "$ref": "#/$defs/src"
+        }
+      }
+    },
+    "condition": {
+      "type": "object",
+      "required": ["id", "says"],
+      "additionalProperties": false,
+      "description": "One question about the shared facts, written once: every storyline it concerns asks it in the same words and makes its own move.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9]*$"
+        },
+        "says": {
+          "type": "string",
+          "description": "The question in words, true when it holds."
+        },
+        "fact": {
+          "type": "string",
+          "description": "The fact it asks about; `when` then reads the entry as `it`."
+        },
+        "of": {
+          "$ref": "#/$defs/cel",
+          "description": "Which entry of a fact kept `per` something, in the words of the process that asks (params.id)."
+        },
+        "when": {
+          "$ref": "#/$defs/cel",
+          "description": "Default: the fact is written. Without `fact`, a question over several (`facts.*`)."
+        }
+      }
+    },
+    "reaction": {
+      "type": "object",
+      "required": ["on", "event", "description", "to"],
+      "additionalProperties": false,
+      "description": "A storyline hears that a condition holds and makes its own move.",
+      "properties": {
+        "on": {
+          "type": "string",
+          "description": "A condition's id."
+        },
+        "of": {
+          "$ref": "#/$defs/cel"
+        },
+        "event": {
+          "$ref": "#/$defs/event"
+        },
+        "description": {
+          "type": "string"
+        },
+        "set": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/cel"
+          },
+          "description": "Cells to set; `it` is the entry heard."
+        },
+        "reason": {
+          "$ref": "#/$defs/cel"
+        },
+        "to": {
+          "type": "string",
+          "description": "The step, phase or end this storyline goes to."
+        }
+      }
+    },
+    "shared": {
+      "type": "object",
+      "required": ["fact", "value"],
+      "additionalProperties": false,
+      "description": "One writing of a shared fact.",
+      "properties": {
+        "fact": {
+          "type": "string"
+        },
+        "of": {
+          "$ref": "#/$defs/cel"
+        },
+        "forEach": {
+          "$ref": "#/$defs/cel",
+          "description": "A list: one writing for each `item`."
+        },
+        "when": {
+          "$ref": "#/$defs/cel"
+        },
+        "value": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/cel"
+          },
+          "description": "Field → CEL (in a door, `answer.<field>`)."
+        }
+      }
+    },
+    "alongside": {
+      "type": "object",
+      "required": ["process"],
+      "additionalProperties": false,
+      "description": "A process that lives as long as the phase, beside its steps.",
+      "properties": {
+        "process": {
+          "$ref": "#/$defs/id"
+        },
+        "forEach": {
+          "$ref": "#/$defs/cel",
+          "description": "A list known when the phase begins: one child for each `item`."
+        },
+        "itemKey": {
+          "$ref": "#/$defs/cel"
+        },
+        "each": {
+          "type": "string",
+          "description": "A list fact: one child for each entry, as it appears (`item` is the entry)."
+        },
+        "when": {
+          "$ref": "#/$defs/cel",
+          "description": "With `each`: only the entries for which this holds."
+        },
+        "atMost": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many there may be (with `each`: default 8). All a phase starts are 16 at most."
+        },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/cel"
+          }
+        }
+      }
+    },
+    "door": {
+      "type": "object",
+      "required": ["id", "role", "about", "message", "fields", "shares", "src"],
+      "additionalProperties": false,
+      "description": "Somebody may say something at any time, unasked: a form that stays open beside everything else.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "role": {
+          "type": "string"
+        },
+        "who": {
+          "type": "string",
+          "description": "Of a role that is `many`: one person's name, for the tests."
+        },
+        "about": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string",
+          "description": "What the open form says it is for."
+        },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/field"
+          }
+        },
+        "shares": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/shared"
+          },
+          "description": "The facts it becomes."
+        },
+        "tells": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/tell"
+          }
+        },
+        "from": {
+          "type": "string",
+          "description": "A condition: the door opens then."
+        },
+        "until": {
+          "type": "string",
+          "description": "A condition: it closes then."
+        },
+        "src": {
+          "$ref": "#/$defs/src"
+        }
+      }
+    },
+    "duty": {
+      "type": "object",
+      "required": ["role", "duty", "src"],
+      "additionalProperties": false,
+      "properties": {
+        "role": {
+          "type": "string"
+        },
+        "duty": {
+          "type": "string",
+          "description": "What they must do, may do or may expect."
+        },
+        "step": {
+          "type": "string",
+          "description": "Where it happens: Process/Step, a phase, a door or a fact."
+        },
+        "why": {
+          "type": "string",
+          "description": "Why nothing in the model does it."
         },
         "src": {
           "$ref": "#/$defs/src"

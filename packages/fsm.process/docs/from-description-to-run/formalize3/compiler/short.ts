@@ -19,8 +19,8 @@ import type { Json, Model } from "./model.ts";
 /** Long enough for a scripted answer to come first, short enough to wait for. */
 export const SHORT = "1500ms";
 
-/** A chart with its pure waits passing at once, and with `deadlines` its forms' deadlines too. */
-export function shortened(chart: Json, deadlines: boolean): Json {
+/** A chart with its pure waits (or those of `only`) passing at once, and with `deadlines` its forms' deadlines too. */
+export function shortened(chart: Json, deadlines: boolean, only?: string[]): Json {
   const out = structuredClone(chart);
   const walk = (s: Json) => {
     for (const c of s.states ?? []) walk(c);
@@ -28,7 +28,7 @@ export function shortened(chart: Json, deadlines: boolean): Json {
     if (s.states?.length || !timers.length) return;
     // the compiler writes a timer nothing but the clock can send as a rule that never holds
     const pure = (s.events ?? []).some((r: Json) => r.when === "false" && timers.includes(r.event));
-    if (!pure && !deadlines) return;
+    if ((!pure && !deadlines) || (only && !only.includes(s.key))) return;
     s.after = { [SHORT]: timers[0] };
     delete s.at;
   };
@@ -96,7 +96,7 @@ function main() {
     if (!p.isDirectory()) continue;
     const file = join(copy, "processes", p.name, "process.fsm.json");
     charts[p.name] = JSON.parse(readFileSync(file, "utf8"));
-    const chart = shortened(charts[p.name], mode === "deadlines");
+    const chart = shortened(charts[p.name], mode === "deadlines", short.only);
     writeFileSync(file, `${JSON.stringify(chart, null, 2)}\n`);
   }
   const faults = timerFaults(timers ?? {}, charts);

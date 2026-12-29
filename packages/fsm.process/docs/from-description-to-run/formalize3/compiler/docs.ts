@@ -15,6 +15,7 @@ import {
   type Step,
   saidOf,
 } from "./model.ts";
+import { factsTable } from "./weave.ts";
 
 const cellText = (t: string) => t.replace(/\|/g, "\\|").replace(/\n/g, " ");
 const quote = (src?: string) =>
@@ -34,8 +35,14 @@ const kindOf = (m: Model, s: Step): string => {
     case "decision":
       return "a decision from data";
     case "spawn":
+      if (s.spawn!.process === "Share")
+        return "code: facts written for all storylines, and those concerned told";
       return `per-item children: one ${s.spawn!.process} per item, joined`;
+    case "share":
+    case "tell": // written out as a child that writes facts (weave.ts)
+      return "code: facts written for all storylines";
     case "wait":
+      if (!s.wait) return "a wait for what another storyline makes true";
       return `a wait: ${s.wait!.after ?? `until ${s.wait!.at}`}, with no one to answer`;
     case "write":
       if (!s.files?.length) return "code: values worked out from data";
@@ -48,6 +55,7 @@ export function senderOf(m: Model, s: Step, e: Edge): string {
   if (e.how === "revise" || e.how === "checkFailed" || e.how === "exhausted") return "(check)";
   if (e.how === "deadline" || e.how === "wait") return "(clock)";
   if (e.how === "withdraw") return s.withdraw!.role;
+  if (e.how === "reaction") return "(a shared fact)";
   if (s.kind === "decision") return "(decision)";
   if (s.kind === "spawn") return "(join)";
   if (s.kind === "write") return "(handler)";
@@ -121,6 +129,7 @@ export function mappingMd(m: Model, paths: GenPath[], source: string): string {
     L.push("", `## ${title}`, "", "| source | what | why |", "| --- | --- | --- |");
     for (const x of xs) L.push(`| ${quote(x.src)} | ${cellText(x.what)} | ${cellText(x.why)} |`);
   };
+  L.push(...factsTable(m));
   notes("Out of scope", m.outOfScope);
   notes("Departures", m.departures);
   notes("Assumptions", m.assumptions);
@@ -204,6 +213,7 @@ function describe(s: Step, e: Edge): string {
   if (e.how === "deadline") return s.deadline!.description;
   if (e.how === "wait") return s.wait!.description;
   if (e.how === "withdraw") return s.withdraw!.description;
+  if (e.how === "reaction") return s.heard!.find((h) => h.event === e.event)!.description;
   const own =
     e.how === "answer"
       ? answerOf(s, e)

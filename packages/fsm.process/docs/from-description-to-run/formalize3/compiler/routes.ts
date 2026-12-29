@@ -157,6 +157,7 @@ const cost = (e: Edge) =>
   ({
     answer: 1,
     branch: 1,
+    reaction: 1,
     outcome: 1,
     join: 1,
     write: 1,

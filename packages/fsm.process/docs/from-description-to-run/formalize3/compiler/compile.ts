@@ -32,6 +32,7 @@ import {
 } from "./chart.ts";
 import { fill, spawnsOf } from "./children.ts";
 import { mappingMd } from "./docs.ts";
+import { explore } from "./explore.ts";
 import { findingsOf, listedOf, readLogs } from "./findings.ts";
 import {
   cellOf,
@@ -72,6 +73,7 @@ import {
 import { validateSchema } from "./schema-check.ts";
 import { timersOf } from "./short.ts";
 import { decider, loadEngine, simulate } from "./simulate.ts";
+import { weave, wovenFindings } from "./weave.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SKILL_SCRIPTS =
@@ -107,7 +109,9 @@ export function loadModel(file: string): { model?: Model; problems: string[] } {
   const calls = past(() => expandCalls(written, ops), { model: written, problems: [] });
   problems.push(...calls.problems, ...past(() => startProblems(written, loadEvent(file)), []));
   if (calls.problems.length) return { problems };
-  const model = past(() => spreadStops(calls.model), calls.model);
+  const woven = past(() => weave(calls.model), { model: calls.model, problems: [] });
+  problems.push(...woven.problems);
+  const model = past(() => spreadStops(woven.model), woven.model);
   problems.push(...past(() => modelProblems(model), []));
   if (!problems.length) return { model, problems };
   // the library is not compiled from it: what the model alone shows of the later checks
@@ -298,36 +302,54 @@ function datedFields(p: Process): Process {
   return { ...p, steps };
 }
 
-export async function compile(
-  m0: Model,
-  work: string,
-  source: string,
-): Promise<{ files: Record<string, string>; problems: string[]; notes: string[] }> {
-  const problems: string[] = [];
-  const pruned: string[] = [];
-  const m: Model = {
-    ...m0,
-    processes: settleChildren(m0).processes.map((p0, i) => {
-      const p = datedFields(p0);
-      const own = keepAccepted(ownOutputs(settleDeadlines(i ? p : giveExports(mayBeLeftOut(p)))));
-      const n = normalizeEvents(settleFailures(own));
-      const r = prunePhases(n.p);
-      pruned.push(...r.dropped, ...n.renamed.map((x) => `EVENT   ${x}`));
-      return placeCancel(keepSent(r.p));
-    }),
-  };
-  settle(m.processes);
-  const files: Record<string, string> = {};
-  const player = readFileSync(join(SKILL_SCRIPTS, "standins.ts"), "utf8");
+type Raw = Record<string, { chart: Json; manifest: Json }>;
+type Proven = { gen: { paths: GenPath[]; notes: string[] }; asGiven?: string };
+
+/** The paths of a library whose storylines run side by side: walks of the engine itself (explore.ts). */
+async function explored(m: Model, files: Record<string, string>, work: string): Promise<Proven> {
+  const x = await explore(m, files, join(work, ".home/_cli"));
+  simFindings = [...x.findings];
   const root = m.processes[0];
-  const raw: Record<string, { chart: Json; manifest: Json }> = {};
-  for (const p of m.processes) {
-    const { manifest, chart } = compileProcess(m, p, problems);
-    raw[p.name] = { chart, manifest };
-    files[`processes/${p.name}/process.json`] = json(manifest);
-    files[`processes/${p.name}/process.fsm.json`] = json(chart);
+  for (const p of x.walks ? m.processes : []) {
+    if (p.generated) continue;
+    for (const s of p.steps) {
+      if (s.own || s.src.startsWith("(engine)")) continue;
+      const never = movesOf(p, s)
+        .filter((e) =>
+          ["answer", "outcome", "branch", "exhausted", "reaction", "deadline"].includes(e.how),
+        )
+        .map((e) => e.event)
+        .filter((e) => !x.went.has(`${p.name}/${s.id}:${e}`))
+        // what a process hears wherever it stands is shown once
+        .filter(
+          (e) =>
+            !s.heard?.some((h) => h.life && h.event === e) ||
+            // what ends the phase stops those beside it before they hear it themselves
+            (!m.weave?.beside.includes(p.name) &&
+              !p.steps.some((y) => x.went.has(`${p.name}/${y.id}:${e}`))),
+        );
+      if (never.length)
+        simFindings.push(
+          `COVER   ${p.name}/${s.id}: no run of the library sent ${[...new Set(never)].join(", ")}: see that its condition can hold when the step waits, that the examples of the answers before it lead there, or drop what cannot happen`,
+        );
+    }
   }
-  if (problems.length) return { files, problems, notes: [] };
+  for (const e of x.walks ? root.ends : [])
+    if (!movesReach(root, e.event, x.went))
+      simFindings.push(`COVER   ${root.name}: no run of the library came to the end ${e.event}`);
+  return { gen: { paths: x.paths, notes: x.notes } };
+}
+
+/** Whether some event that was sent leads to this end. */
+const movesReach = (p: Process, end: string, went: Set<string>) =>
+  p.steps.some((s) =>
+    movesOf(p, s).some(
+      (e) => !e.to && (e.end ?? e.event) === end && went.has(`${p.name}/${s.id}:${e.event}`),
+    ),
+  );
+
+/** The paths of one storyline, each replayed through the engine's tables. */
+async function replayed(m: Model, root: Process, raw: Raw, work: string): Promise<Proven> {
   // the generated paths, each replayed through the engine's tables: only realizable ones are kept
   const engine = await loadEngine(SKILL_SCRIPTS, join(work, ".home/_cli"));
   const decide = decider(engine, raw);
@@ -518,6 +540,47 @@ export async function compile(
         }
       }
   simFindings.splice(0, simFindings.length, ...byCause(simFindings));
+  return { gen, asGiven };
+}
+
+export async function compile(
+  m0: Model,
+  work: string,
+  source: string,
+): Promise<{ files: Record<string, string>; problems: string[]; notes: string[] }> {
+  const problems: string[] = [];
+  const pruned: string[] = [];
+  const m: Model = {
+    ...m0,
+    processes: settleChildren(m0).processes.map((p0, i) => {
+      if (p0.fixed) return p0;
+      const p = datedFields(p0);
+      const own = keepAccepted(ownOutputs(settleDeadlines(i ? p : giveExports(mayBeLeftOut(p)))));
+      const n = normalizeEvents(settleFailures(own));
+      const r = prunePhases(n.p);
+      pruned.push(...r.dropped, ...n.renamed.map((x) => `EVENT   ${x}`));
+      return placeCancel(keepSent(r.p));
+    }),
+  };
+  settle(m.processes);
+  const files: Record<string, string> = {};
+  const player = readFileSync(join(SKILL_SCRIPTS, "standins.ts"), "utf8");
+  const root = m.processes[0];
+  const raw: Record<string, { chart: Json; manifest: Json }> = {};
+  for (const p of m.processes) {
+    const { manifest, chart } = p.fixed ?? compileProcess(m, p, problems);
+    for (const [rel, text] of Object.entries(p.fixed?.files ?? {}))
+      files[`processes/${p.name}/${rel}`] = text;
+    if (p.handlers?.length)
+      files[`processes/${p.name}/handlers/main/storylines.ts`] = handlersOf(p);
+    raw[p.name] = { chart, manifest };
+    files[`processes/${p.name}/process.json`] = json(manifest);
+    files[`processes/${p.name}/process.fsm.json`] = json(chart);
+  }
+  if (problems.length) return { files, problems, notes: [] };
+  const { gen, asGiven } = m.weave
+    ? await explored(m, files, work)
+    : await replayed(m, root, raw, work);
   for (const p of m.processes) {
     const agents = p.steps.filter((s) => s.kind === "agent");
     if (agents.length) {
@@ -657,7 +720,7 @@ export async function compile(
     const written = mustWritten(p);
     for (const s of p.steps) {
       // a branch on what the children left in the shared data: with every file its condition names
-      for (const b of s.branches ?? []) {
+      for (const b of m.weave ? [] : (s.branches ?? [])) {
         const names = [...b.when.matchAll(/"([^"]+)" in shared\b|\bshared\["([^"]+)"\]/g)];
         const shared = Object.fromEntries(
           names.map(([, x, y]) => [x ?? y, `A sample of ${x ?? y}.`]),
@@ -732,19 +795,28 @@ export async function compile(
   const steps = m.processes.flatMap((p) => p.steps);
   const long = (s?: Step) => !!s?.deadline?.after && (durationMs(s.deadline.after) ?? 0) > 5000;
   const late = (s?: Step) => long(s) || (!!s?.deadline?.at && !paramOf(root, s.deadline.at));
-  const short = {
-    waits: steps.some((s) => s.kind === "wait"),
-    expiry: gen.paths
-      .filter(
-        (g) =>
-          g.plan.some((x) => x.how === "deadline" && late(stepOf(root, x.step))) ||
-          (g.late ?? []).some((at) => {
-            const [name, id] = at.split("/");
-            return late(m.processes.find((p) => p.name === name)?.steps.find((s) => s.id === id));
-          }),
-      )
-      .map((g) => g.name),
-  };
+  const short = m.weave
+    ? {
+        // only the time left for the last words passes at once: the others are part of what was walked
+        waits: root.steps.some((s) => s.own && s.wait),
+        only: root.steps.filter((s) => s.own && s.wait).map((s) => s.id),
+        expiry: [],
+      }
+    : {
+        waits: steps.some((s) => s.kind === "wait"),
+        expiry: gen.paths
+          .filter(
+            (g) =>
+              g.plan.some((x) => x.how === "deadline" && late(stepOf(root, x.step))) ||
+              (g.late ?? []).some((at) => {
+                const [name, id] = at.split("/");
+                return late(
+                  m.processes.find((p) => p.name === name)?.steps.find((s) => s.id === id),
+                );
+              }),
+          )
+          .map((g) => g.name),
+      };
   const stats = {
     modelLines: json(m).split("\n").length - 1,
     modelWords: JSON.stringify(m).split(/\s+/).length,
@@ -763,7 +835,7 @@ export async function compile(
     stats,
     problems,
     notes,
-    data: [...pruned, ...simFindings, ...dataFindings(m)],
+    data: [...pruned, ...simFindings, ...dataFindings(m), ...wovenFindings(m)],
     routes: gen.paths.map((g) => ({
       name: g.name,
       why: g.why,
@@ -777,6 +849,13 @@ export async function compile(
   });
   return { files, problems, notes };
 }
+
+/** The handlers of a process's composites: whom each starts to live alongside it. */
+const handlersOf = (p: Process) =>
+  `// Whom the states of ${p.name} start: children that live as long as the state, side by side.
+import type { StateContext } from "@statewalker/fsm.process";
+${p.handlers!.some((h) => h.code.includes("Child[]")) ? "\ntype Child = { key: string; process: string; parameters: Record<string, unknown> };\n" : ""}
+${p.handlers!.map((h) => h.code).join("\n")}`;
 
 function clean(work: string) {
   for (const d of ["processes", "paths", "fixtures"])
@@ -1034,18 +1113,26 @@ async function main() {
     }
     // a model with calls is kept as it was written: every later check reads it again from here
     const written = JSON.parse(readFileSync(file, "utf8"));
-    if (hasCalls(written)) out.files["model.json"] = `${JSON.stringify(written, null, 2)}\n`;
+    if (hasCalls(written) || model!.weave)
+      out.files["model.json"] = `${JSON.stringify(written, null, 2)}\n`;
     clean(work);
     writeTree(work, out.files);
     const c = JSON.parse(out.files["logs/compile.json"]);
     const data = c.data.filter((d: string) =>
-      /^(DATA|MESSAGE|WRITE|SPAWN|CALL|EXAMPLE|COVER)/.test(d),
+      /^(DATA|MESSAGE|WRITE|SPAWN|CALL|EXAMPLE|COVER|BUILD|STUCK|RUN|FACT|HEAR|TOLD|LIMIT|DUTY)/.test(
+        d,
+      ),
     );
     writeFileSync(join(work, "logs/data.txt"), data.join("\n") + (data.length ? "\n" : ""));
     writeFileSync(
       join(work, "logs/phases.txt"),
       c.data
-        .filter((d: string) => !/^(DATA|MESSAGE|WRITE|SPAWN|CALL|EXAMPLE|COVER)/.test(d))
+        .filter(
+          (d: string) =>
+            !/^(DATA|MESSAGE|WRITE|SPAWN|CALL|EXAMPLE|COVER|BUILD|STUCK|RUN|FACT|HEAR|TOLD|LIMIT|DUTY)/.test(
+              d,
+            ),
+        )
         .join("\n") + "\n",
     );
     for (const d of c.data) console.log(d);

@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { holdsLoop } from "./chart.ts";
 import { completeness, type Item } from "./completeness.ts";
 import { type Json, type Model, phaseOf } from "./model.ts";
+import { weave } from "./weave.ts";
 
 export type Finding = {
   /** `<rule>:<where>`: the same finding keeps it from one round to the next, so a departure can name it. */
@@ -123,7 +124,16 @@ export function findingsOf(m: Model, logs: Logs, items: Item[] = completeness(m)
     if (x) add("note", slug(x[1] ?? x[2]), x[3], x[4]);
     else if (/^MAPPING\.md (line|lacks)/.test(l)) add("note", "mapping", "MAPPING.md", l.slice(11));
   }
-  for (const i of items)
+  // what the compiler wrote itself is not the writer's to mend
+  const ours = new Set(
+    m.processes.flatMap((p) => [
+      ...(p.generated ? [p.name] : []),
+      ...p.steps.filter((s) => s.own).map((s) => `${p.name}/${s.id}`),
+    ]),
+  );
+  for (const i of items.filter(
+    (x) => !m.weave || (x.rule !== "cancel-anytime" && !isOurs(ours, x.field)),
+  ))
     add(
       i.kind === "ask" ? "owner" : NOT_FIXABLE.has(i.rule) ? "note" : "writer",
       i.rule,
@@ -135,6 +145,17 @@ export function findingsOf(m: Model, logs: Logs, items: Item[] = completeness(m)
       },
     );
 
+  // a state that waits to hear leaves its rules unmet until then, and a door that stays open is never declined
+  if (m.weave)
+    for (const f of out) {
+      if (!/^rule-/.test(f.rule) && f.rule !== "D5") continue;
+      const at = f.where.split("/");
+      const p = m.processes.find((x) => x.name === at[0]);
+      const s = p?.steps.find((x) => x.id === at.at(-1));
+      const phase = p && phaseOf(p, at.at(-1)!);
+      if (p?.generated || s?.own || phase?.kept || (s?.kind === "wait" && f.rule === "rule-gap"))
+        f.to = "note";
+    }
   // a stage of the source that goes round stays a phase, however much data crosses it
   for (const f of out) {
     const at = f.where.split("/");
@@ -220,6 +241,11 @@ export function listedOf(m: Model, fs: Finding[]): Finding[] {
   );
 }
 
+const isOurs = (ours: Set<string>, field: string) => {
+  const [name, step] = [/^[\w]+/.exec(field)?.[0], /(?:\.steps\[|\/)(\w+)/.exec(field)?.[1]];
+  return ours.has(name ?? "") || ours.has(`${name}/${step}`);
+};
+
 export function readLogs(work: string): Logs {
   const read = (f: string) => {
     const file = join(work, "logs", f);
@@ -251,7 +277,7 @@ function main() {
     console.log("usage: findings.ts <model.json> <work> [--json | --writer | --questions]");
     process.exit(2);
   }
-  const m: Model = JSON.parse(readFileSync(file, "utf8"));
+  const { model: m } = weave(JSON.parse(readFileSync(file, "utf8")));
   const fs = findingsOf(m, readLogs(work));
   if (flag === "--json") console.log(JSON.stringify(fs, null, 2));
   else if (flag === "--questions") {

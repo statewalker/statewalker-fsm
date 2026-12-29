@@ -1,0 +1,1027 @@
+{
+  "title": "A class trip",
+  "roles": [
+    {
+      "id": "teacher",
+      "kind": "person",
+      "starts": true,
+      "description": "Plans the trip, confirms it or calls it off.",
+      "src": "A teacher plans a day out with a class"
+    },
+    {
+      "id": "parent",
+      "kind": "person",
+      "many": 4,
+      "description": "Consents for one child, and may change their mind.",
+      "src": "The parents of each child are asked for their consent"
+    },
+    {
+      "id": "coach company",
+      "kind": "person",
+      "description": "Offers a coach at a price, and may withdraw it until the trip is confirmed.",
+      "src": "a coach company is asked for a coach"
+    }
+  ],
+  "facts": [
+    {
+      "name": "consents",
+      "form": "value",
+      "per": "child",
+      "description": "Whether a child may come.",
+      "fields": {
+        "name": {
+          "type": "string",
+          "description": "The child."
+        },
+        "comes": {
+          "type": "boolean",
+          "description": "Whether the child comes."
+        },
+        "why": {
+          "type": "string",
+          "description": "What the parents said."
+        }
+      },
+      "writtenBy": ["Family"],
+      "concerns": ["Trip"],
+      "untold": {
+        "roles": ["coach company"],
+        "why": "The coach is for the class, however many come."
+      },
+      "src": "The parents of each child are asked for their consent"
+    },
+    {
+      "name": "coach",
+      "form": "value",
+      "description": "What the coach company answered.",
+      "fields": {
+        "offered": {
+          "type": "boolean",
+          "description": "Whether there is a coach."
+        },
+        "price": {
+          "type": "number",
+          "description": "Its price.",
+          "required": false
+        }
+      },
+      "writtenBy": ["Coach"],
+      "concerns": ["Trip"],
+      "untold": {
+        "roles": ["parent"],
+        "why": "They hear how the trip ends, not how it is prepared."
+      },
+      "src": "It offers one at a price, or has none"
+    },
+    {
+      "name": "verdict",
+      "form": "value",
+      "firstWins": true,
+      "description": "Whether the trip takes place: settled once.",
+      "fields": {
+        "on": {
+          "type": "boolean",
+          "description": "Confirmed, or called off."
+        },
+        "why": {
+          "type": "string",
+          "description": "Why it is so."
+        }
+      },
+      "writtenBy": ["Trip", "CallOff", "Withdraw"],
+      "concerns": ["Trip", "Family", "Coach"],
+      "tells": [
+        {
+          "role": "parent",
+          "forEach": "params.children",
+          "who": "item.parent",
+          "text": "The trip to ${params.place} on ${params.day} ${it.on ? \"takes place\" : \"is called off\"}: ${it.why}"
+        }
+      ],
+      "untold": {
+        "roles": ["teacher", "coach company"],
+        "why": "Told at the end."
+      },
+      "src": "Whoever is first counts"
+    },
+    {
+      "name": "dropouts",
+      "form": "list",
+      "description": "Children who cannot come after all.",
+      "fields": {
+        "name": {
+          "type": "string",
+          "description": "The child's parent."
+        },
+        "why": {
+          "type": "string",
+          "description": "Why."
+        }
+      },
+      "writtenBy": ["NotAfterAll"],
+      "concerns": [],
+      "tells": [
+        {
+          "role": "teacher",
+          "text": "${it.name} says their child cannot come after all: ${it.why}"
+        }
+      ],
+      "untold": {
+        "roles": ["parent", "coach company"],
+        "why": "It changes nothing for them."
+      },
+      "src": "Parents may say at any time that their child cannot come after all"
+    }
+  ],
+  "conditions": [
+    {
+      "id": "ready",
+      "says": "Every parent has answered, and there is a coach.",
+      "when": "params.children.all(c, c.id in facts.consents) && has(facts.coach.by) && facts.coach.offered"
+    },
+    {
+      "id": "noCoach",
+      "says": "There is no coach.",
+      "fact": "coach",
+      "when": "!it.offered"
+    },
+    {
+      "id": "calledOff",
+      "says": "The trip is called off.",
+      "fact": "verdict",
+      "when": "!it.on"
+    },
+    {
+      "id": "settled",
+      "says": "It is settled whether the trip takes place.",
+      "fact": "verdict"
+    }
+  ],
+  "doors": [
+    {
+      "id": "CallOff",
+      "role": "teacher",
+      "about": "The teacher calls the trip off.",
+      "message": "Use this only to call the trip off.",
+      "fields": [
+        {
+          "name": "why",
+          "type": "string",
+          "description": "Why.",
+          "example": "A storm is forecast."
+        }
+      ],
+      "shares": [
+        {
+          "fact": "verdict",
+          "value": {
+            "on": "false",
+            "why": "answer.why"
+          }
+        }
+      ],
+      "until": "settled",
+      "src": "Until the trip is confirmed the teacher may call it off"
+    },
+    {
+      "id": "Withdraw",
+      "role": "coach company",
+      "about": "The company withdraws its coach.",
+      "message": "Use this only to withdraw the coach.",
+      "fields": [
+        {
+          "name": "why",
+          "type": "string",
+          "description": "Why.",
+          "example": "The coach broke down."
+        }
+      ],
+      "shares": [
+        {
+          "fact": "verdict",
+          "value": {
+            "on": "false",
+            "why": "\"The coach was withdrawn: \" + answer.why"
+          }
+        }
+      ],
+      "until": "settled",
+      "src": "the coach company may withdraw its coach"
+    },
+    {
+      "id": "NotAfterAll",
+      "role": "parent",
+      "who": "Ada Berg",
+      "about": "A child cannot come after all.",
+      "message": "Tell the teacher here that your child cannot come after all.",
+      "fields": [
+        {
+          "name": "why",
+          "type": "string",
+          "description": "Why.",
+          "example": "She has a fever."
+        }
+      ],
+      "shares": [
+        {
+          "fact": "dropouts",
+          "value": {
+            "name": "answer.who",
+            "why": "answer.why"
+          }
+        }
+      ],
+      "src": "Parents may say at any time that their child cannot come after all"
+    }
+  ],
+  "duties": [
+    {
+      "role": "teacher",
+      "duty": "Names the day, the place and the children.",
+      "why": "They are the start parameters.",
+      "src": "the day, the place, and the children"
+    },
+    {
+      "role": "teacher",
+      "duty": "Confirms the trip.",
+      "step": "Trip/Confirm",
+      "src": "the teacher confirms the trip"
+    },
+    {
+      "role": "teacher",
+      "duty": "May call it off.",
+      "step": "CallOff",
+      "src": "the teacher may call it off"
+    },
+    {
+      "role": "parent",
+      "duty": "Consent for their child.",
+      "step": "Family/Consent",
+      "src": "asked for their consent"
+    },
+    {
+      "role": "parent",
+      "duty": "May take it back.",
+      "step": "NotAfterAll",
+      "src": "cannot come after all"
+    },
+    {
+      "role": "coach company",
+      "duty": "Offers a coach or says it has none.",
+      "step": "Coach/Offer",
+      "src": "It offers one at a price, or has none"
+    },
+    {
+      "role": "coach company",
+      "duty": "May withdraw it.",
+      "step": "Withdraw",
+      "src": "may withdraw its coach"
+    }
+  ],
+  "processes": [
+    {
+      "name": "Trip",
+      "description": "Prepare a class trip until it is confirmed or called off.",
+      "outcome": "The trip is confirmed or called off, and everybody concerned knows.",
+      "goal": "The class can leave on the day, or nobody waits for a trip that is not.",
+      "src": "A teacher plans a day out with a class",
+      "acceptance": [
+        {
+          "says": "A confirmed trip has a coach and an answer for every child.",
+          "by": "Gather",
+          "src": "When all parents have answered and there is a coach"
+        },
+        {
+          "says": "Everybody is told how it ended.",
+          "by": "TellConfirmed",
+          "when": "it ends confirmed",
+          "src": "The parents and the coach company are told which, and why"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "day",
+          "schema": {
+            "type": "string"
+          },
+          "example": "2030-05-14",
+          "description": "The day of the trip."
+        },
+        {
+          "name": "place",
+          "schema": {
+            "type": "string"
+          },
+          "example": "the salt mine",
+          "description": "Where it goes."
+        },
+        {
+          "name": "children",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "example": [
+            {
+              "id": "mia",
+              "name": "Mia",
+              "parent": "Ada Berg"
+            },
+            {
+              "id": "jon",
+              "name": "Jon",
+              "parent": "Tom Lind"
+            }
+          ],
+          "description": "The children: id, name, and the parent who answers for them."
+        }
+      ],
+      "cells": [
+        {
+          "name": "decided",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the teacher decided."
+        },
+        {
+          "name": "why",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Why, in their words."
+        }
+      ],
+      "phases": [
+        {
+          "id": "Preparing",
+          "description": "Get every consent and a coach, side by side, and settle the trip.",
+          "outcome": "It is settled whether the trip takes place.",
+          "goal": "The class leaves with everybody who may come, or stays.",
+          "acceptance": [
+            {
+              "says": "It is settled once: confirmed or called off.",
+              "by": "Settle"
+            }
+          ],
+          "src": "all at the same time",
+          "alongside": [
+            {
+              "process": "Family",
+              "forEach": "params.children",
+              "itemKey": "item.id",
+              "atMost": 4,
+              "parameters": {
+                "child": "item.id",
+                "name": "item.name",
+                "parent": "item.parent",
+                "place": "params.place",
+                "day": "params.day"
+              }
+            },
+            {
+              "process": "Coach",
+              "parameters": {
+                "place": "params.place",
+                "day": "params.day"
+              }
+            }
+          ],
+          "reacts": [
+            {
+              "on": "calledOff",
+              "event": "wasCalledOff",
+              "description": "The trip is called off.",
+              "to": "calledOff"
+            },
+            {
+              "on": "noCoach",
+              "event": "coachMissing",
+              "description": "There is no coach.",
+              "to": "NoTrip"
+            }
+          ],
+          "steps": ["Gather", "Confirm", "Settle", "NoTrip"]
+        }
+      ],
+      "steps": [
+        {
+          "id": "Gather",
+          "kind": "wait",
+          "description": "Wait until every parent has answered and there is a coach.",
+          "outcome": "All that the trip needs is there.",
+          "src": "When all parents have answered and there is a coach",
+          "reacts": [
+            {
+              "on": "ready",
+              "event": "allThere",
+              "description": "Every parent has answered, and there is a coach.",
+              "to": "Confirm"
+            }
+          ],
+          "next": {}
+        },
+        {
+          "id": "Confirm",
+          "kind": "form",
+          "role": "teacher",
+          "description": "Confirm the trip.",
+          "outcome": "decided: the teacher has decided.",
+          "goal": "The trip becomes certain for everybody.",
+          "acceptance": [
+            {
+              "says": "The teacher saw who comes and the price.",
+              "by": "Confirm"
+            }
+          ],
+          "src": "the teacher confirms the trip",
+          "form": {
+            "kind": "questions",
+            "fields": [
+              {
+                "name": "on",
+                "type": "boolean",
+                "description": "Whether the trip takes place.",
+                "example": true
+              },
+              {
+                "name": "why",
+                "type": "string",
+                "description": "Why not, for everybody to hear.",
+                "required": false
+              }
+            ],
+            "message": "The trip to ${params.place} on ${params.day}: ${join(params.children.map(c, c.name + (facts.consents[c.id].comes ? \" comes\" : \" stays\")), \", \")}. The coach costs ${facts.coach.price}. Confirm it?"
+          },
+          "answers": [
+            {
+              "event": "yes",
+              "description": "The teacher confirms.",
+              "when": {
+                "on": true
+              },
+              "set": {
+                "decided": "\"confirmed\"",
+                "why": "\"\""
+              }
+            },
+            {
+              "event": "no",
+              "description": "The teacher calls it off.",
+              "when": {
+                "on": false
+              },
+              "set": {
+                "decided": "\"called off\"",
+                "why": "answer.why"
+              }
+            },
+            {
+              "event": "no",
+              "description": "The teacher calls it off.",
+              "declined": true,
+              "set": {
+                "decided": "\"called off\"",
+                "why": "\"\""
+              }
+            }
+          ],
+          "next": {
+            "yes": "Settle",
+            "no": "NoTrip"
+          }
+        },
+        {
+          "id": "Settle",
+          "kind": "share",
+          "description": "Make the trip certain.",
+          "outcome": "The trip is confirmed, unless it was called off first.",
+          "src": "Whoever is first counts",
+          "share": [
+            {
+              "fact": "verdict",
+              "value": {
+                "on": "true",
+                "why": "\"Every parent has answered, and there is a coach.\""
+              }
+            }
+          ],
+          "event": "isOn",
+          "lost": {
+            "event": "tooLate",
+            "description": "It was called off first."
+          },
+          "next": {
+            "isOn": "confirmed",
+            "tooLate": "calledOff"
+          }
+        },
+        {
+          "id": "NoTrip",
+          "kind": "share",
+          "description": "Call the trip off.",
+          "outcome": "The trip is called off.",
+          "src": "without a coach there is no trip",
+          "reads": ["why?"],
+          "share": [
+            {
+              "fact": "verdict",
+              "value": {
+                "on": "false",
+                "why": "has(facts.coach.by) && !facts.coach.offered ? \"There is no coach.\" : \"The teacher called it off. \" + (has(vars.why) ? vars.why : \"\")"
+              }
+            }
+          ],
+          "event": "isOff",
+          "lost": {
+            "event": "alreadyOff",
+            "description": "Somebody called it off before."
+          },
+          "next": {
+            "isOff": "calledOff",
+            "alreadyOff": "calledOff"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "confirmed",
+          "description": "The trip takes place.",
+          "src": "The trip ends confirmed",
+          "tells": [
+            {
+              "role": "coach company",
+              "text": "The trip to ${params.place} on ${params.day} is confirmed: your coach is taken."
+            },
+            {
+              "role": "teacher",
+              "text": "The trip to ${params.place} on ${params.day} is confirmed, and everybody is told."
+            }
+          ],
+          "untold": {
+            "roles": ["parent"],
+            "why": "Told as soon as it is settled (verdict)."
+          }
+        },
+        {
+          "event": "calledOff",
+          "description": "The trip does not take place.",
+          "success": false,
+          "src": "or called off",
+          "tells": [
+            {
+              "role": "coach company",
+              "text": "The trip to ${params.place} on ${params.day} is called off: ${facts.verdict.why} No coach is needed."
+            },
+            {
+              "role": "teacher",
+              "text": "The trip to ${params.place} on ${params.day} is called off: ${facts.verdict.why}"
+            }
+          ],
+          "untold": {
+            "roles": ["parent"],
+            "why": "Told as soon as it is settled (verdict)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Family",
+      "description": "Get one child's consent.",
+      "outcome": "It is known whether the child comes.",
+      "goal": "The teacher knows whom to take.",
+      "acceptance": [
+        {
+          "says": "The parents answered, or were reminded once.",
+          "by": "Remind",
+          "src": "reminded once",
+          "when": "nobody answered at first"
+        }
+      ],
+      "src": "The parents of each child are asked for their consent",
+      "parameters": [
+        {
+          "name": "child",
+          "schema": {
+            "type": "string"
+          },
+          "example": "mia",
+          "description": "The child's id."
+        },
+        {
+          "name": "name",
+          "schema": {
+            "type": "string"
+          },
+          "example": "Mia",
+          "description": "The child."
+        },
+        {
+          "name": "parent",
+          "schema": {
+            "type": "string"
+          },
+          "example": "Ada Berg",
+          "description": "Who answers for the child."
+        },
+        {
+          "name": "place",
+          "schema": {
+            "type": "string"
+          },
+          "example": "the salt mine",
+          "description": "Where the trip goes."
+        },
+        {
+          "name": "day",
+          "schema": {
+            "type": "string"
+          },
+          "example": "2030-05-14",
+          "description": "When."
+        }
+      ],
+      "cells": [
+        {
+          "name": "comes",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether the child comes."
+        },
+        {
+          "name": "why",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the parents said."
+        }
+      ],
+      "reacts": [
+        {
+          "on": "settled",
+          "event": "isSettled",
+          "description": "The trip is settled: no answer is needed any more.",
+          "to": "over"
+        }
+      ],
+      "steps": [
+        {
+          "id": "Consent",
+          "kind": "form",
+          "role": "parent",
+          "who": "params.parent",
+          "description": "Ask for consent.",
+          "outcome": "The parents have answered, or time ran out.",
+          "goal": "Nobody takes a child along unasked.",
+          "acceptance": [
+            {
+              "says": "The answer is about this child and this day.",
+              "by": "Consent"
+            }
+          ],
+          "src": "asked for their consent",
+          "form": {
+            "kind": "questions",
+            "message": "May ${params.name} come to ${params.place} on ${params.day}?",
+            "fields": [
+              {
+                "name": "comes",
+                "type": "boolean",
+                "description": "Whether the child may come.",
+                "example": true
+              },
+              {
+                "name": "why",
+                "type": "string",
+                "description": "Anything the teacher should know.",
+                "required": false
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "allowed",
+              "description": "The child may come.",
+              "when": {
+                "comes": true
+              },
+              "set": {
+                "comes": "true",
+                "why": "answer.why"
+              }
+            },
+            {
+              "event": "refused",
+              "description": "The child stays.",
+              "when": {
+                "comes": false
+              },
+              "set": {
+                "comes": "false",
+                "why": "answer.why"
+              }
+            },
+            {
+              "event": "refused",
+              "description": "The child stays.",
+              "declined": true,
+              "set": {
+                "comes": "false",
+                "why": "\"No\""
+              }
+            }
+          ],
+          "deadline": {
+            "after": "5d",
+            "event": "silent",
+            "description": "No answer for five days.",
+            "set": {
+              "comes": "false",
+              "why": "\"No answer\""
+            }
+          },
+          "next": {
+            "allowed": "Answered",
+            "refused": "Answered",
+            "silent": "Remind"
+          }
+        },
+        {
+          "id": "Remind",
+          "kind": "form",
+          "role": "parent",
+          "who": "params.parent",
+          "description": "Remind the parents once.",
+          "outcome": "The parents have answered, or time ran out.",
+          "goal": "Nobody takes a child along unasked.",
+          "acceptance": [
+            {
+              "says": "The answer is about this child and this day.",
+              "by": "Remind"
+            }
+          ],
+          "src": "reminded once",
+          "form": {
+            "kind": "questions",
+            "message": "A reminder: may ${params.name} come to ${params.place} on ${params.day}? Without an answer within two days ${params.name} stays at school.",
+            "fields": [
+              {
+                "name": "comes",
+                "type": "boolean",
+                "description": "Whether the child may come.",
+                "example": true
+              },
+              {
+                "name": "why",
+                "type": "string",
+                "description": "Anything the teacher should know.",
+                "required": false
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "allowed",
+              "description": "The child may come.",
+              "when": {
+                "comes": true
+              },
+              "set": {
+                "comes": "true",
+                "why": "answer.why"
+              }
+            },
+            {
+              "event": "refused",
+              "description": "The child stays.",
+              "when": {
+                "comes": false
+              },
+              "set": {
+                "comes": "false",
+                "why": "answer.why"
+              }
+            },
+            {
+              "event": "refused",
+              "description": "The child stays.",
+              "declined": true,
+              "set": {
+                "comes": "false",
+                "why": "\"No\""
+              }
+            }
+          ],
+          "deadline": {
+            "after": "2d",
+            "event": "stillSilent",
+            "description": "No answer after the reminder.",
+            "set": {
+              "comes": "false",
+              "why": "\"No answer\""
+            }
+          },
+          "next": {
+            "allowed": "Answered",
+            "refused": "Answered",
+            "stillSilent": "Answered"
+          }
+        },
+        {
+          "id": "Answered",
+          "kind": "share",
+          "description": "Note the answer.",
+          "outcome": "It is known whether the child comes.",
+          "src": "When all parents have answered",
+          "share": [
+            {
+              "fact": "consents",
+              "of": "params.child",
+              "value": {
+                "name": "params.name",
+                "comes": "vars.comes",
+                "why": "vars.why"
+              }
+            }
+          ],
+          "event": "isKnown",
+          "next": {
+            "isKnown": "answered"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "answered",
+          "description": "The answer is known.",
+          "src": "all parents have answered"
+        },
+        {
+          "event": "over",
+          "description": "The trip was settled before.",
+          "src": "Whoever is first counts"
+        }
+      ]
+    },
+    {
+      "name": "Coach",
+      "description": "Get a coach.",
+      "outcome": "It is known whether there is a coach.",
+      "goal": "The class can be driven.",
+      "acceptance": [
+        {
+          "says": "A coach comes with its price.",
+          "by": "Offer",
+          "src": "It offers one at a price"
+        }
+      ],
+      "src": "a coach company is asked for a coach",
+      "parameters": [
+        {
+          "name": "place",
+          "schema": {
+            "type": "string"
+          },
+          "example": "the salt mine",
+          "description": "Where the trip goes."
+        },
+        {
+          "name": "day",
+          "schema": {
+            "type": "string"
+          },
+          "example": "2030-05-14",
+          "description": "When."
+        }
+      ],
+      "cells": [
+        {
+          "name": "offered",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether there is a coach."
+        },
+        {
+          "name": "price",
+          "kind": "var",
+          "schema": {
+            "type": "number"
+          },
+          "description": "Its price."
+        }
+      ],
+      "reacts": [
+        {
+          "on": "settled",
+          "event": "isSettled",
+          "description": "The trip is settled.",
+          "to": "over"
+        }
+      ],
+      "steps": [
+        {
+          "id": "Offer",
+          "kind": "form",
+          "role": "coach company",
+          "description": "Ask for a coach.",
+          "outcome": "The company has answered, or time ran out.",
+          "goal": "The teacher knows the price.",
+          "acceptance": [
+            {
+              "says": "An offer names a price.",
+              "by": "Offer"
+            }
+          ],
+          "src": "It offers one at a price, or has none",
+          "form": {
+            "kind": "questions",
+            "message": "Have you a coach to ${params.place} on ${params.day}, and at what price? Decline if you have none.",
+            "fields": [
+              {
+                "name": "price",
+                "type": "number",
+                "minimum": 0,
+                "description": "The price.",
+                "example": 420
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "offers",
+              "description": "There is a coach.",
+              "set": {
+                "offered": "true",
+                "price": "answer.price"
+              }
+            },
+            {
+              "event": "hasNone",
+              "description": "There is none.",
+              "declined": true,
+              "set": {
+                "offered": "false",
+                "price": "0.0"
+              }
+            }
+          ],
+          "deadline": {
+            "after": "3d",
+            "event": "noAnswer",
+            "description": "No answer within three days.",
+            "set": {
+              "offered": "false",
+              "price": "0.0"
+            }
+          },
+          "next": {
+            "offers": "Note",
+            "hasNone": "Note",
+            "noAnswer": "Note"
+          }
+        },
+        {
+          "id": "Note",
+          "kind": "share",
+          "description": "Note the answer.",
+          "outcome": "It is known whether there is a coach.",
+          "src": "there is a coach",
+          "share": [
+            {
+              "fact": "coach",
+              "value": {
+                "offered": "vars.offered",
+                "price": "vars.price"
+              }
+            }
+          ],
+          "event": "isNoted",
+          "next": {
+            "isNoted": "answered"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "answered",
+          "description": "The answer is known.",
+          "src": "It offers one at a price, or has none"
+        },
+        {
+          "event": "over",
+          "description": "The trip was settled before.",
+          "src": "Whoever is first counts"
+        }
+      ]
+    }
+  ]
+}

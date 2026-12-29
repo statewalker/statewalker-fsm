@@ -39,6 +39,7 @@ import {
   sorted,
   THREADS,
 } from "./compiler/review.ts";
+import { weave } from "./compiler/weave.ts";
 
 /** This folder: formalize.mjs says where it is, as a bundle no longer knows. */
 const HERE = process.env.FORMALIZE3_DIR ?? fileURLToPath(new URL(".", import.meta.url));
@@ -211,7 +212,7 @@ function codeStates(opts: {
       if (code) return refused(out.split("\n").filter((l) => l.trim() && !/^model: \d+/.test(l)));
       // the checks have not run yet: only the questions are taken from what is found so far
       const compile = await readFile(at("logs/compile.json"), "utf8");
-      const found = findingsOf(spreadStops(m), { compile, strict: "", setup: "", summary: "" });
+      const found = findingsOf(spreadStops(weave(m).model), { compile, strict: "", setup: "", summary: "" });
       const { questions } = questionsOf(m, found);
       await write(call, "questions.json", `${JSON.stringify(questions, null, 2)}\n`);
       return { outputs: { problems: 0, questions: questions.length } };
@@ -233,7 +234,7 @@ function codeStates(opts: {
         );
       // the next round of the writer sees all that is found again
       await rm(at(".home/draft-light"), { force: true });
-      const found = findingsOf(spreadStops(m), readLogs(target));
+      const found = findingsOf(spreadStops(weave(m).model), readLogs(target));
       await write(call, "findings.txt", writerText(found));
       const count = (to: string) => found.filter((f) => f.to === to).length;
       const parts = await toReview(m, Number(call.inputs.reviews ?? 0) + 1);

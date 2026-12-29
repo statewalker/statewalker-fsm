@@ -11,6 +11,8 @@ export type Role = {
   tier?: string;
   effort?: string;
   assumed?: boolean;
+  /** Of a person: several people have this role, at most so many. */
+  many?: number;
   src: string;
   fake?: Fake;
   failure?: { event?: string; description: string; src?: string };
@@ -62,6 +64,65 @@ export type Cell = {
   /** The compiler's own: no part of the model, and no path checks its value. */
   own?: boolean;
 };
+/** One thing that is true of the whole run, seen by every storyline: a value, or a numbered list (weave.ts). */
+export type Fact = {
+  name: string;
+  description: string;
+  form: "value" | "list";
+  per?: string;
+  fields: Record<
+    string,
+    { type: string; description: string; enum?: string[]; required?: boolean }
+  >;
+  firstWins?: boolean;
+  writtenBy: string[];
+  concerns: string[];
+  tells?: Tell[];
+  untold?: { roles: string[]; why: string };
+  src: string;
+};
+/** One question about the facts, asked in the same words by every storyline that reacts. */
+export type Condition = { id: string; says: string; fact?: string; of?: string; when?: string };
+export type Reaction = {
+  on: string;
+  of?: string;
+  event: string;
+  description: string;
+  set?: Record<string, string>;
+  reason?: string;
+  to: string;
+};
+export type Tell = { role: string; who?: string; forEach?: string; when?: string; text: string };
+export type Shared = {
+  fact: string;
+  of?: string;
+  forEach?: string;
+  when?: string;
+  value: Record<string, string>;
+};
+export type Alongside = {
+  process: string;
+  forEach?: string;
+  itemKey?: string;
+  each?: string;
+  when?: string;
+  atMost?: number;
+  parameters?: Record<string, string>;
+};
+export type Door = {
+  id: string;
+  role: string;
+  who?: string;
+  about: string;
+  message: string;
+  fields: Field[];
+  shares: Shared[];
+  tells?: Tell[];
+  from?: string;
+  until?: string;
+  src: string;
+};
+export type Duty = { role: string; duty: string; step?: string; why?: string; src: string };
 /** What must hold when a stage is done, and the step (or its event) that proves it. */
 export type Criterion = { says: string; by: string; when?: string; src?: string };
 export type Phase = {
@@ -74,6 +135,12 @@ export type Phase = {
   tier?: string;
   effort?: string;
   src?: string;
+  /** Processes that live as long as the phase, and what all its waiting steps react to (weave.ts). */
+  alongside?: Alongside[];
+  reacts?: Reaction[];
+  /** The compiler's own: the cell that lists whom the phase starts; a phase that is never dissolved. */
+  starts?: string;
+  kept?: boolean;
 };
 export type End = {
   event: string;
@@ -81,6 +148,9 @@ export type End = {
   success?: boolean;
   src: string;
   outputs?: string[];
+  /** Who is told that it ended so, and who is not, and why. */
+  tells?: Tell[];
+  untold?: { roles: string[]; why: string };
 };
 export type Loop = {
   id: string;
@@ -143,7 +213,7 @@ export type Branch = {
 };
 export type Step = {
   id: string;
-  kind: "form" | "agent" | "decision" | "spawn" | "write" | "wait" | "call";
+  kind: "form" | "agent" | "decision" | "spawn" | "write" | "wait" | "call" | "share" | "tell";
   description: string;
   outcome: string;
   goal?: string;
@@ -176,6 +246,30 @@ export type Step = {
   /** What holds where the step ends with no accepted answer: engine event → cells to set, and the reason sent on. */
   failures?: Record<string, { set?: Record<string, string>; reason?: string }>;
   wait?: { after?: string; at?: string; event: string; description: string };
+  /** Which person of the role is asked (CEL), and why a form to somebody else may wait for ever. */
+  who?: string;
+  noLimit?: string;
+  /** Facts the step writes, what happens where somebody was first, and whom it tells (weave.ts). */
+  share?: Shared[];
+  lost?: { event: string; description: string; set?: Record<string, string> };
+  tell?: Tell[];
+  /** What it reacts to while it waits, and the conditions of its phase or process it leaves aside. */
+  reacts?: Reaction[];
+  ignores?: string[];
+  /** The compiler's own: the reactions as rules, a form that stays open, a step no finding is about. */
+  heard?: {
+    event: string;
+    description: string;
+    when: string;
+    set?: Record<string, string>;
+    binds?: Record<string, string>;
+    reason?: string;
+    on?: string;
+    /** Heard wherever the process stands, not at this step alone. */
+    life?: boolean;
+  }[];
+  open?: boolean;
+  own?: boolean;
   /** The cancel offered while the step waits: placed by `placeCancel`, never written in a model. */
   withdraw?: Cancel;
   /** A call of an outside system's operation by code (calls.ts writes it out). */
@@ -270,12 +364,28 @@ export type Process = {
     parameters?: Record<string, string>;
     src?: string;
   };
+  /** What every waiting step of the process reacts to (weave.ts). */
+  reacts?: Reaction[];
+  /** The compiler's own: a process it made, one written by hand, the handlers of composites. */
+  generated?: boolean;
+  fixed?: { chart: Json; manifest: Json; files: Record<string, string> };
+  handlers?: { state: string; spawns: string[]; code: string }[];
 };
 export type Note = { what: string; why: string; src?: string; finding?: string };
 export type Model = {
   title: string;
   roles: Role[];
   processes: Process[];
+  facts?: Fact[];
+  conditions?: Condition[];
+  doors?: Door[];
+  duties?: Duty[];
+  /** The compiler's own: who writes and who hears each fact, once written out (weave.ts). */
+  weave?: {
+    writers: Record<string, string[]>;
+    lead?: string;
+    beside: string[];
+  };
   questions?: Json[];
   answers?: Json[];
   departures?: Note[];
@@ -307,6 +417,7 @@ export type Edge = {
     | "write"
     | "wait"
     | "withdraw"
+    | "reaction"
     | "exhausted";
   /** The cells this event writes (set targets, an agent outcome's required outputs). */
   writes: string[];
@@ -434,6 +545,7 @@ function allMoves(p: Process, s: Step): Edge[] {
   } else if (s.kind === "wait" && s.wait) {
     add(s.wait.event, "wait", []);
   }
+  for (const h of s.heard ?? []) withLoops(h.event, "reaction", setTargets(h.set));
   if (s.withdraw) add(s.withdraw.event, "withdraw", []);
   return out;
 }
@@ -645,7 +757,7 @@ export function modelProblems(m: Model): string[] {
       }
       if (s.kind === "form") {
         const f = s.form!;
-        if (!(s.answers ?? []).some((a) => a.declined))
+        if (!s.open && !(s.answers ?? []).some((a) => a.declined))
           out.push(`${at(s.id)}: every form can be declined: give an answer with declined: true`);
         if (f.kind === "questions" && !(f.fields ?? []).length)
           out.push(`${at(s.id)}: a questions form needs fields`);
@@ -685,6 +797,10 @@ export function modelProblems(m: Model): string[] {
                   );
         }
       }
+      if (s.kind === "wait" && !s.wait && !s.heard?.length)
+        out.push(
+          `${at(s.id)}: a wait needs \`wait\` (a time) or \`reacts\` (what it waits to hear)`,
+        );
       if (s.kind === "wait" && s.wait) {
         if (!s.wait.after === !s.wait.at) out.push(`${at(s.id)}: a wait needs after or at`);
         if (s.wait.at && !known(s.wait.at))
@@ -1204,6 +1320,7 @@ export function normalizeEvents(p0: Process): { p: Process; renamed: string[] } 
       r(s.spawn?.missing);
       r(s.deadline);
       r(s.wait);
+      (s.heard ?? []).forEach(r);
       if (s.event === ev) s.event = to;
       for (const l of p.loops ?? [])
         if (l.step === s.id) {
