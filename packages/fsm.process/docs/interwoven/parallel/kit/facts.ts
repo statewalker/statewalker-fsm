@@ -29,13 +29,32 @@ export function first(...rules: [event: string, condition: Condition][]) {
   return Object.assign(trigger, { rules }); // for the table made by code
 }
 
-/** One change of one shared fact. `to` sees the fact as it is and gives the new one, or nothing to leave it: if somebody
+/** As `first`, for facts that are numbered in the order they were heard: a condition gives the number `n` of what it found,
+ *  and the lowest goes first; one without a number (a time that has come) goes last. `wait` holds the later ones back: it
+ *  can not be judged yet. The number is kept in the variable `seen`. */
+export function inOrder(...rules: [event: string, condition: Condition][]) {
+  const watch = [...new Set(["var:seen", ...rules.flatMap(([, c]) => c.watch)])];
+  const trigger = observe({ watch }, (d) => {
+    let best: { event: string; n: number; found: Any } | undefined;
+    for (const [event, c] of rules) {
+      const found = c.holds(d as View) as Any;
+      const n = found?.n ?? Number.MAX_VALUE;
+      if (found && (!best || n < best.n)) best = { event, n, found };
+    }
+    if (!best || best.found.wait) return;
+    const { n, ...assign } = best.found;
+    return { event: best.event, assign: n === undefined ? assign : { ...assign, seen: n } };
+  });
+  return Object.assign(trigger, { rules });
+}
+
+/** One change of one shared fact. `to` sees the fact (and all of its file) as it is and gives the new one, or nothing to leave it: if somebody
  *  wrote in between, it is asked again, so the first of two decisions wins. */
-export async function change(ctx: Any, file: string, id: string, to: (old: Any) => Any) {
+export async function change(ctx: Any, file: string, id: string, to: (old: Any, all: Any) => Any) {
   for (;;) {
     const at = await ctx.shared.read(`${file}.json`);
     const all = JSON.parse(at?.content ?? "{}");
-    const next = to(all[id]);
+    const next = to(all[id], all);
     if (next === undefined || JSON.stringify(next) === JSON.stringify(all[id])) return;
     try {
       await ctx.shared.write(`${file}.json`, JSON.stringify({ ...all, [id]: next }), {
@@ -67,14 +86,14 @@ export const allAnswered = (...names: string[]): Condition => ({
 
 /** The parent's ear: takes the outside events one after the other, writes each down as a fact, starts the children it
  *  brings. `note` must be harmless when done twice. */
-export async function listen(ctx: Any, note: (e: Any, n: number) => Promise<void>, children: (e: Any) => [string, Any][]) {
+export async function listen(ctx: Any, note: (e: Any, n: number) => Promise<void>, children: (e: Any, n: number) => [string, Any][]) {
   let last: string | undefined;
   for (let n = 1; ; n++) {
     const { payload: e } = await ctx.step.waitForEvent(`event ${n}`, { type: "event", timeout: "3650 days" });
     if (e.id === last) continue; // delivered again after a stop
     last = e.id;
     await ctx.step.do(`note ${n}`, async () => void (await note(e, n)));
-    for (const [process, parameters] of children(e))
+    for (const [process, parameters] of children(e, n))
       ctx.spawn(`${process}-${Object.values(parameters).join("-")}`.replace(/[^\w.-]/g, "-"), { process, parameters });
   }
 }
