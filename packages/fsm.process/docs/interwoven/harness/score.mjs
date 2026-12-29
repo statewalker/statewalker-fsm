@@ -59,6 +59,9 @@ function settled(c, r) {
   }
   return r.faults.every((f) => ["missing", "late"].includes(f.fault) && twice.has(f.key));
 }
+/** The result as JSON, each wrong case on one line. */
+const asText = ({ wrong, ...s }) =>
+  `${JSON.stringify(s, null, 1).slice(0, -2)},\n "wrong": [\n${wrong.map((r) => JSON.stringify(r)).join(",\n")}\n ]\n}\n`;
 export async function scoreAll(process, folder, from, n, changed) {
   const p = await load(process);
   const rules = changed ? p.CHANGED : undefined;
@@ -145,7 +148,7 @@ if (process.argv[1] === import.meta.filename) {
   const name = `${proc}-${basename(resolve(folder))}${changed ? "-changed" : from === "1001" ? "" : `-${from}`}`;
   writeFileSync(
     join(out, `${name}.json`),
-    JSON.stringify({ ...s, wrong: rows.filter((r) => !r.right) }, null, 1),
+    asText({ ...s, wrong: rows.filter((r) => !r.right) }),
   );
   console.log(name, JSON.stringify({ ...s, kinds: undefined }));
   if (process.env.KINDS) console.log(s.kinds);

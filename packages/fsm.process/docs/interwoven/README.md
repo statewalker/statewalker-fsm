@@ -173,9 +173,9 @@ The key was mine, and three sentences of the assembly can be read in two ways. A
 
 - The same person casts twice in one vote and is refused twice: is the hall told twice?
 - A motion is withdrawn *before* the invitation: may a supporter still take it over?
-- A letter vote comes while its motion is withdrawn: is it refused? All makers said yes; I had said no.
+- A letter vote comes while its motion is withdrawn: is it refused? The normal-tier makers all said yes; I had said no.
 
-C's plan had listed the first two among its 21 open questions for the owner. The other makers listed some choices of this kind at the end of their work as well, but fewer. Asking the owner is worth more than any of the forms.
+C's plan had listed the first two among its 21 open questions for the owner. The other makers listed some choices of this kind at the end of their work as well. An owner could have settled all three in a minute.
 
 In the checkout, some of my first cases went beyond the text. They were corrected for all designs before others were scored; part 1 shows the results on the first key too. `MEASURES.md` lists every change, with the time and the first results.
 
