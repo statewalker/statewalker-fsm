@@ -1,0 +1,97 @@
+{
+  "round": 1,
+  "part": "results",
+  "fix": [
+    {
+      "severity": "high",
+      "simple": true,
+      "where": "Dispute/Award",
+      "text": "The award notices are written as \"Award \" + string(\"\"), so neither owner nor neighbour is ever told the award's number. Both appeal doors require that number and write nothing, not even a reply, when it does not match, so an owner who guesses wrong believes they appealed while the award becomes final after 14 days.",
+      "source": "You can appeal against an award at a county court within 14 days of receiving it.",
+      "fix": "Put the award's number (the one `awards` will give it) into both award notices."
+    },
+    {
+      "severity": "high",
+      "simple": false,
+      "where": "Works/BeginBuilding",
+      "text": "Only 3 Counter, 3 Agreement, 4 Damage and 4 Dispute slots are started, and each handles one entry. A 5th damage report or dispute, or a 4th counter notice, is never handled, so DamageOpen or CountersOpen waits on it for ever or until the notice lapses. A 4th proposed agreement, which TellUnsigned invites, never reaches the neighbour and the owner is not told.",
+      "source": "fix or pay for any damage that is caused",
+      "fix": "Start a handler for every entry as it arrives, for example by having each slot take the next entry when it finishes, with no fixed count."
+    },
+    {
+      "severity": "high",
+      "simple": false,
+      "where": "DoorOwnerAppeals/Pass",
+      "text": "Both appeal doors stay open until the run closes and record any appeal against any existing award, however old. An appeal made after the 14 days, or after the award was settled, tells both sides \"Nothing starts until the county court has decided\" or \"It is not final\", but no state reads it: no court is asked and the work starts.",
+      "source": "You can appeal against an award at a county court within 14 days of receiving it.",
+      "fix": "Accept an appeal only while the award's appeal window is open (and it is the latest award of its dispute), and otherwise tell the sender it was not lodged and why."
+    },
+    {
+      "severity": "high",
+      "simple": false,
+      "where": "Agreement/Sign",
+      "text": "Once a neighbour has consented, a proposal the owner then signs (for example for an earlier start) hits `overtaken` at once. The neighbour is never asked and the owner is told nothing, so a written agreement to start earlier cannot be made after consent.",
+      "source": "They wait for the start date in the notice unless the neighbour agrees in writing to an earlier one.",
+      "fix": "Let an agreement still be put to a neighbour who is settled by consent and amend the settled terms and start day, and tell the owner whenever a proposal is dropped."
+    },
+    {
+      "severity": "low",
+      "simple": true,
+      "where": "Works/Building",
+      "text": "When the notice lapses, `hasLapsed` or `ranOut` goes back to Notifying without telling any neighbour or surveyor. Neighbours who consented or received an award are not told it no longer holds, and surveyors with open tasks are simply dropped, until and unless a new notice is given.",
+      "source": "",
+      "fix": "Write notices to the neighbours and appointed surveyors that the notice has lapsed before asking the owner for a new one."
+    }
+  ],
+  "open": [
+    {
+      "severity": "medium",
+      "simple": false,
+      "where": "DoorProposeAgreement/Pass",
+      "text": "The neighbour's name is free text. A proposal whose name does not match exactly is written to `proposals`, filtered out by Agreement/Asleep, and nobody is told. An appeal by a neighbour whose typed name differs from the award's name is likewise silently discarded by DoorNeighbourAppeals/Pass, and a counter notice under a differing name is left out of that neighbour's settlement.",
+      "source": "Any agreement you reach should be in writing.",
+      "fix": "Restrict the name to the listed neighbours, or tell the sender at once that nothing was recorded."
+    },
+    {
+      "severity": "medium",
+      "simple": false,
+      "where": "Dispute/Draft",
+      "text": "The messages of the surveyors, the court, OwnerAppoints and Agreement/Sign list every counter notice of the neighbour as additional works, including one Counter/TellLate told both does not count, and they never say whether the owner consented. A surveyor, told the award covers additional works, can then award late works, or reopen ones already agreed.",
+      "source": "A counter notice must be served within a month of the first notice.",
+      "fix": "List only counter notices served in time, each with the owner's answer from `additions`."
+    },
+    {
+      "severity": "medium",
+      "simple": false,
+      "where": "Counter/OwnerAnswers",
+      "text": "Counter does not watch whether the neighbour gets settled, or an award written, while the owner's answer is open or before the counter notice arrives in the appeal window. A refusal or silence then tells the neighbour \"surveyors will settle them\" although no surveyor or state will take the works up again, and the award or agreement stands without them.",
+      "source": "serve a counter notice requesting additional works be done at the same time",
+      "fix": "Have Counter and the Dispute react to each other: send a contested counter notice back into an award not yet final, or tell both truthfully that the works are not covered."
+    },
+    {
+      "severity": "medium",
+      "simple": false,
+      "where": "Dispute/Court",
+      "text": "If the county court declines the task, the event is `upholds` with courtVerdict \"unanswered\", which nothing reads. The award goes to Final and both are told it is settled by award, although the appeal was never decided, and the work may start.",
+      "source": "You can appeal against an award at a county court within 14 days of receiving it.",
+      "fix": "Keep the appeal open (ask the court again) when it gives no decision, and tell both owners."
+    },
+    {
+      "severity": "medium",
+      "simple": false,
+      "where": "Dispute/Appealing",
+      "text": "When the court cancels an award, the dispute goes straight back to Awarding and only the first surveyor sees the reason. Neither the owner nor the neighbour is told that the award they received is cancelled; their last word is the award and the appeal.",
+      "source": "You can appeal against an award at a county court within 14 days of receiving it.",
+      "fix": "On `cancels`, write notices to both owners with the court's reasons before returning to Awarding."
+    },
+    {
+      "severity": "medium",
+      "simple": false,
+      "where": "Dispute/Decide",
+      "text": "The award's start day is kept apart from its terms and is not shown to the second or third surveyor or the court. If the third surveyor leaves the optional start day empty, workDay is reset to the notice's day, so a later start the first surveyor set is lost without anyone seeing it, and the work may start early.",
+      "source": "how and when it will be carried out",
+      "fix": "Show the drafted start day to the checker, third surveyor, court and both owners, and keep it (vars.workDay) when Decide gives none."
+    }
+  ],
+  "unfounded": []
+}
