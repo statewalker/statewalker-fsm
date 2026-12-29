@@ -5,7 +5,7 @@ import { playCase } from "./host.mjs";
 import { facts, scripts } from "./runtimes.mjs";
 import { stage } from "./stage.mjs";
 
-const play = () => ({ "mail.send": () => ({ ok: true }) });
+export const play = () => ({ "mail.send": () => ({ ok: true }) });
 const D = 864e5;
 const day = (n) => n * D;
 const mail = (call, kind, loan) => call("mail.send", { kind, loan }, `${kind}:${loan}`);
@@ -56,7 +56,7 @@ const Dd = {
         })),
   ],
 };
-const P = {
+export const P = {
   roles: [{ id: "vera", kind: "person", goal: "g", behaviour: "b" }],
   storylines: {
     loan: {
@@ -103,7 +103,7 @@ const P = {
   },
 };
 const cast = ({ event }) => ({ loan: event.payload.loan ?? event.payload.id });
-const C = {
+export const C = {
   Asked: {
     cast,
     play: async ({ on, call }) =>
@@ -126,7 +126,7 @@ const C = {
     },
   },
 };
-const events = [
+export const events = [
   { at: 0, type: "loan.asked", payload: { loan: "x" } },
   { at: 1000, type: "loan.asked", payload: { loan: "y" } },
   { at: day(1), type: "loan.allowed", payload: { loan: "y" } },
