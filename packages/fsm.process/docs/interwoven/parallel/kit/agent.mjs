@@ -1,4 +1,5 @@
 // agent.mjs change <process> | make <process> <n>: a fresh maker in a folder of its own, without keys, cases or other designs.
+// STRICT=1 adds GUIDE-strict.md, which demands the form.
 // TIERS="small=…,normal=…" says which model a tier is, WORK is a folder outside the checkout. Each call is a line of cost.jsonl.
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -57,7 +58,7 @@ function folder(proc, dir, { changed, program }) {
     .replace(/Everything must be plain JavaScript[^\n]*/, "")
     .replace("- When a system is busy, or its answer is lost, `call` throws. Do not catch that: the host tries again by itself, after 10 seconds, 20 seconds, 40 seconds and so on.", "- When a system is busy, or its answer is lost, the host tries again by itself, after 10 seconds, 20 seconds, 40 seconds and so on. Your program only sees that the answer has not come yet; other events may come meanwhile.");
   if (proc === "assembly") common = common.replace("may be reported twice, late, or in another order than it happened.", "may be reported twice, or late.");
-  writeFileSync(join(dir, "KIT.md"), `${common}\n${readFileSync(join(here, "GUIDE.md"), "utf8")}`);
+  writeFileSync(join(dir, "KIT.md"), `${common}\n${readFileSync(join(here, "GUIDE.md"), "utf8")}${process.env.STRICT ? readFileSync(join(here, "GUIDE-strict.md"), "utf8") : ""}`);
   cpSync(join(P, "examples"), join(dir, "examples"), { recursive: true });
   copyFileSync(join(import.meta.dirname, "facts.ts"), join(dir, "facts.ts"));
   cpSync(join(here, "example"), join(dir, "example"), { recursive: true });

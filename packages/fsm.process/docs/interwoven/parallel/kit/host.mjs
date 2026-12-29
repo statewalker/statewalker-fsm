@@ -50,7 +50,7 @@ export const runtime = (bundles, root, files = new MemFilesApi(), id) => async (
     };
     engine = createEngine({
       runStore: store, clock, loader: importLoader(async (h) => byHash.get(h)), policy: singleUserPolicy(actor),
-      extensions: [history.extension], jobs: { call }, hotSet: process.env.HOT === "1", limits: { concurrency: 100_000, spawnsPerState: 100_000 },
+      extensions: [history.extension], jobs: { call }, hotSet: process.env.HOT === "1", ...(process.env.HOT === "defaults" ? { hotSet: undefined } : { limits: { concurrency: 100_000, spawnsPerState: 100_000 } }),
     });
   }
   /** Until nothing moves: the engine has no word for "this event is done with". */
