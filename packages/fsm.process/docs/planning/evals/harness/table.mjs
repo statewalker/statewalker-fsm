@@ -44,9 +44,7 @@ for (const s of sides) {
 
 console.log("\nNot right:");
 for (const r of rows.filter((x) => !x.right))
-  console.log(
-    `- ${r.side} ${r.prompt} ${r.n}: ${r.held}, ${r.broken.join("; ")} (end: ${r.end})`,
-  );
+  console.log(`- ${r.side} ${r.prompt} ${r.n}: ${r.held}, ${r.broken.join("; ")} (end: ${r.end})`);
 
 const tune = rows.filter((r) => r.measurements);
 if (tune.length) {

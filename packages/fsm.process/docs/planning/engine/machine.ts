@@ -395,6 +395,7 @@ async function look(): Promise<string> {
   for (const [k, val] of Object.entries(root.variables ?? {}))
     lines.push(`- ${k}: ${typeof val === "string" ? val : JSON.stringify(val)}`);
   for (const i of s.instances)
-    if (i.instance !== "root") lines.push(`- part ${i.instance}: ${i.status} ${i.variables?.goal ?? ""}`);
+    if (i.instance !== "root")
+      lines.push(`- part ${i.instance}: ${i.status} ${i.variables?.goal ?? ""}`);
   return lines.join("\n");
 }
