@@ -3,8 +3,8 @@
 // An ended child keeps only its snapshot. The root stays.
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
-import { setup, user } from "../../src/conformance/index.ts";
-import { filesRunStore } from "../../src/core/index.ts";
+import { readEntries, setup, user } from "../../src/conformance/index.ts";
+import { filesRunStore, type RunStore } from "../../src/core/index.ts";
 import { nodeBundler } from "../../src/node/index.ts";
 
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
@@ -143,6 +143,81 @@ describe("hot set", () => {
       ["root.1", "completed"],
       ["root.2", "completed"],
     ]);
+  });
+
+  /**
+   * `Parent` spawns one child whose `Ask` waits for its job and ends with `poked` on the job's end.
+   * The store holds the write of the job's end until `release`: a slow store.
+   */
+  async function jobEndHeld() {
+    const files = library(
+      1,
+      `export function Ask(ctx: any) {\n  ctx.job("j", { kind: "call", input: {} });\n}\n`,
+    );
+    files["Asker/triggers/ask.ts"] = [
+      `import { observe } from "@statewalker/fsm.process/triggers";`,
+      `export const Ask = observe({ watch: ["job:j"] }, (d) => {`,
+      `  const status = (d.get("job:j") as any)?.status;`,
+      `  return status === "done" ? "poked" : undefined;`,
+      `});`,
+      ``,
+    ].join("\n");
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reached = () => {};
+    const writing = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const held = async (path: string, content: Uint8Array[]) => {
+      if (!path.includes("root.1/jobs/")) return;
+      const text = content.map((chunk) => new TextDecoder().decode(chunk)).join("");
+      if (JSON.parse(text).status !== "done") return;
+      reached();
+      await released;
+    };
+    const slow = (store: RunStore): RunStore => ({
+      ...store,
+      files: new Proxy(store.files, {
+        get(target, name) {
+          const value = Reflect.get(target, name, target);
+          if (typeof value !== "function") return value;
+          if (name !== "write") return value.bind(target);
+          return async (path: string, content: Uint8Array[], ...rest: unknown[]) => {
+            await held(path, content);
+            return value.call(target, path, content, ...rest);
+          };
+        },
+      }),
+    });
+    const s = await setup(host, files, {
+      jobs: { call: { run: async () => ({ ok: true }) } },
+      store: slow,
+    });
+    const handle = await s.engine.start({
+      process: s.hashes.get("Parent") as string,
+      actor: user,
+      runId: "r1",
+    });
+    return { ...s, handle, writing, release };
+  }
+
+  it("never parks a child while the end of its job is being stored", async () => {
+    // The job's record says `done` in memory, its trigger is not told yet: a child parked in
+    // between went on twice, and its next spawn failed "out of the hot set" (statewalker-fsm#535).
+    const s = await jobEndHeld();
+    await s.writing;
+    // The rest of the start (the parent's own commit, the first evaluations) comes to rest.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Asking whether the run rests parks what may leave the hot set.
+    expect(s.engine.rests("r1")).toBe(false);
+    expect(s.engine.held("r1")).toEqual(["root", "root.1"]);
+    s.release();
+    expect((await s.handle.finished).event).toBe("joined");
+    await s.history.settled("r1");
+    const steps = (await readEntries(s.history, "r1", "root.1")).filter((e) => e.type === "step");
+    expect(steps.map((e) => e.event)).toEqual(["", "poked"]);
   });
 
   it("keeps every instance with the hot set off", async () => {

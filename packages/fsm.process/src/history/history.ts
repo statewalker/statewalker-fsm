@@ -2168,7 +2168,12 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         watchers.get(run)?.delete(woken);
         return;
       }
+      // The engine's work may end with no event of the run (the end of a job nobody watches, whose
+      // record the store refused): while it is at work, look again soon.
+      const again = engine.isBusy(run) ? setTimeout(woken, 10) : undefined;
       await next;
+      clearTimeout(again);
+      watchers.get(run)?.delete(woken);
       offHeld?.();
     }
   }
