@@ -146,10 +146,7 @@ if (process.argv[1] === import.meta.filename) {
   const out = join(import.meta.dirname, "../results");
   mkdirSync(out, { recursive: true });
   const name = `${proc}-${basename(resolve(folder))}${changed ? "-changed" : from === "1001" ? "" : `-${from}`}`;
-  writeFileSync(
-    join(out, `${name}.json`),
-    asText({ ...s, wrong: rows.filter((r) => !r.right) }),
-  );
+  writeFileSync(join(out, `${name}.json`), asText({ ...s, wrong: rows.filter((r) => !r.right) }));
   console.log(name, JSON.stringify({ ...s, kinds: undefined }));
   if (process.env.KINDS) console.log(s.kinds);
 }
