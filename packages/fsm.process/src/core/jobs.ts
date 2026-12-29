@@ -321,8 +321,11 @@ export class Jobs {
       // Told even when its record cannot be stored (statewalker-fsm#216): a store error must not
       // leave the instance waiting for an outcome it already has. A reload recovers the job by
       // its policy from what was stored.
-      this.changed(r.key);
-      this.startingCount--;
+      try {
+        this.changed(r.key);
+      } finally {
+        this.startingCount--;
+      }
     }
   }
 

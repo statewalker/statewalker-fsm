@@ -12,6 +12,7 @@ import {
   type FileCeilings,
   filesRunStore,
   importLoader,
+  type JobExecutor,
   type ManualClock,
   manualClock,
   type RunStore,
@@ -57,6 +58,7 @@ export type EngineSetup = {
   uploadCheck?: UploadCheck;
   fileCeilings?: FileCeilings;
   limits?: EngineLimits;
+  jobs?: Record<string, JobExecutor>;
 };
 
 /** Builds the library, then an engine over it; records its steps and dropped proposals. */
@@ -78,6 +80,7 @@ export async function engineFor(files: Record<string, string>, setup: EngineSetu
       uploadCheck: setup.uploadCheck,
       fileCeilings: setup.fileCeilings,
       ...(setup.limits ? { limits: setup.limits } : {}),
+      ...(setup.jobs ? { jobs: setup.jobs } : {}),
     });
     const steps: EngineEvents["step"][] = [];
     const dropped: EngineEvents["proposal.dropped"][] = [];

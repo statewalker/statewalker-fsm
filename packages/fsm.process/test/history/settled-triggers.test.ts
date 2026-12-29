@@ -104,6 +104,64 @@ describe("history.settled with declared triggers", () => {
     expect(r).toBe("settled");
   });
 
+  it("resolves when the end of a job nobody watches cannot be stored", async () => {
+    // The end counts as work until it is dealt with, and nothing of the run is said afterwards.
+    const mem = new MemFilesApi();
+    let reached = () => {};
+    const writing = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const refusing = new Proxy(mem, {
+      get(t: any, k) {
+        const v = t[k];
+        if (typeof v !== "function") return v;
+        if (k !== "write") return v.bind(t);
+        return async (path: string, content: Uint8Array[], ...rest: unknown[]) => {
+          const text = path.includes("/jobs/")
+            ? content.map((c) => new TextDecoder().decode(c)).join("")
+            : "{}";
+          if (JSON.parse(text).status === "done") {
+            reached();
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            throw new Error("the store refuses");
+          }
+          return v.call(t, path, content, ...rest);
+        };
+      },
+    });
+    let history: History | undefined;
+    const { engine, hash } = await engineFor(
+      library(
+        [
+          st("Work", {
+            events: { done: "D." },
+            outputs: { files: [{ path: "n.txt", required: false }] },
+          }),
+        ],
+        [
+          ["", "*", "Work"],
+          ["Work", "done", ""],
+        ],
+        {
+          "handlers/main/work.ts":
+            "export function Work(ctx: any) { ctx.job('j', { kind: 'call', input: {} }); }\n",
+          "triggers/t.ts": "export const Work = { watch: [], observe: () => undefined };\n",
+        },
+      ),
+      {
+        runStore: filesRunStore(refusing as any),
+        jobs: { call: { run: async () => ({ ok: true }) } },
+        extensions: (s) => {
+          history = createHistory(s, { vcs: webrunVcs({ reflog: false }) });
+          return [history.extension];
+        },
+      },
+    );
+    await engine.start({ process: hash, actor: user, runId: "r1" });
+    await writing;
+    expect(await race(history!.settled("r1"))).toBe("settled");
+  });
+
   it("B: parent does not handle cancel; child handles it into a waiting leaf", async () => {
     const files = {
       "Par/process.json": json({ name: "Par", version: 1, description: "P." }),
