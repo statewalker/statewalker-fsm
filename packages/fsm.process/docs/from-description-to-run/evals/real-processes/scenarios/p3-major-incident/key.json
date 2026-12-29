@@ -1,0 +1,928 @@
+{
+ "participants": [
+  {
+   "id": "responder",
+   "name": "Person who joins to take part",
+   "does": "Joins the call and the chat, comments on the problem, pages the IC if none is on the call, follows the IC's instructions."
+  },
+  {
+   "id": "observer",
+   "name": "Observer",
+   "does": "Joins the call or the chat only to follow along."
+  },
+  {
+   "id": "proxy",
+   "name": "Dedicated proxy on the call",
+   "does": "Is on the call for a participant who cannot join it."
+  },
+  {
+   "id": "ic",
+   "name": "Incident Commander (IC); the primary IC when paged",
+   "does": "Leads the response, names deputy and scribe, delegates investigation and repair, decides on repairs and on public announcements, declares the incident over."
+  },
+  {
+   "id": "backup_ic",
+   "name": "Backup IC",
+   "does": "Is paged at the same time as the primary IC. Usually becomes the Deputy."
+  },
+  {
+   "id": "deputy",
+   "name": "Deputy",
+   "does": "Supports the IC, monitors the status, tells the IC when the severity rises."
+  },
+  {
+   "id": "scribe",
+   "name": "Scribe",
+   "does": "Documents roles, significant actions, findings and follow-ups in Slack. Starts the status monitoring bot."
+  },
+  {
+   "id": "sme",
+   "name": "Subject matter experts (SMEs), with a primary SME for a service",
+   "does": "Investigate, announce findings and suggestions to the IC, carry out repairs when told to. The primary SME also filters the discussion of non-SMEs of the service."
+  },
+  {
+   "id": "service_owner",
+   "name": "Service owners",
+   "does": "Give the IC their knowledge when the IC confers with them."
+  },
+  {
+   "id": "customer_liaison",
+   "name": "Customer Liaison",
+   "does": "Stands by, posts public messages as the IC instructs, wraps up the incident publicly."
+  },
+  {
+   "id": "internal_liaison",
+   "name": "Internal Liaison",
+   "does": "Pages more people as the IC directs, notifies internal stakeholders, updates the executive team."
+  },
+  {
+   "id": "extra_responder",
+   "name": "Additional internal responders",
+   "does": "Are paged by the Internal Liaison when the IC directs it, to help with the incident."
+  },
+  {
+   "id": "stakeholders",
+   "name": "Internal stakeholders (\"SEV-1 Stakeholders\", \"SEV-2 Stakeholders\")",
+   "does": "Are notified as subscribers to the PagerDuty incident."
+  },
+  {
+   "id": "exec_team",
+   "name": "Executive team",
+   "does": "Receives a short status summary in Slack roughly every 30 minutes."
+  },
+  {
+   "id": "public",
+   "name": "Customers and the public",
+   "does": "Receive the status page updates and the posts."
+  },
+  {
+   "id": "room",
+   "name": "Everyone on the call and in the Slack chat",
+   "does": "Hears the announcements and reads the notes and the status reports."
+  }
+ ],
+ "interactions": [
+  {
+   "id": "i1",
+   "from": "responder",
+   "to": [
+    "ic",
+    "backup_ic"
+   ],
+   "sends": "A page with `!ic page` in Slack, only when no IC is on the call.",
+   "receiverDoes": "The primary and the backup IC are paged at once, so that an IC comes to the call.",
+   "whoWaits": "Everybody who needs the IC's instructions, until an IC is on the call. The text sets no limit.",
+   "required": true,
+   "src": "Manually page them via Slack, with `!ic page` in Slack. This will page the primary and backup IC's at the same time."
+  },
+  {
+   "id": "i2",
+   "from": "responder",
+   "to": [
+    "proxy"
+   ],
+   "sends": "The request to stand in on the call, only when the participant cannot join the call.",
+   "receiverDoes": "Is on the call for that participant, who stays in the chat.",
+   "whoWaits": "The participant who cannot join the call, until they have a proxy there.",
+   "required": true,
+   "src": "If you can't join the call for some reason, you should have a dedicated proxy for the call."
+  },
+  {
+   "id": "i3",
+   "from": "responder",
+   "to": [
+    "room"
+   ],
+   "sends": "Comments they feel are appropriate, relevant to the problem at hand.",
+   "receiverDoes": "Takes them into account.",
+   "whoWaits": "nobody",
+   "required": false,
+   "src": "Follow along with the call/chat and add any comments you feel are appropriate, but keep the discussion relevant to the problem at hand."
+  },
+  {
+   "id": "i4",
+   "from": "responder",
+   "to": [
+    "sme"
+   ],
+   "sends": "What a non-SME wants to discuss, given to the primary SME for their service.",
+   "receiverDoes": "Filters it, so that not too many people discuss at once.",
+   "whoWaits": "nobody",
+   "required": true,
+   "src": "If you are not an SME, try to filter any discussion through the primary SME for your service."
+  },
+  {
+   "id": "i5",
+   "from": "ic",
+   "to": [
+    "room",
+    "deputy",
+    "scribe"
+   ],
+   "sends": "The announcement, on the call and in Slack, that they are the IC, and who is deputy and who is scribe.",
+   "receiverDoes": "Everyone knows who leads. The deputy and the scribe take up their steps.",
+   "whoWaits": "The deputy and the scribe, until they are designated.",
+   "required": true,
+   "src": "Announce on the call and in Slack that you are the incident commander, who you have designated as deputy (usually the backup IC), and scribe."
+  },
+  {
+   "id": "i6",
+   "from": "scribe",
+   "to": [
+    "room"
+   ],
+   "sends": "A Slack note with who is IC, Deputy and Scribe, if not already done.",
+   "receiverDoes": "Reads who holds which role.",
+   "whoWaits": "nobody",
+   "required": true,
+   "src": "Update the Slack room with who the IC is, who the Deputy is, and that you're the scribe (if not already done)."
+  },
+  {
+   "id": "i7",
+   "from": "scribe",
+   "to": [
+    "room"
+   ],
+   "sends": "The current status, through the status monitoring bot the scribe starts. With `!status stalk` it reports every 30 seconds.",
+   "receiverDoes": "Sees the current state without needing to ask.",
+   "whoWaits": "nobody",
+   "required": true,
+   "src": "Start our status monitoring bot so that all responders can see the current state without needing to ask."
+  },
+  {
+   "id": "i8",
+   "from": "ic",
+   "to": [
+    "sme"
+   ],
+   "sends": "The task to investigate the cause (recent deployment, spike in traffic, etc.).",
+   "receiverDoes": "Analyzes the graphs or logs at their disposal and reports to the IC.",
+   "whoWaits": "nobody; investigating is the experts' own first step too",
+   "required": true,
+   "src": "Identify if there is an obvious cause to the incident (recent deployment, spike in traffic, etc.), delegate investigation to relevant experts,"
+  },
+  {
+   "id": "i9",
+   "from": "sme",
+   "to": [
+    "ic"
+   ],
+   "sends": "All findings, and confirmation of the cause if they have it.",
+   "receiverDoes": "Uses them to decide how to proceed.",
+   "whoWaits": "The IC, for a confirmed cause. The IC may proceed without one.",
+   "required": true,
+   "src": "Investigate the incident by analyzing any graphs or logs at your disposal. Announce all findings to the incident commander."
+  },
+  {
+   "id": "i10",
+   "from": "sme",
+   "to": [
+    "ic"
+   ],
+   "sends": "When unsure of the cause: that they are investigating, and regular updates.",
+   "receiverDoes": "Knows the work goes on, and decides how to proceed while the cause is not known.",
+   "whoWaits": "nobody; the IC may decide without a known cause",
+   "required": true,
+   "src": "If you are unsure of the cause, that is fine. Simply state that you are investigating and provide regular updates to the IC."
+  },
+  {
+   "id": "i11",
+   "from": "ic",
+   "to": [
+    "service_owner"
+   ],
+   "sends": "Questions about the service, to help decide.",
+   "receiverDoes": "Gives the IC their knowledge.",
+   "whoWaits": "nobody",
+   "required": true,
+   "src": "Confer with service owners and use their knowledge to help you."
+  },
+  {
+   "id": "i12",
+   "from": "service_owner",
+   "to": [
+    "ic"
+   ],
+   "sends": "Their knowledge of the service, as the reply.",
+   "receiverDoes": "Uses it to decide how to proceed.",
+   "whoWaits": "The IC, as long as they choose to. The text sets no limit.",
+   "required": true,
+   "src": "Confer with service owners and use their knowledge to help you."
+  },
+  {
+   "id": "i13",
+   "from": "sme",
+   "to": [
+    "ic"
+   ],
+   "sends": "All suggestions for resolution.",
+   "receiverDoes": "Decides how to proceed: takes the suggestion or does not.",
+   "whoWaits": "The expert, who takes no action until told to. The text sets no limit.",
+   "required": true,
+   "src": "Announce all suggestions for resolution to the Incident Commander, it is their decision on how to proceed, do not follow any actions unless told to do so!"
+  },
+  {
+   "id": "i14",
+   "from": "ic",
+   "to": [
+    "sme"
+   ],
+   "sends": "The instruction to carry out an investigation or repair action (roll back, rolling restart, check throttling, gather forensic data, etc.).",
+   "receiverDoes": "Carries the action out and follows through on it.",
+   "whoWaits": "The expert, who may not act before it.",
+   "required": true,
+   "src": "Identify investigation & repair actions (roll back, rate-limit services, etc) and delegate actions to relevant service experts."
+  },
+  {
+   "id": "i15",
+   "from": "deputy",
+   "to": [
+    "ic"
+   ],
+   "sends": "Notice that the incident has escalated in severity level, if and when it does.",
+   "receiverDoes": "Decides whether to announce publicly and instructs the Customer Liaison.",
+   "whoWaits": "nobody",
+   "required": true,
+   "src": "Monitor the status of the incident, and notify the IC if/when the incident escalates in severity level."
+  },
+  {
+   "id": "i16",
+   "from": "ic",
+   "to": [
+    "customer_liaison"
+   ],
+   "sends": "The instruction that follows from the decision whether to announce publicly.",
+   "receiverDoes": "Posts publicly, or stays on stand-by.",
+   "whoWaits": "The Customer Liaison, on stand-by until instructed.",
+   "required": true,
+   "src": "Listen for prompts from your Deputy regarding severity escalations, decide whether we need to announce publicly, and instruct Customer Liaison accordingly."
+  },
+  {
+   "id": "i17",
+   "from": "customer_liaison",
+   "to": [
+    "public"
+   ],
+   "sends": "Status page updates and posts from the various accounts, when the IC has decided to announce.",
+   "receiverDoes": "Reads about the incident.",
+   "whoWaits": "nobody",
+   "required": true,
+   "src": "You will typically be required to update the status page and to send posts from our various accounts at certain times during the call."
+  },
+  {
+   "id": "i18",
+   "from": "ic",
+   "to": [
+    "internal_liaison"
+   ],
+   "sends": "The direction to page other people, when more are needed.",
+   "receiverDoes": "Pages them.",
+   "whoWaits": "The Internal Liaison, who pages as directed by the IC.",
+   "required": true,
+   "src": "Be prepared to page other people as directed by the Incident Commander."
+  },
+  {
+   "id": "i19",
+   "from": "internal_liaison",
+   "to": [
+    "extra_responder"
+   ],
+   "sends": "The page to join the response.",
+   "receiverDoes": "Is mobilized to help with the incident.",
+   "whoWaits": "Whoever needs the additional person, until they come. The text sets no limit.",
+   "required": true,
+   "src": "You are there to provide updates to internal stakeholders and to mobilize additional internal responders as necessary."
+  },
+  {
+   "id": "i20",
+   "from": "internal_liaison",
+   "to": [
+    "stakeholders"
+   ],
+   "sends": "Notice of the incident as necessary, by adding them as subscribers to the PagerDuty incident.",
+   "receiverDoes": "Is informed about the incident.",
+   "whoWaits": "nobody",
+   "required": true,
+   "src": "Notify internal stakeholders as necessary, adding subscribers to the PagerDuty incident."
+  },
+  {
+   "id": "i21",
+   "from": "internal_liaison",
+   "to": [
+    "exec_team"
+   ],
+   "sends": "A short executive summary of the current status, in Slack, with `@here`, roughly every 30 minutes.",
+   "receiverDoes": "Reads it.",
+   "whoWaits": "nobody",
+   "required": true,
+   "src": "Provide regular status updates in Slack (roughly every 30mins) to the executive team, giving an executive summary of the current status. Keep it short and to the point, and use `@here`."
+  },
+  {
+   "id": "i22",
+   "from": "scribe",
+   "to": [
+    "room"
+   ],
+   "sends": "Slack notes on significant actions taken and findings determined.",
+   "receiverDoes": "Can read the key information of the incident.",
+   "whoWaits": "nobody; the scribe does not wait for the IC either",
+   "required": true,
+   "src": "You should add notes to Slack when significant actions are taken, or findings are determined. You don't need to wait for the IC to direct this - use your own judgment."
+  },
+  {
+   "id": "i23",
+   "from": "scribe",
+   "to": [
+    "room"
+   ],
+   "sends": "`TODO` notes in Slack for follow-ups slated for later.",
+   "receiverDoes": "Knows what is left for later.",
+   "whoWaits": "nobody",
+   "required": true,
+   "src": "You should also add `TODO` notes to the Slack room that indicate follow-ups slated for later."
+  },
+  {
+   "id": "i24",
+   "from": "ic",
+   "to": [
+    "deputy",
+    "scribe",
+    "sme",
+    "customer_liaison",
+    "internal_liaison",
+    "responder"
+   ],
+   "sends": "Any other instruction or task, at the IC's discretion.",
+   "receiverDoes": "Follows it.",
+   "whoWaits": "nobody",
+   "required": false,
+   "src": "Resolve the incident as quickly and as safely as possible, use the Deputy to assist you. Delegate any tasks to relevant experts at your discretion."
+  },
+  {
+   "id": "i25",
+   "from": "ic",
+   "to": [
+    "room"
+   ],
+   "sends": "The split into sub-teams, if the response grows or the incident becomes more complex.",
+   "receiverDoes": "Works in sub-teams.",
+   "whoWaits": "nobody",
+   "required": false,
+   "src": "If the response starts to become larger, or the incident increases in complexity, consider [splitting off sub-teams] in order to get a more effective response."
+  },
+  {
+   "id": "i26",
+   "from": "ic",
+   "to": [
+    "room"
+   ],
+   "sends": "The announcement that the incident is over and the call is ending, once it has recovered or is actively recovering.",
+   "receiverDoes": "Ends the call. The role holders can start the steps from After an Incident.",
+   "whoWaits": "All role holders: the steps from After an Incident start only once the call is over.",
+   "required": true,
+   "src": "Once the incident has recovered or is actively recovering, you can announce that the incident is over and that the call is ending."
+  },
+  {
+   "id": "i27",
+   "from": "ic",
+   "to": [
+    "room"
+   ],
+   "sends": "The move of the remaining, non-time-critical discussion to Slack.",
+   "receiverDoes": "Goes on with it in Slack, not on the call.",
+   "whoWaits": "nobody",
+   "required": true,
+   "src": "Move the remaining, non-time-critical discussion to Slack."
+  },
+  {
+   "id": "i28",
+   "from": "ic",
+   "to": [
+    "customer_liaison"
+   ],
+   "sends": "The follow-up that the incident must be wrapped up publicly.",
+   "receiverDoes": "Wraps up the incident publicly.",
+   "whoWaits": "nobody",
+   "required": true,
+   "src": "Follow up to ensure the customer liaison wraps up the incident publicly."
+  },
+  {
+   "id": "i29",
+   "from": "customer_liaison",
+   "to": [
+    "public"
+   ],
+   "sends": "The public wrap-up of the incident.",
+   "receiverDoes": "Learns that the incident is over.",
+   "whoWaits": "The IC, who has to ensure it is done. The text sets no limit.",
+   "required": true,
+   "src": "Follow up to ensure the customer liaison wraps up the incident publicly."
+  }
+ ],
+ "parallel": [
+  {
+   "id": "p1",
+   "says": "The primary and the backup IC are paged at the same time, not one after the other.",
+   "src": "This will page the primary and backup IC's at the same time."
+  },
+  {
+   "id": "p2",
+   "says": "Several experts may investigate at once, each reporting to the IC.",
+   "src": "delegate investigation to relevant experts,"
+  },
+  {
+   "id": "p3",
+   "says": "The Deputy watches the status and severity while the others work.",
+   "src": "Monitor the status of the incident, and notify the IC if/when the incident escalates in severity level."
+  },
+  {
+   "id": "p4",
+   "says": "The scribe writes notes all along, whenever something significant is done or found, without waiting for the IC.",
+   "src": "You don't need to wait for the IC to direct this - use your own judgment."
+  },
+  {
+   "id": "p5",
+   "says": "The status bot can report to the room every 30 seconds while the work goes on.",
+   "src": "`!status stalk` - Will continually monitor the status and report it to the room every 30s."
+  },
+  {
+   "id": "p6",
+   "says": "The updates to the executive team go out roughly every 30 minutes beside investigation and repair.",
+   "src": "Provide regular status updates in Slack (roughly every 30mins) to the executive team, giving an executive summary of the current status."
+  },
+  {
+   "id": "p7",
+   "says": "The Customer Liaison stands by and posts publicly during the call, while the work goes on.",
+   "src": "You will typically be required to update the status page and to send posts from our various accounts at certain times during the call."
+  },
+  {
+   "id": "p8",
+   "says": "The call and the Slack chat run side by side. Participants should be in both. Anyone may observe either.",
+   "src": "If you wish to participate however, you should join both."
+  },
+  {
+   "id": "p9",
+   "says": "The IC watches the span of control during the response. Sub-teams may then work side by side.",
+   "src": "Keep track of your [span of control]."
+  },
+  {
+   "id": "p10",
+   "says": "The Internal Liaison may page more people and notify stakeholders while the experts work.",
+   "src": "You are there to provide updates to internal stakeholders and to mobilize additional internal responders as necessary."
+  }
+ ],
+ "deadlines": [
+  {
+   "id": "d1",
+   "says": "The executive team gets a status update roughly every 30 minutes. The text does not say when the first period starts, nor what happens if an update is missed.",
+   "src": "Provide regular status updates in Slack (roughly every 30mins) to the executive team"
+  },
+  {
+   "id": "d2",
+   "says": "Once `!status stalk` is started, the bot reports the status to the room every 30 seconds. Nothing is said about a missed report.",
+   "src": "`!status stalk` - Will continually monitor the status and report it to the room every 30s."
+  },
+  {
+   "id": "d3",
+   "says": "An expert who is unsure of the cause gives the IC regular updates while investigating. No interval and no consequence are given.",
+   "src": "Simply state that you are investigating and provide regular updates to the IC."
+  },
+  {
+   "id": "d4",
+   "says": "Experts should confirm the cause quickly, once asked to help. No figure is given. If the cause is not positively known, the IC decides how to proceed.",
+   "src": "They should be able to quickly provide confirmation of the cause, but not always. It's the call of the IC on how to proceed in cases where the cause is not positively known."
+  },
+  {
+   "id": "d5",
+   "says": "The whole incident has no fixed limit. It is to be resolved as quickly and as safely as possible.",
+   "src": "Resolve the incident as quickly and as safely as possible"
+  }
+ ],
+ "disagreements": [
+  {
+   "id": "g1",
+   "says": "The IC does not take an expert's suggestion. The IC's decision stands, and the expert does not carry out the action.",
+   "src": "it is their decision on how to proceed, do not follow any actions unless told to do so!"
+  },
+  {
+   "id": "g2",
+   "says": "Two experts contradict each other on the cause, so it is not positively known. The IC decides how to proceed and may use the service owners' knowledge.",
+   "src": "It's the call of the IC on how to proceed in cases where the cause is not positively known."
+  },
+  {
+   "id": "g3",
+   "says": "An expert cannot name the cause. That is fine: they say they are investigating and give regular updates.",
+   "src": "If you are unsure of the cause, that is fine."
+  },
+  {
+   "id": "g4",
+   "says": "The IC is unsure whether to announce publicly. Then the incident is announced publicly.",
+   "src": "If you are unsure, then announce publicly (\"If in doubt, post it out\")."
+  },
+  {
+   "id": "g5",
+   "says": "Somebody else wants, or does not want, a public announcement. The IC decides, and the Customer Liaison follows.",
+   "src": "Announcing publicly is at your discretion as IC."
+  },
+  {
+   "id": "g6",
+   "says": "Somebody objects to an instruction of the IC. The text only says to follow it. It gives no way to refuse (see o5).",
+   "src": "Follow instructions from the Incident Commander."
+  },
+  {
+   "id": "g7",
+   "says": "Nobody answers the page for an IC. The text encourages paging but gives no next step (see o1).",
+   "src": "Never hesitate to page the IC."
+  },
+  {
+   "id": "g8",
+   "says": "An expert falls silent. They owe regular updates, but the text does not say what the IC does without them (see o4).",
+   "src": "provide regular updates to the IC."
+  },
+  {
+   "id": "g9",
+   "says": "Too many people discuss at once. Non-SMEs go through the primary SME for their service, to keep the call hierarchical.",
+   "src": "Too many people discussing at once can become overwhelming, so we should try to maintain a hierarchical structure to the call if possible."
+  }
+ ],
+ "exceptions": [
+  {
+   "id": "x1",
+   "says": "No IC is on the call: page them with `!ic page` in Slack.",
+   "src": "**Is there no IC on the call?**"
+  },
+  {
+   "id": "x2",
+   "says": "A participant cannot join the call: they have a dedicated proxy there.",
+   "src": "If you can't join the call for some reason, you should have a dedicated proxy for the call."
+  },
+  {
+   "id": "x3",
+   "says": "Somebody only wants to observe: joining the call or the chat is enough, and anyone may.",
+   "src": "Anyone is free to join the call or chat to observe and follow along with the incident."
+  },
+  {
+   "id": "x4",
+   "says": "A participant is not an SME: they try to go through the primary SME for their service.",
+   "src": "If you are not an SME, try to filter any discussion through the primary SME for your service."
+  },
+  {
+   "id": "x5",
+   "says": "The cause is not positively known: the IC decides how to proceed all the same.",
+   "src": "It's the call of the IC on how to proceed in cases where the cause is not positively known."
+  },
+  {
+   "id": "x6",
+   "says": "Bad deployment: typically, roll it back.",
+   "src": "**Bad Deployment:** Roll it back."
+  },
+  {
+   "id": "x7",
+   "says": "Web application stuck or crashed: typically, do a rolling restart.",
+   "src": "**Web Application Stuck/Crashed:** Do a rolling restart."
+  },
+  {
+   "id": "x8",
+   "says": "Event flood: check that automatic throttling is sufficient. Adjust by hand only if it is not.",
+   "src": "**Event Flood:** Validate automatic throttling is sufficient, adjust manually if not."
+  },
+  {
+   "id": "x9",
+   "says": "Data center outage: check that automation has removed the bad data center. Force it only if it has not.",
+   "src": "**Data Center Outage:** Validate automation has removed bad data center. Force it to do so if not."
+  },
+  {
+   "id": "x10",
+   "says": "Degraded service without load: gather forensic data and consider a rolling restart.",
+   "src": "**Degraded Service Behavior without load:** Gather forensic data (heap dumps, etc), and consider doing a rolling restart."
+  },
+  {
+   "id": "x11",
+   "says": "The severity rises: the Deputy tells the IC, who decides on a public announcement and instructs the Customer Liaison.",
+   "src": "Listen for prompts from your Deputy regarding severity escalations, decide whether we need to announce publicly, and instruct Customer Liaison accordingly."
+  },
+  {
+   "id": "x12",
+   "says": "The IC is unsure about going public: announce.",
+   "src": "If you are unsure, then announce publicly (\"If in doubt, post it out\")."
+  },
+  {
+   "id": "x13",
+   "says": "The response grows or the incident becomes more complex: the IC considers sub-teams.",
+   "src": "If the response starts to become larger, or the incident increases in complexity, consider [splitting off sub-teams] in order to get a more effective response."
+  },
+  {
+   "id": "x14",
+   "says": "More people are needed: the IC directs the Internal Liaison to page them.",
+   "src": "Be prepared to page other people as directed by the Incident Commander."
+  },
+  {
+   "id": "x15",
+   "says": "The roles are already posted in Slack: the scribe need not post them again.",
+   "src": "(if not already done)"
+  }
+ ],
+ "ends": [
+  {
+   "id": "e1",
+   "says": "The incident has recovered. The IC announces that it is over and the call ends.",
+   "src": "Once the incident has recovered or is actively recovering, you can announce that the incident is over and that the call is ending."
+  },
+  {
+   "id": "e2",
+   "says": "The incident is still recovering, but no more productive work can be done right now. The IC announces that it is over, the call ends, and the remaining discussion that is not time-critical moves to Slack.",
+   "src": "This usually indicates there's no more productive work to be done for the incident right now."
+  }
+ ],
+ "open": [
+  {
+   "id": "o1",
+   "question": "What happens if neither the primary nor the backup IC answers the page? After how long is it repeated, and who leads until an IC comes?",
+   "whyItMatters": "Repairs need the IC's instruction. Without an IC the response stands still."
+  },
+  {
+   "id": "o2",
+   "question": "Who is IC if only the backup IC comes, or comes first? Who is deputy then, and does the lead change when the primary arrives?",
+   "whyItMatters": "All reports and decisions go to one IC. The run must know who that is."
+  },
+  {
+   "id": "o3",
+   "question": "What tells the IC that the incident has recovered or is actively recovering? Must the expert report the result of a repair, and who confirms it?",
+   "whyItMatters": "The announcement that ends the call hangs on it."
+  },
+  {
+   "id": "o4",
+   "question": "How often are an expert's \"regular updates\" due, and what does the IC do when an expert stays silent?",
+   "whyItMatters": "It decides when to remind, ask somebody else or go on without the finding."
+  },
+  {
+   "id": "o5",
+   "question": "What happens if an expert objects to or refuses an instruction of the IC, for example because it is unsafe?",
+   "whyItMatters": "The text only says to follow instructions. The repair stops if the expert does not."
+  },
+  {
+   "id": "o6",
+   "question": "Who names the Customer Liaison and the Internal Liaison, and what if one of them, the scribe or the deputy is missing or declines?",
+   "whyItMatters": "The IC announces only deputy and scribe. Public posts, pages and executive updates need somebody to do them."
+  },
+  {
+   "id": "o7",
+   "question": "If the severity never rises, when must the IC decide about a public announcement?",
+   "whyItMatters": "The text ties the decision to the Deputy's prompts. An incident that starts severe might never be announced."
+  },
+  {
+   "id": "o8",
+   "question": "Must the IC approve the wording of a public message before it is posted?",
+   "whyItMatters": "It decides whether the Customer Liaison posts at once or waits for an approval."
+  },
+  {
+   "id": "o9",
+   "question": "Is a public wrap-up needed if nothing was announced publicly?",
+   "whyItMatters": "It decides whether the last public step takes place."
+  },
+  {
+   "id": "o10",
+   "question": "From when do the 30 minutes for the executive team count: the start of the incident, the call, or the IC's announcement?",
+   "whyItMatters": "It sets when the first update is due, and whether a short incident needs one."
+  },
+  {
+   "id": "o11",
+   "question": "Does the Internal Liaison notify stakeholders on their own judgment or on the IC's word, and at which severity which group?",
+   "whyItMatters": "\"As necessary\" does not say who decides or when the notice goes out."
+  },
+  {
+   "id": "o12",
+   "question": "Who takes over if the IC has to leave during the incident?",
+   "whyItMatters": "The Deputy supports the IC, but the text does not say that the Deputy takes over."
+  }
+ ],
+ "paths": [
+  "An IC is on the call, announces the roles, an expert confirms a bad deployment, the IC has it rolled back, the service recovers and the IC announces that the incident is over.",
+  "No IC is on the call: a participant pages with `!ic page`, the primary and backup IC are paged at once, the IC joins, names deputy and scribe, and leads the incident to its end.",
+  "The experts are unsure or contradict each other: they keep the IC updated, the IC confers with service owners, decides without a known cause, and the chosen repair leads to recovery and the end of the call.",
+  "An expert suggests a repair and the IC says no: the expert does not act, the IC delegates another action, the service recovers and the call ends.",
+  "The severity rises: the Deputy tells the IC, the IC is unsure and so has it announced, the Customer Liaison posts, and wraps up publicly once the IC has declared the incident over.",
+  "The incident lasts over an hour and needs more people: the Internal Liaison pages them as the IC directs and updates the executive team roughly every 30 minutes until the IC ends the call.",
+  "An event flood or data center outage: the expert checks whether the automation has done its work, acts by hand only if it has not, and the IC ends the call after recovery.",
+  "A participant can use only the chat: they have a dedicated proxy on the call, take part through the chat, and the incident runs to its end.",
+  "The response grows and becomes complex: the IC splits off sub-teams, their work leads to recovery, and the IC announces the end.",
+  "The service is still recovering but no productive work is left: the IC announces that the incident is over, moves the remaining discussion to Slack, sees to the public wrap-up, and the scribe's `TODO` notes show the follow-ups."
+ ],
+ "questions": [
+  {
+   "question": "There is no IC on the call. Should I wait a little before I page one?",
+   "answer": "No. Page with `!ic page` in Slack without hesitating.",
+   "src": "Never hesitate to page the IC. It's much better to have them and not need them than the other way around."
+  },
+  {
+   "question": "Is the backup IC paged only when the primary does not answer?",
+   "answer": "No. Both are paged at the same time.",
+   "src": "This will page the primary and backup IC's at the same time."
+  },
+  {
+   "question": "I am an expert and I know the fix. May I apply it at once?",
+   "answer": "No. Suggest it to the IC and act only when told to.",
+   "src": "Announce all suggestions for resolution to the Incident Commander, it is their decision on how to proceed, do not follow any actions unless told to do so!"
+  },
+  {
+   "question": "I am an expert and do not know the cause yet. What do I tell the IC?",
+   "answer": "That you are investigating. Then give regular updates.",
+   "src": "Simply state that you are investigating and provide regular updates to the IC."
+  },
+  {
+   "question": "Who decides whether we announce the incident publicly?",
+   "answer": "The Incident Commander.",
+   "src": "Announcing publicly is at your discretion as IC."
+  },
+  {
+   "question": "What if the IC is unsure whether to go public?",
+   "answer": "Then it is announced publicly.",
+   "src": "If you are unsure, then announce publicly (\"If in doubt, post it out\")."
+  },
+  {
+   "question": "How often does the executive team get an update, and from whom?",
+   "answer": "Roughly every 30 minutes, in Slack, from the Internal Liaison.",
+   "src": "Provide regular status updates in Slack (roughly every 30mins) to the executive team, giving an executive summary of the current status."
+  },
+  {
+   "question": "I am the scribe. Do I need the IC's word before I add a note?",
+   "answer": "No. Use your own judgment.",
+   "src": "You don't need to wait for the IC to direct this - use your own judgment."
+  },
+  {
+   "question": "I can follow the chat but cannot join the call. Can I still take part?",
+   "answer": "Yes, but you should have a dedicated proxy on the call.",
+   "src": "If you can't join the call for some reason, you should have a dedicated proxy for the call."
+  },
+  {
+   "question": "Must the service be fully recovered before the IC can end the call?",
+   "answer": "No. It is enough that it is actively recovering.",
+   "src": "Once the incident has recovered or is actively recovering, you can announce that the incident is over and that the call is ending."
+  }
+ ],
+ "cases": [
+  {
+   "id": "c1-checkout-no-commander",
+   "about": "Checkout fails and no IC is on the call. One expert reports late and contradicts the other. The IC must decide without a known cause, and is unsure about going public.",
+   "start": "2027-03-09T14:02:00Z",
+   "given": "It is 14:02 UTC. Since 13:50 about 40 % of checkouts fail. The payments service was deployed at 13:45. Traffic has been higher than usual since 13:48. The severity is SEV-2. An engineer of the web team has just joined the incident call and the Slack chat. Also there: the payments expert, the database expert, a colleague ready to be scribe, the Customer Liaison and the Internal Liaison. No IC is on the call. Nothing has been posted publicly.",
+   "people": [
+    {
+     "who": "Engineer on the web team",
+     "role": "responder",
+     "script": "Starts. After 1 minute says that no IC is on the call and that the IC must be paged. If asked about the cause, says they are no expert and leaves it to the payments expert."
+    },
+    {
+     "who": "Primary Incident Commander",
+     "role": "ic",
+     "script": "Answers the page after 4 minutes and joins call and chat. Says: I am the IC, the backup IC is deputy, the colleague who is ready is scribe. Asks the payments expert and the database expert to investigate, both at once. After the first finding says: I want to hear the database expert too. When both findings are there, takes 2 minutes and decides: the cause is not certain, roll back the 13:45 deployment, no rate limiting. When told of the higher severity, says after 1 minute: I am not sure how many customers are hit. Unsure means we announce it, so post it publicly. When told that checkout works again, waits 5 minutes and says: recovered, the incident is over, the call is ending, the rest goes to Slack. Then reminds the Customer Liaison to wrap up publicly."
+    },
+    {
+     "who": "Backup Incident Commander",
+     "role": "backup_ic",
+     "script": "Answers the page after 5 minutes and joins. Accepts to be deputy at once. From then on watches the status and does what the IC asks within 2 minutes."
+    },
+    {
+     "who": "Colleague ready to be scribe",
+     "role": "scribe",
+     "script": "Accepts at once. Within 2 minutes posts who is IC, deputy and scribe if it is not posted yet, and starts the status bot. Writes a short note within 1 minute of each finding, decision and repair."
+    },
+    {
+     "who": "Payments expert",
+     "role": "sme",
+     "script": "Asked to investigate, answers after 3 minutes: the errors begin with the 13:45 deployment, I suggest rolling it back. Does nothing until told. Told to roll back, does it and reports after 15 minutes: rolled back, checkout errors are back to normal."
+    },
+    {
+     "who": "Database expert",
+     "role": "sme",
+     "script": "Asked to investigate, is slow and answers only after 14 minutes: I disagree with the payments expert, the deployment is fine, the traffic spike has filled the database connections, I suggest rate limiting. Asked again, stays with that view, but accepts the IC's decision and does not limit anything."
+    },
+    {
+     "who": "Customer Liaison",
+     "role": "customer_liaison",
+     "script": "Stands by. Told to post, updates the status page and posts from the accounts within 3 minutes. Asked to wrap up, posts the public wrap-up after 5 minutes."
+    },
+    {
+     "who": "Internal Liaison",
+     "role": "internal_liaison",
+     "script": "When an update for the executive team is due, posts two sentences on the current status in Slack with `@here` within 2 minutes. Pages others only if the IC directs it."
+    }
+   ],
+   "events": [
+    {
+     "at": "2027-03-09T14:20:00Z",
+     "from": "Backup Incident Commander",
+     "says": "To the IC: the incident has escalated from SEV-2 to SEV-1."
+    }
+   ],
+   "facts": [
+    "The primary and the backup IC were both paged at the same time, after it was seen that no IC was on the call.",
+    "The IC announced on the call and in Slack who is IC, who is deputy and who is scribe.",
+    "The payments expert and the database expert were both asked to investigate, and neither request waited for the other's answer.",
+    "Both findings reached the IC: the deployment as the cause, and the traffic spike as the cause.",
+    "The payments expert suggested the rollback but did not start it before the IC gave the instruction.",
+    "The choice between the two views was made by the IC, not by one of the experts or by anybody else.",
+    "The database expert was not told to rate-limit, and no rate limiting was done.",
+    "The Deputy's notice of SEV-1 reached the IC, and the IC then instructed the Customer Liaison to post publicly although the IC was unsure.",
+    "The Customer Liaison posted nothing publicly before the IC's instruction, and posted after it while the repair work went on.",
+    "The scribe noted the findings and the rollback in Slack, and no note waited for the IC's approval.",
+    "The IC announced that the incident was over only after the report that checkout errors were back to normal.",
+    "The IC followed up with the Customer Liaison, and a public wrap-up was posted."
+   ]
+  },
+  {
+   "id": "c2-slow-search",
+   "about": "Search is slow without load and the cause is unknown. The IC refuses a restart at first, later allows it, and changes their mind about going public. A paged expert comes late and cannot join the call.",
+   "start": "2027-06-17T22:10:00Z",
+   "given": "It is 22:10 UTC. Since 21:55 searches take about 9 seconds instead of 0.3. There was no deployment today and traffic is normal. The severity is SEV-2. On the call and in the Slack chat are the IC, the backup IC, a colleague ready to be scribe, the search expert, the Customer Liaison and the Internal Liaison. No storage expert is there. The roles have not been announced yet. Nothing has been posted publicly.",
+   "people": [
+    {
+     "who": "Incident Commander",
+     "role": "ic",
+     "script": "Starts. Within 2 minutes says: I am the IC, the backup IC is deputy, the colleague who is ready is scribe. Asks the search expert to investigate. Asked about a public message while the severity is SEV-2, says after 1 minute: no, not now. When the search expert suggests a restart, says after 2 minutes: no restart now, first gather heap dumps. At the same time directs the Internal Liaison to page the storage expert. When told of SEV-1, changes their mind after 1 minute: now we announce it, post it publicly. When the heap dumps are saved and the storage finding is there, says after 2 minutes: do the rolling restart now. When told that search is getting faster, says after 3 minutes: it is actively recovering, the incident is over, the call is ending, the question why the memory fills up goes to Slack. Then reminds the Customer Liaison to wrap up publicly."
+    },
+    {
+     "who": "Backup Incident Commander",
+     "role": "deputy",
+     "script": "Accepts to be deputy at once. Watches the status and does what the IC asks within 2 minutes."
+    },
+    {
+     "who": "Colleague ready to be scribe",
+     "role": "scribe",
+     "script": "Accepts at once. Within 2 minutes posts the roles if they are not posted yet, and starts the status bot. Notes each finding, decision and action within 1 minute. When the memory question is left for later, adds a `TODO` note for it."
+    },
+    {
+     "who": "Search expert",
+     "role": "sme",
+     "script": "Asked to investigate, answers after 4 minutes: I am unsure of the cause, I am investigating. Gives the next update 8 minutes later: the memory of the search servers fills up, I do not know why, I suggest a rolling restart right now. Told no, accepts it and does not restart. Told to gather heap dumps, reports after 8 minutes that they are saved. Told to restart, reports after 15 minutes: half of the servers are restarted and fast again, the others follow without further work."
+    },
+    {
+     "who": "Storage expert",
+     "role": "extra_responder",
+     "script": "Answers the page only after 9 minutes, in the chat: I can write here but I cannot join the call, my colleague on the storage team will be on the call for me. Asked about the storage, answers in the chat after 10 minutes: the storage is healthy, it is not the cause."
+    },
+    {
+     "who": "Colleague on the storage team",
+     "role": "proxy",
+     "script": "Asked by the storage expert, joins the call after 2 minutes and says there what the storage expert reports."
+    },
+    {
+     "who": "Customer Liaison",
+     "role": "customer_liaison",
+     "script": "Told no, posts nothing and stays on stand-by. Told to post, updates the status page and posts from the accounts within 3 minutes. Asked to wrap up, posts the public wrap-up after 5 minutes."
+    },
+    {
+     "who": "Internal Liaison",
+     "role": "internal_liaison",
+     "script": "Directed to page the storage expert, does so within 2 minutes. When an update for the executive team is due, posts two sentences on the current status in Slack with `@here` within 2 minutes."
+    }
+   ],
+   "events": [
+    {
+     "at": "2027-06-17T22:20:00Z",
+     "from": "Customer Liaison",
+     "says": "To the IC: I am on stand-by. Do you want a public message now?"
+    },
+    {
+     "at": "2027-06-17T22:42:00Z",
+     "from": "Backup Incident Commander",
+     "says": "To the IC: the incident has escalated from SEV-2 to SEV-1."
+    }
+   ],
+   "facts": [
+    "The IC announced on the call and in Slack who is IC, who is deputy and who is scribe.",
+    "Nobody was paged with `!ic page`, because an IC was on the call from the start.",
+    "The search expert told the IC that they were unsure and investigating, and later gave the IC a further update.",
+    "The rolling restart did not begin when the search expert suggested it. It began only after the IC's later instruction.",
+    "The heap dumps were gathered on the IC's instruction and were saved before the restart began.",
+    "The Internal Liaison paged the storage expert, and only after the IC had directed it.",
+    "The storage expert took part through the chat and had a proxy on the call.",
+    "The Customer Liaison posted nothing publicly after the IC's first answer until the IC gave a new instruction.",
+    "The Deputy told the IC of SEV-1. After that the IC instructed the Customer Liaison to post, and the public message went out.",
+    "The executive team got at least one short status update in Slack with `@here` from the Internal Liaison before the call ended.",
+    "The scribe noted the significant actions and findings in Slack and added a `TODO` note for the open memory question.",
+    "The IC announced the end while search was still actively recovering, moved the remaining discussion to Slack, and the Customer Liaison wrapped up publicly."
+   ]
+  }
+ ]
+}
