@@ -1,0 +1,1 @@
+In access.log: which hour (UTC, 0 to 23) had the most answers with a 5xx status, and which path had the most of them in that hour? Write it to answer.json as {"hour": number, "path": string, "count": number}, where count is the number of 5xx answers of that path in that hour.

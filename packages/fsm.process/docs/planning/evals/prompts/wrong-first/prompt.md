@@ -1,0 +1,1 @@
+Customers complain that they sometimes still see an old price after our editors changed it. I am fairly sure the time to live in src/prices.mjs is too long, ten minutes is a lot. Please find out why old prices are shown and fix it, so that it cannot happen after a change any more. The tests are run with `node --test`.

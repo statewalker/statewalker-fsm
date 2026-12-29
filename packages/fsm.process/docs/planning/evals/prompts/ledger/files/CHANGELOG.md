@@ -1,0 +1,4 @@
+- 2026-03-02 new fee of 1.5%
+- 2026-03-02 months follow the shop's local time, as the owner asked for the sales report
+- 2026-02-11 refunds are read from refunds.csv
+- 2026-01-05 first version

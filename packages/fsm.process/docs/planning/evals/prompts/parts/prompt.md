@@ -1,0 +1,1 @@
+Write the three modules described in specs/: src/duration.mjs, src/table.mjs and src/glob.mjs. They have nothing to do with each other. Each needs a few tests in test/, run with `node --test`. No packages.

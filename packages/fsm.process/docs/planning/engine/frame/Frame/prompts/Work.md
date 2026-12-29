@@ -1,0 +1,1 @@
+Do the work the chosen way, until everything that must hold does. If what you find shows that the way is wrong or explains only a part, say `refuted` with what you found, unless the better way is plain: then just take it. If a check sent it back, put right what it names.

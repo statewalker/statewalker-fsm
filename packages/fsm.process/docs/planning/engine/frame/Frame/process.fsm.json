@@ -1,0 +1,375 @@
+{
+  "key": "Frame",
+  "description": "Answer one request of the user: understand it, choose a way, do it, check it.",
+  "outcome": "What the user asked for is there, checked by somebody who did not make it, or they know what is missing.",
+  "agent": {
+    "tier": "normal",
+    "tools": ["Read", "Write", "Edit", "Bash", "Glob", "Grep"]
+  },
+  "inputs": {
+    "variables": [
+      {
+        "name": "request",
+        "description": "What the user asked for, in their words."
+      }
+    ]
+  },
+  "events": {
+    "changed": "The user changed the request.",
+    "failed": "A step broke off: the session was lost."
+  },
+  "transitions": [
+    ["", "*", "Understand"],
+    ["Understand", "understood", "Work"],
+    ["Understand", "ask", "AskUser"],
+    ["AskUser", "answered", "Understand"],
+    ["Work", "done", "Check"],
+    ["Work", "refuted", "Understand"],
+    ["Work", "ask", "AskUser"],
+    ["Check", "right", ""],
+    ["Check", "wrong", "Work"],
+    ["Check", "enough", ""],
+    ["*", "changed", "Understand"],
+    ["Understand", "failed", "Understand"],
+    ["Work", "failed", "Work"],
+    ["Check", "failed", "Check"],
+    ["Understand", "revise", "Understand"],
+    ["Work", "revise", "Work"],
+    ["Check", "revise", "Check"]
+  ],
+  "states": [
+    {
+      "key": "Understand",
+      "description": "Say what the user wants, what is not known, and which ways there are.",
+      "outcome": "The aim, how we know that it is reached, and one way chosen to try next.",
+      "agent": {
+        "session": "main"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "tried",
+            "description": "Ways tried already, and why each was wrong.",
+            "required": false
+          },
+          {
+            "name": "answers",
+            "description": "What the user answered.",
+            "required": false
+          },
+          {
+            "name": "found",
+            "description": "What is known so far.",
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "ask",
+          "when": "outputs.question != \"\""
+        },
+        {
+          "event": "understood",
+          "when": "outputs.question == \"\" && size(outputs.done) > 0 && outputs.way != \"\"",
+          "message": "Name at least one thing that must hold at the end, and the way to try."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "understood"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "aim",
+            "description": "What the user wants, in one or two sentences, with every later change and answer.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "done",
+            "description": "What must hold at the end, each so that somebody else can check it.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "unknown",
+            "description": "What is not known and matters.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "ways",
+            "description": "One to three ways to do it, or guesses at the cause, with what would prove each wrong.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "idea": {
+                    "type": "string"
+                  },
+                  "wrongIf": {
+                    "type": "string"
+                  },
+                  "cost": {
+                    "type": "string",
+                    "enum": ["low", "middle", "high"]
+                  },
+                  "risk": {
+                    "type": "string"
+                  }
+                },
+                "required": ["idea", "wrongIf", "cost", "risk"],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "name": "way",
+            "description": "The way to try now.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "question",
+            "description": "A question only the user can answer, or empty.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "AskUser",
+      "description": "Ask the user.",
+      "outcome": "The user has answered.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "question",
+            "description": "The question."
+          },
+          {
+            "name": "answers",
+            "description": "Earlier answers.",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "question": {
+          "kind": "questions",
+          "message": "${vars.question}",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "answer": {
+                "type": "string"
+              }
+            },
+            "required": ["answer"]
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "answered",
+          "when": "forms.question.status == \"answered\"",
+          "set": {
+            "answers": "vars.answers + [vars.question + \" -> \" + forms.question.value.answer]"
+          }
+        }
+      ],
+      "outputs": {
+        "variables": [
+          {
+            "name": "answers",
+            "description": "What the user answered.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "Work",
+      "description": "Do it the chosen way.",
+      "outcome": "It is done, or the way is known to be wrong.",
+      "agent": {
+        "session": "main"
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "aim",
+            "description": "What the user wants."
+          },
+          {
+            "name": "done",
+            "description": "What must hold at the end."
+          },
+          {
+            "name": "way",
+            "description": "The way to try."
+          },
+          {
+            "name": "tried",
+            "description": "Ways tried already.",
+            "required": false
+          },
+          {
+            "name": "answers",
+            "description": "What the user answered.",
+            "required": false
+          },
+          {
+            "name": "found",
+            "description": "What is known so far.",
+            "required": false
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "ask",
+          "when": "outputs.event == \"ask\" && outputs.ask != \"\"",
+          "set": {
+            "question": "outputs.ask"
+          }
+        },
+        {
+          "event": "refuted",
+          "when": "outputs.event == \"refuted\"",
+          "set": {
+            "tried": "vars.tried + [vars.way + \" -> \" + outputs.found]"
+          }
+        },
+        {
+          "event": "done",
+          "when": "outputs.event == \"done\" && outputs.answer != \"\"",
+          "message": "Give the answer to the user."
+        }
+      ],
+      "rounds": {
+        "max": 3,
+        "onExhausted": "done"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "Always give it. done; refuted: this way is wrong or not enough, choose another; ask: only the user can say it.",
+            "required": false
+          },
+          {
+            "name": "found",
+            "description": "What you found out that a colleague would need to go on: facts, numbers, what was ruled out.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "answer",
+            "description": "What the user is told at the end: short and plain. Empty unless done.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ask",
+            "description": "The question to the user, or empty.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "Check",
+      "description": "Look at the result with fresh eyes.",
+      "outcome": "The result holds, or it is said what does not.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "aim",
+            "description": "What the user wants."
+          },
+          {
+            "name": "done",
+            "description": "What must hold at the end."
+          },
+          {
+            "name": "answers",
+            "description": "What the user answered.",
+            "required": false
+          },
+          {
+            "name": "answer",
+            "description": "What the user would be told."
+          },
+          {
+            "name": "checks",
+            "description": "Checks so far."
+          }
+        ]
+      },
+      "events": [
+        {
+          "event": "right",
+          "when": "outputs.event == \"right\""
+        },
+        {
+          "event": "enough",
+          "when": "outputs.event == \"wrong\" && vars.checks >= 2",
+          "reason": "outputs.why"
+        },
+        {
+          "event": "wrong",
+          "when": "outputs.event == \"wrong\" && vars.checks < 2",
+          "set": {
+            "checks": "vars.checks + 1"
+          },
+          "reason": "outputs.why"
+        }
+      ],
+      "rounds": {
+        "max": 2,
+        "onExhausted": "enough"
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "event",
+            "description": "Always give it. right, or wrong.",
+            "required": false
+          },
+          {
+            "name": "why",
+            "description": "What you checked; if wrong, exactly what does not hold and how to see it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

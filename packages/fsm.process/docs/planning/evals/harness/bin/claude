@@ -1,0 +1,64 @@
+#!/usr/bin/env node
+// Stands before the real command line agent, for every side alike. The agent works in the run's folder, seen as /work,
+// and cannot see the checkout, the keys, other runs, or (from its shell) any network. Its stream and times are kept.
+//   EV_RUN    the run's folder: work, aux, convo, control, calls
+//   EV_REAL   the real command
+import { spawn } from "node:child_process";
+import { createWriteStream, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const run = process.env.EV_RUN;
+const calls = join(run, "calls");
+mkdirSync(calls, { recursive: true });
+let args = process.argv.slice(2);
+let input = readFileSync(0, "utf8");
+// The engine tells its agents that their folder holds only the step's own files. Here it is the user's folder.
+input = input
+  .replace("Every path below is relative to the folder of files you are given.\n", "")
+  .replace("Change no other file in this folder: other changes in it are not kept.\n", "")
+  .replace(
+    /Your working directory holds this step's files[\s\S]*?are not kept\./,
+    "Your working directory is the user's folder. What you change there stays.",
+  );
+const n = String(readdirSync(calls).filter((f) => f.endsWith(".prompt.md")).length + 1).padStart(3, "0");
+writeFileSync(join(calls, `${n}.prompt.md`), input);
+const meta = { n, label: process.env.EV_LABEL ?? "", start: Date.now(), args: args.map((a) => a.slice(0, 200)) };
+const keep = (more = {}) => writeFileSync(join(calls, `${n}.json`), JSON.stringify({ ...meta, ...more }));
+keep();
+args = ["--setting-sources", "", "--disable-slash-commands", ...args];
+const setup = `
+set -e
+mkdir -p /mnt/c && mount --bind ${run}/control /mnt/c
+mount --bind ${run}/work /work
+mount --bind ${run}/aux /run/bench
+mount --bind ${run}/convo /root/.claude/projects
+mount -t tmpfs none /home/user
+mount -t tmpfs none /tmp/claude-0
+mount -t tmpfs none /var/tmp/ev
+mkdir -p ${run}/control && mount --bind /mnt/c ${run}/control
+cd /work
+exec "$EV_REAL" "$@"`;
+const env = { ...process.env };
+// nothing of the outer session: no other credentials, no settings of its own
+const OUT = /^(GH_|GITHUB_|AWS_|CLOUDSDK_|GIT_CONFIG_|FSM_|CLAUDE_EFFORT$|CLAUDE_CODE_USER_EMAIL$|CLAUDE_CODE_(REMOTE_)?SESSION_ID$)/;
+for (const k of Object.keys(env)) if (OUT.test(k)) delete env[k];
+const child = spawn(
+  "unshare",
+  ["--mount", "--pid", "--fork", "--kill-child", "--mount-proc", "sh", "-c", setup, "claude", ...args],
+  { stdio: ["pipe", "pipe", "inherit"], env: { ...env, CLAUDE_CODE_SHELL_PREFIX: "/usr/local/bin/ev-nonet" } },
+);
+const pid = join(run, `pid-${process.pid}`);
+writeFileSync(pid, String(child.pid));
+const out = createWriteStream(join(calls, `${n}.jsonl`));
+child.stdout.on("data", (b) => {
+  out.write(b);
+  process.stdout.write(b);
+});
+child.stdin.on("error", () => {});
+child.stdin.end(input);
+for (const s of ["SIGTERM", "SIGINT"]) process.on(s, () => child.kill("SIGKILL"));
+child.on("close", (code) => {
+  rmSync(pid, { force: true });
+  keep({ end: Date.now(), code });
+  process.exitCode = code ?? 1;
+});
