@@ -1,0 +1,566 @@
+{
+  "process": "Tarn Hollow general assembly",
+  "goal": "Members get the invitation, the agenda and their say; motions are decided fairly, once, and their tasks are followed up.",
+  "roles": [
+    { "id": "member", "kind": "person", "goal": "Have a say: pay the fee, put motions, support, come or send a proxy, vote.", "behaviour": "Decides for themselves whether to come, give a proxy, support or change a motion; never votes twice on a motion, never votes on a motion about themselves, never holds more than two proxies." },
+    { "id": "chair", "kind": "person", "goal": "Run the meeting, put motions to the vote, get the minutes signed.", "behaviour": "Opens and closes the meeting, may try again later the same day after no quorum, signs the minutes once they are right; never signs minutes not yet made." },
+    { "id": "board", "kind": "body", "goal": "Call the general meeting at least five weeks ahead.", "behaviour": "Calls the meeting once; does not call a second meeting of its own." },
+    { "id": "office", "kind": "body", "goal": "Send everything members are owed, by mail or by letter, and make the documents.", "behaviour": "Sends a letter instead of a mail to members without an address; telephones a member once when mail to them comes back; makes tasks for the chair and responsible persons." },
+    { "id": "hall", "kind": "place", "goal": "Be told at once what the meeting decided or refused.", "behaviour": "Receives no-quorum, result and ballot-refused notices; does not decide anything itself." }
+  ],
+  "storylines": {
+    "member": {
+      "about": "One member, from joining until leaving: whether they have a vote (fee paid).",
+      "key": "the member's id",
+      "states": { "unpaid": "a member who has not paid this year's fee", "paid": "a member who has paid; the vote depends on when they joined", "left": "has left; gets nothing more and has no vote" },
+      "rests": ["unpaid", "paid", "left"],
+      "keeps": { "name": "string", "email": "string or null: null means letters, not mail", "joinedAt": "number: ms when joined", "inRoom": "boolean", "coming": "string: yes, no or unsaid", "telephoned": "boolean: office has telephoned after a returned mail" },
+      "moves": {
+        "join": { "from": ["-"], "to": "unpaid" },
+        "payFirst": { "from": ["-"], "to": "paid" },
+        "pay": { "from": ["unpaid"], "to": "paid" },
+        "leave": { "from": ["unpaid", "paid"], "to": "left" }
+      },
+      "clocks": []
+    },
+    "proxy": {
+      "about": "One giver's proxy: to whom, whether it is in force, asleep while the giver is in the room, or over.",
+      "key": "the giver's member id",
+      "states": { "given": "in force, held by keeps.to", "asleep": "giver is present at the meeting, so the proxy is of no use that day", "over": "taken back, void, or the giver left" },
+      "rests": ["-", "given", "over"],
+      "keeps": { "to": "string: holder's member id" },
+      "moves": {
+        "give": { "from": ["-", "over"], "to": "given" },
+        "takeBack": { "from": ["given", "asleep"], "to": "over" },
+        "void": { "from": ["given", "asleep"], "to": "over" },
+        "end": { "from": ["given", "asleep"], "to": "over" },
+        "sleep": { "from": ["given"], "to": "asleep" },
+        "wake": { "from": ["asleep"], "to": "given" }
+      },
+      "clocks": []
+    },
+    "motion": {
+      "about": "One motion from its sending until it is decided, withdrawn, dead, or its task is done.",
+      "key": "the motion's id",
+      "states": {
+        "heard": "a support came before the motion was sent; it waits for the motion",
+        "draft": "sent, before the invitation: text may change, maker may withdraw silently, supporters count",
+        "late": "sent too late for the meeting; refused",
+        "unsupported": "left out at the invitation for lack of two supporters; refused",
+        "agenda/waiting": "on the agenda, not being voted on",
+        "agenda/voting": "a vote on it is open",
+        "withdrawn/draft": "withdrawn before the invitation; may be taken over until the meeting opens",
+        "withdrawn/agenda": "withdrawn after the invitation; may be taken over until the meeting opens",
+        "dead": "withdrawn and not taken over, or not decided at the second meeting; no more",
+        "passed": "decided for; waits for the minutes to be signed",
+        "failed": "decided against; no more",
+        "tasked": "minutes signed; the responsible person has the task",
+        "done": "task reported done"
+      },
+      "rests": ["-", "late", "unsupported", "dead", "failed", "passed", "done"],
+      "keeps": { "maker": "string: member id", "supporters": "array of member ids", "text": "string", "changedAt": "number or null", "refusedText": "string or undefined: the last change refused, so a repeat is not refused again", "changesArticles": "boolean", "about": "string or null", "responsible": "string or null", "findSent": "boolean: the office was asked for a responsible person", "decidedAt": "number or null", "votes": "object: member id to yes, no or abstain" },
+      "moves": {
+        "hear": { "from": ["-"], "to": "heard" },
+        "send": { "from": ["-", "heard"], "to": "draft" },
+        "sendLate": { "from": ["-", "heard"], "to": "late" },
+        "leaveOut": { "from": ["draft"], "to": "unsupported" },
+        "invite": { "from": ["draft"], "to": "agenda/waiting" },
+        "lateOnCall": { "from": ["draft"], "to": "late" },
+        "withdrawDraft": { "from": ["draft"], "to": "withdrawn/draft" },
+        "withdrawAgenda": { "from": ["agenda/waiting"], "to": "withdrawn/agenda" },
+        "takeDraft": { "from": ["withdrawn/draft"], "to": "draft" },
+        "takeLate": { "from": ["withdrawn/draft"], "to": "agenda/waiting" },
+        "takeAgenda": { "from": ["withdrawn/agenda"], "to": "agenda/waiting" },
+        "kill": { "from": ["withdrawn/draft", "withdrawn/agenda"], "to": "dead" },
+        "dieOpen": { "from": ["agenda/waiting"], "to": "dead" },
+        "lapse": { "from": ["agenda/waiting"], "to": "dead" },
+        "voteOpen": { "from": ["agenda/waiting"], "to": "agenda/voting" },
+        "passed": { "from": ["agenda/voting"], "to": "passed" },
+        "failed": { "from": ["agenda/voting"], "to": "failed" },
+        "voteVoid": { "from": ["agenda/voting"], "to": "agenda/waiting" },
+        "task": { "from": ["passed"], "to": "tasked" },
+        "done": { "from": ["passed", "tasked"], "to": "done" }
+      },
+      "clocks": [
+        { "in": ["tasked"], "after": "60 days", "cue": "motion.taskOverdue" }
+      ]
+    },
+    "meeting": {
+      "about": "The one general assembly: its call, invitation, opening, closing, and the second meeting if motions are left.",
+      "key": "the meeting's id",
+      "states": {
+        "called": "called by the board; invitation due 21 days before the date",
+        "invited": "invitation out; reminder due 7 days before the date",
+        "open/first": "the first meeting is open",
+        "open/second": "the second meeting is open",
+        "waiting": "the first meeting closed; the second meeting is not yet open (it is only needed when motions are left)",
+        "closed": "the second meeting closed; closed for good"
+      },
+      "rests": ["-", "waiting", "closed"],
+      "keeps": { "date": "number: when the meeting begins, in ms (the second meeting: 14 days after the first was due)", "invitedAt": "number or null", "openedAt": "number or null: when the last meeting opened", "agenda": "string or null: the document of the agenda as last made" },
+      "moves": {
+        "call": { "from": ["-"], "to": "called" },
+        "invite": { "from": ["called"], "to": "invited" },
+        "open": { "from": ["invited"], "to": "open/first" },
+        "reopen": { "from": ["waiting"], "to": "open/second" },
+        "closeFirst": { "from": ["open/first"], "to": "waiting" },
+        "closeFirstNone": { "from": ["open/first"], "to": "closed" },
+        "closeSecond": { "from": ["open/second"], "to": "closed" }
+      },
+      "clocks": [
+        { "in": ["called"], "at": "date", "before": "21 days", "cue": "meeting.inviteDue" },
+        { "in": ["invited"], "at": "date", "before": "7 days", "cue": "meeting.reminderDue" }
+      ]
+    },
+    "minutes": {
+      "about": "The minutes of the assembly, until the chair signs them; then they are fixed.",
+      "key": "the assembly",
+      "states": { "unsigned": "made, waiting for the chair", "signed": "signed and fixed" },
+      "rests": ["-", "signed"],
+      "keeps": { "results": "array of { motion, passed } of the last meeting closed" },
+      "moves": {
+        "make": { "from": ["-", "unsigned", "signed"], "to": "unsigned" },
+        "sign": { "from": ["unsigned"], "to": "signed" }
+      },
+      "clocks": [
+        { "in": ["unsigned"], "after": "14 days", "every": "14 days", "cue": "minutes.signDue" }
+      ]
+    }
+  },
+  "scenes": {
+    "MemberJoins": {
+      "cue": "member.joined", "on": ["member", "meeting"], "roles": ["member", "office"],
+      "says": "A member joins; if the invitation is already out, they get it at once but have no vote at this meeting.",
+      "goal": "Every member is on the list and knows about the meeting in time.",
+      "acceptance": [{ "says": "A member who joined after the invitation has an invitation and no vote for the first meeting." }, { "says": "A member who had paid before joining keeps the vote they are entitled to." }],
+      "outcomes": [
+        { "event": "joinEarly", "says": "The member joins before the invitation and will get it.", "when": { "member": ["-"], "meeting": ["-", "called"] }, "moves": ["member.join"] },
+        { "event": "joinLate", "says": "The member joins after the invitation; they get it at once and have no vote.", "when": { "member": ["-"], "meeting": ["invited", "waiting", "open", "closed"] }, "moves": ["member.join"] },
+        { "event": "paidEarlier", "says": "The member had paid already; they join before the invitation.", "when": { "member": ["paid"], "meeting": ["-", "called"] } },
+        { "event": "paidEarlierLate", "says": "The member had paid already; they join after the invitation: invitation at once, no vote.", "when": { "member": ["paid"], "meeting": ["invited", "waiting", "open", "closed"] } },
+        { "event": "again", "says": "A repeated join: nothing changes.", "else": true }
+      ]
+    },
+    "MemberPays": {
+      "cue": "fee.paid", "on": ["member"], "roles": ["member"],
+      "says": "A member pays this year's fee; the vote counts from that moment.",
+      "goal": "Paid members have their vote from the moment they pay.",
+      "acceptance": [{ "says": "A paid member has a vote from the moment of payment, even during a meeting." }],
+      "outcomes": [
+        { "event": "paidFirst", "says": "The fee arrives before the join is reported: the member is paid.", "when": { "member": ["-"] }, "moves": ["member.payFirst"] },
+        { "event": "paid", "says": "The member pays and has a vote.", "when": { "member": ["unpaid"] }, "moves": ["member.pay"] },
+        { "event": "again", "says": "A repeated fee, or from a member who has left: nothing.", "else": true }
+      ]
+    },
+    "MemberLeaves": {
+      "cue": "member.left", "on": ["member"], "roles": ["member", "office"],
+      "says": "A member leaves: no more mail, no vote. Their motions, their proxies and the tasks they are responsible for are then dealt with by the scenes they are cued to.",
+      "goal": "A departed member has no hold on any motion, proxy or task.",
+      "acceptance": [{ "says": "A member who left has no vote and gets nothing more." }],
+      "outcomes": [
+        { "event": "leaves", "says": "The member has left.", "when": { "member": ["unpaid", "paid"] }, "moves": ["member.leave"], "cues": ["motion.makerLeft", "motion.responsibleLeft", "proxy.holderLeft", "proxy.giverLeft"] },
+        { "event": "again", "says": "A repeated report, or of a member who has already left: nothing.", "else": true }
+      ]
+    },
+    "MotionSent": {
+      "cue": "motion.sent", "on": ["motion", "meeting"], "roles": ["member", "board"],
+      "says": "A member sends a motion; it is kept if it reaches the meeting 28 days or more before it begins, else refused with motion-late.",
+      "goal": "Every motion that comes in time is kept; no late one is.",
+      "acceptance": [{ "says": "A motion that comes after 28 days before the meeting is answered motion-late and ends there." }],
+      "outcomes": [
+        { "event": "refusedSender", "says": "The sender is not a member: refused silently.", "when": { "motion": ["-", "heard"] }, "if": "the sender is not a member" },
+        { "event": "received", "says": "The motion is kept as a draft.", "when": { "motion": ["-", "heard"], "meeting": ["-", "called"] }, "if": "no meeting date yet, or the motion comes no later than 28 days before it", "moves": ["motion.send"] },
+        { "event": "lateBeforeInvite", "says": "The motion is too late: motion-late, and it ends.", "when": { "motion": ["-", "heard"], "meeting": ["-", "called"] }, "if": "the motion comes later than 28 days before the meeting", "moves": ["motion.sendLate"] },
+        { "event": "lateAfterInvite", "says": "After the invitation a motion is always too late: motion-late.", "when": { "motion": ["-", "heard"], "meeting": ["invited", "waiting", "open", "closed"] }, "moves": ["motion.sendLate"] },
+        { "event": "again", "says": "A repeated report: nothing.", "else": true }
+      ]
+    },
+    "MotionSupported": {
+      "cue": "motion.supported", "on": ["motion"], "roles": ["member"],
+      "says": "A member supports a motion; support counts until the invitation goes out.",
+      "goal": "A motion has the support it needs by the invitation.",
+      "acceptance": [{ "says": "A motion without two supporters other than its maker is left out of the invitation." }],
+      "outcomes": [
+        { "event": "heardFirst", "says": "The support came before the motion; it is held until the motion comes.", "when": { "motion": ["-"] }, "moves": ["motion.hear"] },
+        { "event": "supports", "says": "The support is recorded.", "when": { "motion": ["heard", "draft"] } },
+        { "event": "tooLate", "says": "After the invitation support counts for nothing.", "else": true }
+      ]
+    },
+    "MotionAtCall": {
+      "cue": "motion.callMade", "on": ["motion", "meeting"], "roles": ["board", "office"],
+      "says": "When the meeting is called, a motion sent before it that is now less than 28 days before it is answered motion-late and ends.",
+      "goal": "No motion is kept that came in too late, however the call and the sending were ordered.",
+      "acceptance": [{ "says": "A draft is late when the call puts the meeting less than 28 days ahead of the day it came in." }],
+      "outcomes": [
+        { "event": "lateOnCall", "says": "The draft is too late: motion-late goes to its maker.", "when": { "motion": ["draft"], "meeting": ["called"] }, "if": "the meeting is less than 28 days ahead", "moves": ["motion.lateOnCall"] },
+        { "event": "stillInTime", "says": "The draft is still in time.", "when": { "motion": ["draft"], "meeting": ["called"] }, "if": "the meeting is 28 days or more ahead" },
+        { "event": "else", "says": "Nothing to check.", "else": true }
+      ]
+    },
+    "MotionChanged": {
+      "cue": "motion.changed", "on": ["motion", "meeting"], "roles": ["member", "office"],
+      "says": "The maker changes the text; until 15 days before the meeting it goes out again on the agenda, after that it is refused.",
+      "goal": "Members see the text they will vote on, at least 14 days before the meeting.",
+      "acceptance": [{ "says": "Every change after 15 days before the meeting is refused with change-too-late." }, { "says": "A change by anybody but the maker has no effect." }],
+      "outcomes": [
+        { "event": "changedInDraft", "says": "The text is changed before the invitation; no word is said.", "when": { "motion": ["draft"] } },
+        { "event": "changedOnAgenda", "says": "The text is changed; agenda is made anew and agenda-changed goes to all.", "when": { "motion": ["agenda/waiting"], "meeting": ["invited"] }, "if": "no later than 15 days before the meeting" },
+        { "event": "changeTooLate", "says": "The change is refused with change-too-late.", "when": { "motion": ["agenda/waiting"], "meeting": ["invited"] }, "if": "later than 15 days before the meeting" },
+        { "event": "changeTooLateLater", "says": "After the meeting opened the change is refused with change-too-late.", "when": { "motion": ["agenda"], "meeting": ["open", "waiting", "closed"] } },
+        { "event": "else", "says": "No change is possible in any other state.", "else": true }
+      ]
+    },
+    "MotionWithdrawn": {
+      "cue": "motion.withdrawn", "on": ["motion", "meeting"], "roles": ["member", "office"],
+      "says": "The maker withdraws a motion: silently before the invitation, with motion-withdrawn to all after it, and only until the meeting opens.",
+      "goal": "A withdrawn motion is known to all once it is out of the agenda.",
+      "acceptance": [{ "says": "A withdrawal from anybody but the maker has no effect." }, { "says": "Once the meeting has opened, a motion cannot be withdrawn." }],
+      "outcomes": [
+        { "event": "withdrawnBeforeInvite", "says": "The draft is withdrawn; no word is said.", "when": { "motion": ["draft"] }, "moves": ["motion.withdrawDraft"] },
+        { "event": "withdrawnAfterInvite", "says": "The motion is withdrawn; motion-withdrawn goes to all.", "when": { "motion": ["agenda/waiting"], "meeting": ["invited", "waiting"] }, "moves": ["motion.withdrawAgenda"] },
+        { "event": "else", "says": "A withdrawal in any other state has no effect.", "else": true }
+      ]
+    },
+    "MotionTakenOver": {
+      "cue": "motion.takenOver", "on": ["motion", "meeting"], "roles": ["member", "office"],
+      "says": "A supporter takes over a withdrawn motion until the meeting opens; the taker becomes its maker.",
+      "goal": "A motion nobody withdraws for good is still put to the members, if a supporter wants it.",
+      "acceptance": [{ "says": "Only a supporter can take a motion over." }, { "says": "Once the meeting opens, a withdrawn motion is dead and cannot be taken over." }],
+      "outcomes": [
+        { "event": "takeOverBeforeInvite", "says": "The motion becomes a draft again; no word is said.", "when": { "motion": ["withdrawn/draft"], "meeting": ["-", "called"] }, "moves": ["motion.takeDraft"] },
+        { "event": "takeOverDraftAfterInvite", "says": "The motion goes onto the agenda; motion-stands goes to all.", "when": { "motion": ["withdrawn/draft"], "meeting": ["invited", "waiting"] }, "moves": ["motion.takeLate"] },
+        { "event": "takeOverAgenda", "says": "The motion is on the agenda again; motion-stands goes to all.", "when": { "motion": ["withdrawn/agenda"], "meeting": ["invited", "waiting"] }, "moves": ["motion.takeAgenda"] },
+        { "event": "else", "says": "A takeover once the meeting opened, or from a non-supporter: nothing.", "else": true }
+      ]
+    },
+    "MeetingCalled": {
+      "cue": "meeting.called", "on": ["meeting"], "roles": ["board"],
+      "says": "The board calls the meeting for a date.",
+      "goal": "One general assembly is set.",
+      "acceptance": [{ "says": "The meeting has a date before it is invited." }],
+      "outcomes": [
+        { "event": "called", "says": "The meeting is called; the motions sent before the call are checked against its date.", "when": { "meeting": ["-"] }, "moves": ["meeting.call"], "cues": ["motion.callMade"] },
+        { "event": "again", "says": "A repeated call: nothing.", "else": true }
+      ]
+    },
+    "Invitation": {
+      "cue": "meeting.inviteDue", "on": ["meeting"], "roles": ["office", "member", "board"],
+      "says": "21 days before the meeting the invitation goes to all members with the agenda; then each motion is put on it or left out.",
+      "goal": "Every member gets the invitation and the agenda exactly 21 days before.",
+      "acceptance": [{ "says": "Every motion sent before the invitation is either on the agenda or left out, with its maker told." }, { "says": "Every member is told about the invitation once." }],
+      "outcomes": [
+        { "event": "invite", "says": "The invitation goes to all members; the motions are then decided on by their own scene.", "when": { "meeting": ["called"] }, "moves": ["meeting.invite"], "cues": ["motion.invitationDue"] }
+      ]
+    },
+    "Reminder": {
+      "cue": "meeting.reminderDue", "on": ["meeting"], "roles": ["office", "member"],
+      "says": "Seven days before the meeting, a reminder goes to each member with a vote who has said neither yes nor no and given no proxy.",
+      "goal": "Undecided voters are asked once more.",
+      "acceptance": [{ "says": "Only members with a vote, no answer and no proxy get the reminder." }],
+      "outcomes": [
+        { "event": "reminded", "says": "The reminder goes out.", "when": { "meeting": ["invited"] } }
+      ]
+    },
+    "MotionAtInvitation": {
+      "cue": "motion.invitationDue", "on": ["motion"], "roles": ["office"],
+      "says": "A motion sent before the invitation stands on the agenda if it has two supporters other than its maker; otherwise it is left out and its maker is told motion-unsupported.",
+      "goal": "The agenda holds exactly the motions with the support they need.",
+      "acceptance": [{ "says": "A motion with two supporters other than its maker is on the agenda." }],
+      "outcomes": [
+        { "event": "onAgenda", "says": "The motion is on the agenda.", "when": { "motion": ["draft"] }, "if": "it has two supporters other than its maker, who are still members", "moves": ["motion.invite"] },
+        { "event": "leftOut", "says": "The motion is left out; motion-unsupported goes to its maker.", "when": { "motion": ["draft"] }, "if": "it has fewer than two such supporters", "moves": ["motion.leaveOut"] },
+        { "event": "else", "says": "Not a draft: the invitation does not touch it.", "else": true }
+      ]
+    },
+    "MeetingOpens": {
+      "cue": "meeting.opened", "on": ["meeting"], "roles": ["chair", "hall"],
+      "says": "The chair opens the first or second meeting; withdrawn motions that were not taken over are dead.",
+      "goal": "The meeting starts only once it is due, and withdrawn motions are settled.",
+      "acceptance": [{ "says": "No motion is put to a vote before the meeting is open." }],
+      "outcomes": [
+        { "event": "opensFirst", "says": "The first meeting opens.", "when": { "meeting": ["invited"] }, "moves": ["meeting.open"], "cues": ["motion.opensNow"] },
+        { "event": "opensSecond", "says": "The second meeting opens.", "when": { "meeting": ["waiting"] }, "moves": ["meeting.reopen"], "cues": ["motion.opensNow"] },
+        { "event": "else", "says": "An opening that is not due does nothing.", "else": true }
+      ]
+    },
+    "MotionAtOpening": {
+      "cue": "motion.opensNow", "on": ["motion"], "roles": ["chair"],
+      "says": "When the meeting opens, a withdrawn motion that nobody took over is dead.",
+      "goal": "Nothing withdrawn stays open for takeover after the meeting opens.",
+      "acceptance": [{ "says": "A withdrawn motion is dead once the meeting has opened." }],
+      "outcomes": [
+        { "event": "dies", "says": "The withdrawn motion is dead.", "when": { "motion": ["withdrawn/draft", "withdrawn/agenda"] }, "moves": ["motion.kill"] },
+        { "event": "else", "says": "Any other motion waits for its vote.", "else": true }
+      ]
+    },
+    "VoteOpens": {
+      "cue": "vote.opened", "on": ["motion", "meeting"], "roles": ["chair", "hall"],
+      "says": "A vote opens on a motion; without a quorum the hall is told no-quorum and the vote does not take place.",
+      "goal": "Votes are taken only with a quorum present.",
+      "acceptance": [{ "says": "No vote opens without a quorum." }],
+      "outcomes": [
+        { "event": "voteOpens", "says": "The vote opens.", "when": { "motion": ["agenda/waiting"], "meeting": ["open"] }, "if": "no other vote is open, and the room has a quorum (at least a third of the voting members, present or by proxy; none needed at the second meeting)", "moves": ["motion.voteOpen"] },
+        { "event": "noQuorumAtOpen", "says": "The hall is told no-quorum; the motion is not decided.", "when": { "motion": ["agenda/waiting"], "meeting": ["open"] }, "if": "no other vote is open, and the room has no quorum" },
+        { "event": "otherVoteOpen", "says": "Another motion is under a vote: this one waits its turn.", "when": { "motion": ["agenda/waiting"], "meeting": ["open"] }, "if": "another motion's vote is open" },
+        { "event": "else", "says": "A vote cannot open on this motion now.", "else": true }
+      ]
+    },
+    "BallotCast": {
+      "cue": "ballot.cast", "on": ["motion", "member"], "roles": ["member", "hall"],
+      "says": "A vote is cast for the one in the room and those whose proxy they hold; each member's vote counts once, the first.",
+      "goal": "Each vote is counted once, by somebody entitled to cast it.",
+      "acceptance": [{ "says": "A vote is refused, and the hall told ballot-refused, when the caster is not in the room, the member is not entitled, already voted, or the motion is about that member." }],
+      "outcomes": [
+        { "event": "counted", "says": "The vote is recorded.", "when": { "motion": ["agenda/voting"], "member": ["unpaid", "paid"] }, "if": "the caster is in the room; the member for whom it is cast has a vote, and the caster holds that proxy unless it is their own; no earlier vote by that member on this motion; and the motion is not about that member" },
+        { "event": "ballotRefused", "says": "The hall is told ballot-refused.", "when": { "motion": ["agenda/voting"], "member": ["unpaid", "paid"] }, "if": "any of the conditions above fails" },
+        { "event": "refusedNoVote", "says": "No vote is open on this motion, or the caster has no vote: ballot-refused.", "else": true }
+      ]
+    },
+    "VoteCloses": {
+      "cue": "vote.closed", "on": ["motion", "meeting"], "roles": ["chair", "hall", "office"],
+      "says": "A vote closes: with a quorum the motion passes or fails; without one it is not decided and the vote does not count.",
+      "goal": "Each motion is decided by the rule, or left open for another try.",
+      "acceptance": [{ "says": "A motion that changes the articles passes only with three quarters of yes and no votes together being yes, and at least one." }, { "says": "Abstentions are not counted." }],
+      "outcomes": [
+        { "event": "passes", "says": "The motion passes; the result goes to the hall and the result document.", "when": { "motion": ["agenda/voting"], "meeting": ["open"] }, "if": "quorum at closing, and more yes than no (for an articles change: the three-quarters rule)", "moves": ["motion.passed"] },
+        { "event": "fails", "says": "The motion fails; the result goes to the hall and the result document.", "when": { "motion": ["agenda/voting"], "meeting": ["open"] }, "if": "quorum at closing, and the motion did not pass", "moves": ["motion.failed"] },
+        { "event": "noQuorumAtClose", "says": "No quorum: the hall is told no-quorum; the vote does not count and the motion is not decided.", "when": { "motion": ["agenda/voting"], "meeting": ["open"] }, "if": "no quorum at closing", "moves": ["motion.voteVoid"] },
+        { "event": "else", "says": "No vote is open to close.", "else": true }
+      ]
+    },
+    "MotionAtMeetingClose": {
+      "cue": "motion.closeVote", "on": ["motion"], "roles": ["chair"],
+      "says": "When the meeting closes while a vote is still open, that vote does not count and the motion is undecided.",
+      "goal": "No vote is left open after the meeting closes.",
+      "acceptance": [{ "says": "No motion is in a vote once the meeting has closed." }],
+      "outcomes": [
+        { "event": "voidOpenVote", "says": "The open vote does not count.", "when": { "motion": ["agenda/voting"] }, "moves": ["motion.voteVoid"] },
+        { "event": "else", "says": "No vote is open on it.", "else": true }
+      ]
+    },
+    "MeetingCloses": {
+      "cue": "meeting.closed", "on": ["meeting", "minutes"], "roles": ["chair", "office", "member"],
+      "says": "The meeting closes: minutes are made. After the first meeting, if motions are left, the office sends second-invitation to all with them, and the second meeting may open. After the second meeting, motions still undecided lapse.",
+      "goal": "Minutes are made at every close; no motion is left floating after the assembly ends.",
+      "acceptance": [{ "says": "After the second meeting, no motion is left undecided." }, { "says": "Members who joined after the first invitation have no vote at the second meeting either." }],
+      "outcomes": [
+        { "event": "closeFirstLeft", "says": "The first meeting closes with motions left: the minutes are made; second-invitation goes to all with those motions; the second meeting is set 14 days after the first was due to begin.", "when": { "meeting": ["open/first"] }, "if": "some motion is on the agenda, waiting or under a vote, not decided", "moves": ["meeting.closeFirst", "minutes.make"], "cues": ["motion.closeVote", "proxy.wakeNow"] },
+        { "event": "closeFirstNone", "says": "The first meeting closes with nothing left: the minutes are made; no second meeting.", "when": { "meeting": ["open/first"] }, "if": "no motion is left undecided", "moves": ["meeting.closeFirstNone", "minutes.make"], "cues": ["motion.closeVote", "proxy.wakeNow"] },
+        { "event": "closeSecond", "says": "The second meeting closes; the minutes are made; motions still undecided are dead.", "when": { "meeting": ["open/second"] }, "moves": ["meeting.closeSecond", "minutes.make"], "cues": ["motion.closeVote", "motion.lapseNow", "proxy.wakeNow"] },
+        { "event": "else", "says": "A close while nothing is open does nothing.", "else": true }
+      ]
+    },
+    "MotionAtLapse": {
+      "cue": "motion.lapseNow", "on": ["motion"], "roles": ["chair"],
+      "says": "A motion not decided at the second meeting lapses.",
+      "goal": "Every motion ends decided, withdrawn or dead.",
+      "acceptance": [{ "says": "After the second meeting nothing is on the agenda undecided." }],
+      "outcomes": [
+        { "event": "lapses", "says": "The motion is dead.", "when": { "motion": ["agenda/waiting"] }, "moves": ["motion.lapse"] },
+        { "event": "else", "says": "Decided or withdrawn motions are not touched.", "else": true }
+      ]
+    },
+    "MinutesCorrected": {
+      "cue": "minutes.corrected", "on": ["minutes"], "roles": ["chair", "office"],
+      "says": "Somebody corrects the minutes before they are signed: they are made anew and the chair is asked again.",
+      "goal": "Signed minutes are right; unsigned ones can be corrected.",
+      "acceptance": [{ "says": "Minutes once signed are not changed." }],
+      "outcomes": [
+        { "event": "remade", "says": "The minutes are made anew; the chair gets sign-minutes again.", "when": { "minutes": ["unsigned"] }, "moves": ["minutes.make"] },
+        { "event": "else", "says": "Signed minutes are fixed: nothing.", "else": true }
+      ]
+    },
+    "MinutesSigned": {
+      "cue": "minutes.signed", "on": ["minutes"], "roles": ["chair", "office"],
+      "says": "The chair signs the minutes: they are fixed, sent to all, and each motion that passed gets its responsible person's task.",
+      "goal": "Passed motions are followed up by a named person, once.",
+      "acceptance": [{ "says": "Each passed motion gets your-task only if it still has a responsible person." }],
+      "outcomes": [
+        { "event": "signed", "says": "The minutes are signed; minutes go to all; the passed motions become tasks.", "when": { "minutes": ["unsigned"] }, "moves": ["minutes.sign"], "cues": ["motion.taskNow"] },
+        { "event": "else", "says": "Nothing to sign.", "else": true }
+      ]
+    },
+    "MotionTask": {
+      "cue": "motion.taskNow", "on": ["motion"], "roles": ["office"],
+      "says": "A passed motion becomes a task; its responsible person gets your-task, if there is one.",
+      "goal": "Every passed motion with a responsible person has its task sent once.",
+      "acceptance": [{ "says": "A passed motion without a responsible person has no your-task sent." }],
+      "outcomes": [
+        { "event": "tasked", "says": "The task is given.", "when": { "motion": ["passed"] }, "moves": ["motion.task"] },
+        { "event": "else", "says": "Not a passed motion: nothing.", "else": true }
+      ]
+    },
+    "MinutesReask": {
+      "cue": "minutes.signDue", "on": ["minutes"], "roles": ["office", "chair"],
+      "says": "The chair has not signed 14 days after the last ask: ask once more.",
+      "goal": "The chair is asked until the minutes are signed.",
+      "acceptance": [{ "says": "The chair is asked again every 14 days while the minutes are unsigned." }],
+      "outcomes": [
+        { "event": "askAgain", "says": "sign-minutes is given to the chair again.", "when": { "minutes": ["unsigned"] } }
+      ]
+    },
+    "TaskOverdue": {
+      "cue": "motion.taskOverdue", "on": ["motion"], "roles": ["office"],
+      "says": "60 days after the task was given and not reported done, the responsible person gets task-overdue, once; with nobody responsible, no mail.",
+      "goal": "A late task is noticed once.",
+      "acceptance": [{ "says": "task-overdue is sent at most once per motion." }],
+      "outcomes": [
+        { "event": "overdue", "says": "task-overdue goes to the responsible person, if there is one.", "when": { "motion": ["tasked"] } }
+      ]
+    },
+    "TaskDone": {
+      "cue": "task.done", "on": ["motion"], "roles": ["member"],
+      "says": "The responsible person reports the task done.",
+      "goal": "Done tasks are recorded and no reminders follow.",
+      "acceptance": [{ "says": "A done task stops the overdue clock." }],
+      "outcomes": [
+        { "event": "done", "says": "The task is done.", "when": { "motion": ["passed", "tasked"] }, "moves": ["motion.done"] },
+        { "event": "else", "says": "A done report for something not a task: nothing.", "else": true }
+      ]
+    },
+    "MotionMakerLeft": {
+      "cue": "motion.makerLeft", "on": ["motion", "meeting"], "roles": ["member", "office"],
+      "says": "A motion whose maker left is treated as withdrawn at that moment: silently before the invitation, with motion-withdrawn to all after it; once the meeting is open it is dead.",
+      "goal": "A departed maker's motion does not go on without them, and can still be taken over where the rules allow.",
+      "acceptance": [{ "says": "No motion stays on the agenda with a maker who has left." }],
+      "outcomes": [
+        { "event": "withdrawnBeforeInvite", "says": "The draft is withdrawn; no word is said.", "when": { "motion": ["draft"], "meeting": ["-", "called"] }, "moves": ["motion.withdrawDraft"] },
+        { "event": "withdrawnAfterInvite", "says": "The motion is withdrawn; motion-withdrawn goes to all.", "when": { "motion": ["agenda/waiting"], "meeting": ["invited", "waiting"] }, "moves": ["motion.withdrawAgenda"] },
+        { "event": "diesOpen", "says": "The meeting is open: nobody can take it over, so it is dead.", "when": { "motion": ["agenda/waiting"], "meeting": ["open"] }, "moves": ["motion.dieOpen"] },
+        { "event": "else", "says": "Voting on it goes on, and a finished or withdrawn motion is not touched.", "else": true }
+      ]
+    },
+    "MotionResponsibleLeft": {
+      "cue": "motion.responsibleLeft", "on": ["motion"], "roles": ["office"],
+      "says": "The responsible person left before the task was done: the office must find somebody else.",
+      "goal": "Every passed or tasked motion still has someone answerable, or the office knows it does not.",
+      "acceptance": [{ "says": "The office is asked to find a responsible person when the one named left." }],
+      "outcomes": [
+        { "event": "findSomebody", "says": "The office is asked to find a responsible person; no one is named to the system.", "when": { "motion": ["passed", "tasked"] } },
+        { "event": "else", "says": "Nothing is owed by a motion not yet passed.", "else": true }
+      ]
+    },
+    "ProxyHolderLeft": {
+      "cue": "proxy.holderLeft", "on": ["proxy", "meeting"], "roles": ["member", "office"],
+      "says": "A proxy held by someone who left is void, if the meeting has not opened yet; the giver may give a new one.",
+      "goal": "Votes are not counted through a holder who is gone.",
+      "acceptance": [{ "says": "A giver whose holder left before the meeting opened is told proxy-void." }],
+      "outcomes": [
+        { "event": "voided", "says": "The proxy is void; proxy-void goes to the giver.", "when": { "proxy": ["given", "asleep"], "meeting": ["-", "called", "invited", "waiting"] }, "moves": ["proxy.void"] },
+        { "event": "voidedLater", "says": "The holder left once the meeting had opened: the proxy ends, and nobody is told.", "when": { "proxy": ["given", "asleep"], "meeting": ["open", "closed"] }, "moves": ["proxy.void"] },
+        { "event": "else", "says": "No proxy to this holder.", "else": true }
+      ]
+    },
+    "ProxyGiverLeft": {
+      "cue": "proxy.giverLeft", "on": ["proxy"], "roles": ["member"],
+      "says": "A giver who left has no proxy in force.",
+      "goal": "A departed giver's proxy does not count.",
+      "acceptance": [{ "says": "No proxy in force belongs to a member who left." }],
+      "outcomes": [
+        { "event": "ends", "says": "The proxy ends.", "when": { "proxy": ["given", "asleep"] }, "moves": ["proxy.end"] },
+        { "event": "else", "says": "No proxy to end.", "else": true }
+      ]
+    },
+    "ProxyWake": {
+      "cue": "proxy.wakeNow", "on": ["proxy"], "roles": ["member"],
+      "says": "When the meeting closes, a proxy that slept while its giver was present is in force again.",
+      "goal": "A proxy is of use again for the next meeting.",
+      "acceptance": [{ "says": "A proxy wakes when its meeting closes." }],
+      "outcomes": [
+        { "event": "wakes", "says": "The proxy is in force again.", "when": { "proxy": ["asleep"] }, "moves": ["proxy.wake"] },
+        { "event": "else", "says": "Nothing sleeps.", "else": true }
+      ]
+    },
+    "ProxyGiven": {
+      "cue": "proxy.given", "on": ["proxy", "member"], "roles": ["member", "office"],
+      "says": "A member gives a proxy to another; it must be held 48 hours before the meeting; nobody holds more than two; a newer proxy replaces an older one, unless refused, when the older stands.",
+      "goal": "Every proxy in force is valid, and each member is told the outcome.",
+      "acceptance": [{ "says": "No one holds more than two proxies." }, { "says": "A proxy given while the giver is in the room is refused." }],
+      "outcomes": [
+        { "event": "given", "says": "The proxy is accepted (proxy-accepted).", "when": { "proxy": ["-", "over"], "member": ["unpaid", "paid"] }, "if": "the giver is not in the room, no later than 48 hours before the meeting (the second meeting has its own date), and the holder holds fewer than two (asleep ones count)", "moves": ["proxy.give"] },
+        { "event": "sameHolderAgain", "says": "A repeated report of the proxy in force: nothing changes.", "when": { "proxy": ["given"], "member": ["unpaid", "paid"] }, "if": "the holder is the one already holding it" },
+        { "event": "refusedNew", "says": "The proxy is refused (proxy-refused); none stands.", "when": { "proxy": ["-", "over"], "member": ["unpaid", "paid"] }, "if": "the giver is in the room, later than 48 hours before the meeting, or the holder already holds two" },
+        { "event": "replaced", "says": "The newer proxy takes the place of the older one (proxy-accepted).", "when": { "proxy": ["given"], "member": ["unpaid", "paid"] }, "if": "to another holder, the giver not in the room, no later than 48 hours before the meeting, and the new holder holds fewer than two" },
+        { "event": "refusedKeepsOld", "says": "The new proxy is refused; the older one stands (proxy-refused).", "when": { "proxy": ["given"], "member": ["unpaid", "paid"] }, "if": "the giver is in the room, later than 48 hours before the meeting, or the new holder already holds two" },
+        { "event": "refusedAsleep", "says": "The giver is in the room: proxy-refused.", "when": { "proxy": ["asleep"] } },
+        { "event": "else", "says": "A member who has left gives nothing.", "else": true }
+      ]
+    },
+    "ProxyTakenBack": {
+      "cue": "proxy.takenBack", "on": ["proxy"], "roles": ["member"],
+      "says": "A giver takes back a proxy; possible until the meeting opens.",
+      "goal": "The giver keeps control of their vote until the meeting opens.",
+      "acceptance": [{ "says": "A proxy taken back after the meeting opened stands." }],
+      "outcomes": [
+        { "event": "takenBack", "says": "The proxy is taken back.", "when": { "proxy": ["given", "asleep"] }, "if": "the meeting has not opened", "moves": ["proxy.takeBack"] },
+        { "event": "tooLate", "says": "The meeting has opened, or the assembly has closed: the proxy stands.", "when": { "proxy": ["given", "asleep"] }, "if": "the meeting is open, or the assembly has closed" },
+        { "event": "else", "says": "There is no proxy to take back.", "else": true }
+      ]
+    },
+    "AttendanceSaid": {
+      "cue": "attendance.said", "on": ["member"], "roles": ["member", "office"],
+      "says": "A member says whether they come; they may change their mind.",
+      "goal": "The office knows who is coming.",
+      "acceptance": [{ "says": "The latest answer of a member is the one that counts." }],
+      "outcomes": [
+        { "event": "said", "says": "The answer is recorded.", "when": { "member": ["unpaid", "paid"] } },
+        { "event": "else", "says": "A member who has left: nothing.", "else": true }
+      ]
+    },
+    "MailReturned": {
+      "cue": "mail.returned", "on": ["member"], "roles": ["office"],
+      "says": "A mail comes back undelivered; the office telephones the member, once per member.",
+      "goal": "Each member without a working address is telephoned once.",
+      "acceptance": [{ "says": "A member is telephoned at most once." }],
+      "outcomes": [
+        { "event": "telephone", "says": "The office telephones the member.", "when": { "member": ["unpaid", "paid"] }, "if": "the member has not been telephoned before" },
+        { "event": "alreadyTelephoned", "says": "The member was telephoned already: nothing.", "when": { "member": ["unpaid", "paid"] }, "if": "the member was telephoned before" },
+        { "event": "else", "says": "A member who has left gets nothing.", "else": true }
+      ]
+    },
+    "MemberArrives": {
+      "cue": "member.arrived", "on": ["member", "proxy"], "roles": ["member", "chair"],
+      "says": "A member arrives at the meeting; a proxy they gave goes to sleep, of no use for that day.",
+      "goal": "A member present in person votes for themselves.",
+      "acceptance": [{ "says": "A proxy given by a member who is present is asleep." }],
+      "outcomes": [
+        { "event": "arrivesWithProxy", "says": "The member is in the room; their proxy sleeps.", "when": { "member": ["unpaid", "paid"], "proxy": ["given"] }, "moves": ["proxy.sleep"] },
+        { "event": "arrives", "says": "The member is in the room.", "when": { "member": ["unpaid", "paid"], "proxy": ["-", "over", "asleep"] } },
+        { "event": "else", "says": "A member who has left does not arrive.", "else": true }
+      ]
+    },
+    "MemberWentHome": {
+      "cue": "member.wentHome", "on": ["member"], "roles": ["member"],
+      "says": "A member leaves the room early; their proxy stays asleep until the meeting closes.",
+      "goal": "Room counts are right.",
+      "acceptance": [{ "says": "Leaving early does not wake a proxy." }],
+      "outcomes": [
+        { "event": "wentHome", "says": "The member is no longer in the room.", "when": { "member": ["unpaid", "paid"] } },
+        { "event": "else", "says": "Nothing to do.", "else": true }
+      ]
+    }
+  },
+  "never": [
+    { "says": "a motion is left undecided after the assembly has closed", "states": { "meeting": "closed", "motion": "agenda" } },
+    { "says": "a vote is open after the meeting has closed", "states": { "meeting": "closed", "motion": "agenda/voting" } },
+    { "says": "a motion is on the agenda before the meeting is called", "states": { "meeting": ["-"], "motion": "agenda" } },
+    { "says": "a task is given before the meeting is invited", "states": { "meeting": ["-", "called"], "motion": "tasked" } }
+  ],
+  "questions": [
+    { "question": "Before the invitation, may a withdrawn motion be taken over, and is anybody told?", "default": "Yes, it may be taken over; nothing is said before the invitation, and motion-stands goes out only when the motion is on the agenda." },
+    { "question": "After the invitation, a motion withdrawn before it was invited and later taken over: does it go onto the agenda?", "default": "Yes; it goes onto the agenda and motion-stands goes to all." },
+    { "question": "A support or change arrives before the motion itself (events out of order). What happens?", "default": "A support is held until the motion comes; a change, withdrawal or takeover before the motion is ignored, since there is no maker yet." },
+    { "question": "The first meeting closes with no motion left. Is a second meeting still possible?", "default": "No second invitation goes out, and the assembly rests in waiting; the chair does not open a second meeting." },
+    { "question": "The chair never opens the second meeting, or never closes the meeting. Is anybody told?", "default": "Nothing more is sent; the assembly rests where it is (waiting, or open with its proxies asleep)." },
+    { "question": "Minutes of a second meeting when the first were already signed: are they new minutes to be signed?", "default": "Yes: new minutes are made at each close and must be signed, and a signed set is not changed." },
+    { "question": "A proxy is given while the giver is already in the room.", "default": "Refused with proxy-refused; a member present in person gives no proxy." },
+    { "question": "When do proxies that slept during the meeting wake again?", "default": "When the meeting closes, so they count at the second meeting too." },
+    { "question": "The meeting is called less than five weeks ahead, or after the invitation date.", "default": "Accepted as called; the invitation goes out at once if its date has passed." },
+    { "question": "The maker leaves while a vote is open on the motion.", "default": "The vote runs to its close as it stands; the motion is not withdrawn." },
+    { "question": "A responsible person leaves: the office finds somebody else. Is the new person named to the system?", "default": "No. The new responsible person is handled outside the system; no your-task is sent later, and task-overdue has nobody to go to." },
+    { "question": "A motion is sent by someone who is not a member, or has left.", "default": "Refused silently." },
+    { "question": "The holder of a proxy leaves while the meeting is open.", "default": "The proxy ends at once and nobody is told; the giver may give a new one only while it is possible to give one." },
+    { "question": "A correction of the minutes restarts the 14-day count to the chair.", "default": "No: the clock runs from the first ask, as the runtime's clocks restart only on leaving a state; a correction re-asks the chair at once, and the next reminder comes 14 days after the first ask." },
+    { "question": "The chair opens the second meeting before its date.", "default": "Accepted: the opening is the chair's act; the date only sets the proxy and change deadlines." }
+  ]
+}

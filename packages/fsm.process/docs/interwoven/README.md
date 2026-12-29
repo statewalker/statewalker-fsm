@@ -25,8 +25,8 @@ A, B, C and D are made from the same description, with the same care for repeate
 | **right, normal tier**: checkout, of 199 | 199 | 199 | 199 | 199 |
 | assembly, of 200, first making | 200 | 12 (22) | 200 | 146 (200) |
 | assembly, second making | 10 (22) | 199 | 200 | 190 (200) |
-| **right, small tier**: checkout, two makings | 199, 184 | 35, 134 | 152, @@CS2@@ | 174, 38 |
-| assembly, two makings | 147 (195), 189 | 187 (198), 79 (81) | @@AS1@@, 152 (156) | 118 (126), 186 |
+| **right, small tier**: checkout, two makings | 199, 184 | 35, 134 | 152, 1 | 174, 38 |
+| assembly, two makings | 147 (195), 189 | 187 (198), 79 (81) | 145 (156), 152 (156) | 118 (126), 186 |
 | **seen by a fresh reader**: decision points found, % | 90 to 98 | 94 to 98 | 97 to 100 | 87 to 97 |
 | **rule change**, normal tier: right afterwards | all | all but one mild | all | all but one mild |
 | rule change: cost, both processes | $0.80 | $0.90 | $1.45 | $0.81 |
@@ -45,7 +45,7 @@ Cases are generated from a seed: several people, baskets, motions and proxies at
 
 **A capable maker gets nearly everything right in any form.** At the normal tier the only grave faults are two copies of one slip (part 6), in one A and one B. The other wrong cases are open readings.
 
-**A weak maker is safest with plain handlers.** At the small tier the four handler designs have 184 to 199 of the checkout and 189 to 195 of the assembly. Scripts, storylines and facts fall further, and scripts and facts swing widely from one making to the next. In scripts and facts the small maker often lost track of what was done already: goods stayed held, a request was made again.
+**A weak maker is safest with plain handlers.** At the small tier the four handler designs have 184 to 199 of the checkout and 189 to 195 of the assembly. The other three swing widely from one making to the next, and each has a making that is of no use: scripts 35, storylines 1, facts 38 of the checkout. The storylines with 1 of 199 stop with an error in nearly every case: the maker declared the cues between scenes in the wrong form, and more was wrong behind that. In scripts and facts the small maker often lost track of what was done already: goods stayed held, a request was made again.
 
 **The key was corrected during the work, and this helped two forms.** I found the points to correct by looking at the failures of the handlers. On the key as first committed, the checkout looks different:
 
@@ -87,7 +87,7 @@ The checkout's and the assembly's new rules (`change.md`) each touch several sto
 
 Nothing broke that was right before. In the checkout, B and D each have one case with a mail or a request at the wrong time; D had one such case before the change too. So changing was easy in all forms. C needed the most lines, because each change is made twice: in the declaration and in the code of the scene.
 
-The assembly's numbers allow a second reading of the text in three points; see "What the key leaves open".
+The assembly's numbers here allow both readings of the text in three points (see "What the key leaves open"). By the strict key they are 120 of 149 for A, B and C, and 99 for D.
 
 ## 4. What is found without running
 
@@ -113,7 +113,9 @@ So the checker is weak, but it is not a copy of the cases. Two of the three faul
 
 The rest can hardly be found this way: a wrong number of days, goods not set free inside a scene, a clock not started anew, a wrong belief that is declared as wrongly as it is coded.
 
-**While C was being made** the checker did help: in the checkout's first plan it reported that an account whose owner asked to close it could stay in "leaving" for ever. The maker then added the daily look at such accounts. It passed the final C designs, which had no fault in the scored cases, so there was no real fault left to hold against it. The maker saw its limit too, and wrote: "The checker can't see one hole: `payment.matched` with no early word kept would match no `if` in `PaymentNotice`."
+**One real fault was seen beforehand.** The small-tier C with 1 of 199 fails the check with 26 problems. The maker had been told to keep the check clean, and handed it over all the same. Nothing comparable warned of the failed scripts and facts.
+
+**While C was being made** the checker did help: in the checkout's first plan it reported that an account whose owner asked to close it could stay in "leaving" for ever. The maker then added the daily look at such accounts. It passed the final normal-tier C designs, which had no fault in the scored cases, so there was no real fault left there to hold against it. The maker saw its limit too, and wrote: "The checker can't see one hole: `payment.matched` with no early word kept would match no `if` in `PaymentNotice`."
 
 ## 5. The analysis or the machine?
 
@@ -125,10 +127,10 @@ B+ had no review, so it is held against C as C was before its review.
 | --- | --- | --- | --- |
 | checkout, normal tier, of 199 | 199 | 199 | 199 |
 | assembly, normal tier, of 200 | 12 (22), 199 | 199 | 87 (95), 200 |
-| checkout, small tier, of 199 | 35, 134 | 189, 189 | 148, @@CSD2@@ |
-| assembly, small tier, of 200 | 187 (198), 79 (81) | 19 (29), 198 | @@ASD1@@, 134 (138) |
+| checkout, small tier, of 199 | 35, 134 | 189, 189 | 148, 13 |
+| assembly, small tier, of 200 | 187 (198), 79 (81) | 19 (29), 198 | 77 (89), 134 (138) |
 
-**The analysis without the machine is as good as with it.** B+ is nowhere clearly behind C, at $0.78 instead of $1.50 to $2.10 (the analysis itself, about $0.60 to $1.05, comes on top for both). Whether the analysis is better than nothing is less clear. For a capable maker the difference is one slip in one making. For a weak maker it helped in the checkout both times, and in the assembly once and once not. That is a hint, not a proof.
+**The analysis without the machine is as good as with it.** B+ is behind C in one of its six makings (19 of 200, small tier) and level or ahead in the others. It is not much cheaper: $0.78, and the analysis for $0.62 to $1.05 comes on top, against $1.50 to $2.10 for C without its review. Whether the analysis is better than nothing is less clear. For a capable maker the difference is one slip in one making. For a weak maker it helped in the checkout both times, and in the assembly once and once not. That is a hint, not a proof.
 
 ## 6. The second look
 
@@ -141,7 +143,7 @@ The plan gave the review only to C, as a part of its procedure. That was not a f
 | A, second making | 10 (22) | 190 (200) | $0.99 |
 | B, first making | 12 (22) | 190 (200) | $1.03 |
 
-In brackets: with both readings of the open points. **The reader must be capable.** Three small-tier readers and a small-tier mender did little: @@SREV@@. In A and B it was the same grave slip: the design sends its messages through a list of its own, and the document "result" and the message to the hall "result" had the same key, so the hall was never told. Two makers made it, in two different forms. In C's draft the fault was mild (the minutes were written anew at each reminder). C's draft also had one key for the document and the message; it did no harm there, because it was called directly and the outer system keeps keys apart for each operation.
+In brackets: with both readings of the open points. **The reader must be capable.** Three small-tier readers and a small-tier mender helped only in part: in the checkout C went from 148 to 152 and from 13 to 1, in the assembly from 77 to 145 and from 134 to 152. In A and B it was the same grave slip: the design sends its messages through a list of its own, and the document "result" and the message to the hall "result" had the same key, so the hall was never told. Two makers made it, in two different forms. In C's draft the fault was mild (the minutes were written anew at each reminder). C's draft also had one key for the document and the message; it did no harm there, because it was called directly and the outer system keeps keys apart for each operation.
 
 ## Where the formalism got in the way
 
@@ -198,7 +200,7 @@ In this order, all beside the engine or in its checker:
 
 ## Money
 
-@@MONEY@@
+$42.85 of $50, for 199 calls: making $24, reviews and mending after them $5, changes of a rule $7, readers and markers $5, planted faults $1. The conversation that ran the experiment is not in it; it has no report of its own cost. `SPEND.md` has the table.
 
 ## What is where
 
