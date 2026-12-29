@@ -1,0 +1,72 @@
+[
+ {
+  "by": "roles",
+  "grave": true,
+  "source": "\"We make the document `result` and tell the hall `result`.\"",
+  "course": "A first or second sitting is open, a motion is voted, and the chair closes the vote (with a quorum at the first sitting). `documents.make` is called with the key `result|t1`, then `hall.tell` with the same key `result|t1`. A second call with a known key does nothing and returns the first answer. So the document is made, but the hall is never told the result. This happens for every decided motion.",
+  "place": "scenes.mjs, VoteCloses: the two calls keyed `result|${motion.id}`"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "\"We must have it 48 hours before the meeting; a later one is refused.\" / \"The giver gets `proxy-accepted` or `proxy-refused`.\"",
+  "course": "A proxy arrives just before the 48-hour limit. `proxy-accepted` is sent and the machine stops at that call. The in-memory `heard` map is lost, so the replayed scene judges the deadline by the later `now()`. If that is past the limit, the giver also gets `proxy-refused`, and the proxy they were told was accepted is never stored. The 15-day limit for text changes and the 28-day limit for motions are judged the same way, so something heard in time can be treated as late.",
+  "place": "scenes.mjs, `heard` / `note` / `when` (used by ProxyGiven, MotionChanged, MotionSent)"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "\"Nobody gets the same message twice for the same reason.\"",
+  "course": "During an open vote on t1, a ballot is refused (for example, the caster is not in the room) and the hall is told `ballot-refused`. The chair closes the vote, then the same `ballot.cast` is reported again. It was never kept, so it is refused again. The key now contains `closed` instead of `open`, so the hall is told a second time about the same ballot. A repeat arriving during a later round of the same motion also gets a new key.",
+  "place": "scenes.mjs, BallotCast: the key `refused|motion|round|closed/open|by|for|choice`"
+ },
+ {
+  "by": "storylines",
+  "grave": true,
+  "source": "\"Until the invitation goes out, the maker may change the text\"; \"After the invitation the maker may still change the text ... We then make the document `agenda` anew and send `agenda-changed` to all members.\"",
+  "course": "The maker sends a motion with text A, changes it to B, then decides A was right and changes it back to A. Because A is already in `texts`, `news` is false and the last change is thrown away. Before the invitation the motion goes onto the agenda as B. After the invitation, even well before the 15-day limit, the text stays B: no new agenda and no `agenda-changed`. A late change back to an earlier wording also gets no `change-too-late`. Members then vote on a wording the maker has replaced.",
+  "place": "scenes.mjs MotionChanged (`news = theirs && !(motion.texts ?? []).includes(p.text)`); play.json MotionChanged outcomes `quietly`, `anew`, `ignoredOnAgenda`"
+ },
+ {
+  "by": "storylines",
+  "grave": false,
+  "source": "\"The giver gets `proxy-accepted` or `proxy-refused`.\"",
+  "course": "The refusal's key is holder, number of proxies accepted so far, and reason. It does not tell one attempt or one sitting from another. A member gives a proxy to B too late for the first meeting and gets `proxy-refused` (B|0|late). After the second invitation they give B a proxy again, this time too late for the second meeting. The key is the same, so nothing is sent and the giver is not told it was refused. The same happens when a member tries a holder who already has two, and tries again days later while that holder still has two.",
+  "place": "scenes.mjs ProxyGiven (`send(call, member, \"proxy-refused\", `${p.to}|${nth}|${why}`, ...)`)"
+ },
+ {
+  "by": "storylines",
+  "grave": false,
+  "source": "\"If somebody corrects them before they are signed, we make `minutes` anew ... If the chair has not signed 14 days after the last time we asked, we ask once more (`sign-minutes`)\"",
+  "course": "The meeting is closed and the chair does not sign for 14 days. SignDue calls `again`, which runs `askToSign` with a new version number. That makes a new `minutes` document as well as the task, although nobody corrected anything. Another one is made every 14 days until the chair signs. The reminder should only ask again.",
+  "place": "scenes.mjs SignDue → again() → askToSign() (`documents.make` with key `minutes|sitting|version`)"
+ },
+ {
+  "by": "limits",
+  "grave": true,
+  "source": "\"Until the invitation goes out, the maker may change the text\"; \"After the invitation the maker may still change the text of a motion as long as the members have it 14 days before ... We then make the document agenda anew and send agenda-changed to all members.\"",
+  "course": "The maker sends a motion with text A and changes it to B. Days later, still in time, they change it back to A. A is already in `texts`, so `news` is false. Before the invitation the outcome is `quietly` with nothing kept, and the motion goes to the vote as B. After the invitation the outcome is `ignoredOnAgenda`: the text stays B, no new agenda is made and no agenda-changed is sent. After the 15-day limit the maker does not even get change-too-late. So the members vote on a wording the maker has replaced.",
+  "place": "scenes.mjs, MotionChanged: `const news = theirs && !(motion.texts ?? []).includes(p.text)`; play.json, MotionChanged outcomes `ignoredOnAgenda` / `ignoredDecided`"
+ },
+ {
+  "by": "limits",
+  "grave": false,
+  "source": "\"If somebody corrects them before they are signed, we make minutes anew and give the chair the task again. If the chair has not signed 14 days after the last time we asked, we ask once more (sign-minutes), and so on.\"",
+  "course": "A sitting is closed and nobody corrects the minutes, but the chair does not sign for 14 days. SignDue calls `again`, which calls `askToSign`, and that makes a new `minutes` document (key `minutes|sitting|version`) before the sign-minutes task. This repeats every 14 days. The source asks only for the request to be repeated; minutes are made anew only after a correction.",
+  "place": "scenes.mjs, SignDue → again → askToSign (`documents.make` with kind \"minutes\")"
+ },
+ {
+  "by": "limits",
+  "grave": false,
+  "source": "\"The maker may also withdraw the motion, until the meeting opens. Then any member who supported it may take it over, also until the meeting opens.\" / \"The one who took it over is its maker from then on.\"",
+  "course": "B supports A's motion. A withdraws it and B takes it over. B then withdraws it, and before the meeting opens decides to take it over again. B did support it, but `p.by === motion.maker` answers `notSupporter`: no motion-stands is sent. If no other supporter takes it, the motion dies when the meeting opens.",
+  "place": "scenes.mjs, MotionTakenOver: `if (p.by === motion.maker || !motion.supporters.includes(p.by))`"
+ },
+ {
+  "by": "limits",
+  "grave": false,
+  "source": "\"The giver gets proxy-accepted or proxy-refused.\" / \"new ones may come until 48 hours before it\"",
+  "course": "A member with no accepted proxy (nth 0) gives one to m2 less than 48 hours before the first meeting and gets proxy-refused (late). The meeting is adjourned. They give a proxy to m2 again, less than 48 hours before the second meeting. This is a new request, refused for missing a different deadline, but its key `proxy-refused|giver|m2|0|late` is the same as before. Nothing is sent, and the giver is not told that this proxy was refused.",
+  "place": "scenes.mjs, ProxyGiven: send(..., \"proxy-refused\", `${p.to}|${nth}|${why}`), where the key does not name the sitting"
+ }
+]

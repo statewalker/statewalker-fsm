@@ -1,0 +1,184 @@
+[
+ {
+  "by": "roles",
+  "grave": true,
+  "source": "The board calls the meeting at least five weeks ahead. (Board behaviour: \"Never calls it with less notice.\")",
+  "course": "The board calls a meeting whose date is 3 weeks away. The MeetingCalled scene's only outcome \"calls\" has no check of the date against now(), so the call is accepted. The Invitation clock (\"at date before 21 days\") is already in the past, so the invitation goes out late, and the meeting proceeds on less than the 5 weeks the source requires and possibly less than the 14 days' notice the law requires.",
+  "place": "scenes.mjs: MeetingCalled (play: no check of now() against date - 35 days); play.json scene MeetingCalled, outcome \"calls\""
+ },
+ {
+  "by": "roles",
+  "grave": true,
+  "source": "When the invitation goes out, a motion without that support is left out... A motion needs the support of two members other than the one who made it. (Acceptance: \"a motion in the invitation has two supporters who are not its maker\".)",
+  "course": "Member m1 sends motion t1; m3 and m4 support it, so t1 moves to backed. m3 then leaves before the invitation. MemberLeaves does not remove m3 from motion.supporters, and Invitation stands every motion in state backed. t1 goes on the agenda with only one member supporter. Also in the play.json question about supporters who leave before the invitation, the default says they do not count, but the code does not apply this.",
+  "place": "scenes.mjs: MemberLeaves (crowd handles only maker's motions, supporters untouched); Invitation (stand = find(motion, state backed)); MotionSupported (supporters set at support time only); play.json storyline motion, scene Invitation"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "If the holder leaves us before the meeting opens, the giver gets proxy-void and may give a new one... (Acceptance: \"no proxy is held by a member who has left and the meeting has not opened\".)",
+  "course": "Giver g1 gives a proxy to holder m2. m2 leaves while the first meeting is open: the void is skipped because the meeting is open, and nothing is revisited later. The meeting closes with carry, so the second meeting is invited (second/invited) with the proxy still held by the departed m2. The proxy is never voided and g1 is never told proxy-void, so the acceptance criterion fails at the second meeting.",
+  "place": "scenes.mjs: MemberLeaves (the proxy void is only done when !open, with no later step for the second meeting); play.json scene MemberLeaves"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "A member who will not come may give their vote to another member... Nobody may hold more than two; a third is refused... The giver gets proxy-accepted or proxy-refused. (Acceptance: \"the giver is told proxy-accepted or proxy-refused for every proxy they give\".)",
+  "course": "ProxyGiven accepts proxies in state first/closed, using the second meeting's date (secondDate) as the target. But at first/closed no second meeting has been called (the first closed with nothing carried), so the proxy is accepted for a meeting that does not exist and stands for nothing, while the source says proxies are for the meeting they are for.",
+  "place": "scenes.mjs: ProxyGiven (acceptable list includes \"first/closed\"; target = a.secondDate); play.json scene ProxyGiven outcome \"accepted\""
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "If the motion's maker withdraws... Motion-withdrawn goes to all members at once when it is withdrawn, and motion-stands to all when somebody has taken it over. ... Nobody gets the same message twice for the same reason.",
+  "course": "The message keys for motion-withdrawn (MotionWithdrawn) and motion-stands (MotionTakenOver) use mo.since, which is never kept, so the key is always \"since:undefined\". A motion that is withdrawn, taken over, and withdrawn again sends its second motion-withdrawn with the same key, so the call is suppressed and no member is told. The same suppression hits a second takeover's motion-stands.",
+  "place": "scenes.mjs: MotionWithdrawn (toAll key `since:${mo.since}`); MotionTakenOver (toAll key `since:${mo.since}`)"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "When a mail comes back undelivered, the office telephones that member (task telephone): once for each member, however many mails come back.",
+  "course": "A member leaves and later rejoins. MemberJoins builds a new member record with phoned: false, so when a mail to the rejoined member comes back, the office telephones them again. The source says once for each member.",
+  "place": "scenes.mjs: MemberJoins (base = { name, hasMail, phoned: false }); MailReturned"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "If the responsible person leaves us before the task is done, the office must find somebody else (task find-responsible), also when they left before the minutes were signed.",
+  "course": "A motion passes, but its named responsible person already left before the vote (or was never a member). MemberLeaves only orphans tasks that exist and are waiting, asked or overdue, and the task is begun at the vote, so no find-responsible task is sent. When the minutes are signed, MinutesSigned calls tell(), which silently does nothing for an inactive member. The task waits with no one asked and no find-responsible.",
+  "place": "scenes.mjs: MinutesSigned (tell skips inactive responsible); MemberLeaves (orphans only existing tasks); VoteClosed (task.begin with responsible not checked)"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "Whoever joins after that gets the invitation at once, too, but has no vote at this meeting... (A late joiner gets the invitation after the invitation has gone out.)",
+  "course": "A member joins while the first meeting is closed (first/closed) or while it is open, and MemberJoins sends the first-meeting invitation for that already-closed or sitting meeting. The source gives no invitation for a closed meeting, so this message should not happen. For a joiner after second/closed nothing is sent at all.",
+  "place": "scenes.mjs: MemberJoins (first/closed and first/open branch sends invitation; second/closed sends nothing)"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "The maker may also change the text of a motion... We then make the document agenda anew and send agenda-changed to all members. (Goal: \"every member knows when it changed\".)",
+  "course": "The maker changes the text from A to B, then back to A. The agenda-changed message for the change back to A is keyed by the text (changed:A), which was already used, so the call is suppressed and members are not told that the text changed again.",
+  "place": "scenes.mjs: MotionChanged (agenda-changed key `changed:${p.text}`)"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "After the invitation the maker may still change the text of a motion as long as the members have it 14 days before: until 15 days before the meeting.",
+  "course": "The code allows a change at exactly 15 days before (now() <= date - 15 days), which matches the source. But the play.json outcome tooLate says \"comes 15 days before the meeting or less\" is refused, and the agendaChanged if says \"more than 15 days before\". The description and the code disagree on the boundary day.",
+  "place": "play.json scene MotionChanged, outcomes agendaChanged/tooLate (if text); scenes.mjs: MotionChanged (<= date - 15 days)"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "A member arrives in the room... Members may arrive before it. Proxies sleep from the moment they arrive at a meeting.",
+  "course": "MemberArrives accepts an arrival at any time, with no sitting open. A member who arrives between meetings (after MeetingClosed reset everybody) is set to here and stays here into the next meeting, where their proxy is asleep and they are counted as present before the meeting opens, while the source says presence is for the sittings.",
+  "place": "scenes.mjs: MemberArrives (no check that a meeting is open); MeetingClosed (reset only at close); play.json storyline presence, scene MemberArrives"
+ },
+ {
+  "by": "storylines",
+  "grave": true,
+  "source": "\"The board calls the meeting at least five weeks ahead.\" (Motions) and the law: \"at least 14 days' notice\" (acceptance: \"the invitation reaches every member at least 14 days before the meeting\").",
+  "course": "A meeting.called event arrives with a date only 10 days ahead, or already past. MeetingCalled accepts it (outcome `calls`, no check of the date). The assembly clock `inviteDue` (at date, before 21 days) is already due, so the invitation and agenda go to all members at once, with well under 14 days' notice. Nothing refuses or flags the call.",
+  "place": "play.json, scenes.MeetingCalled (acceptance and outcome `calls`); scenes.mjs, MeetingCalled.play; play.json, storylines.assembly.clocks (inviteDue)"
+ },
+ {
+  "by": "storylines",
+  "grave": true,
+  "source": "\"A motion needs the support of two members other than the one who made it.\" \"When the invitation goes out, a motion without that support is left out.\" Acceptance: \"a motion in the invitation has two supporters who are not its maker.\" Question default: \"Only members who are still members at the invitation count as supporters.\"",
+  "course": "Motion t1 is sent by m1 and supported by m2 and m3, so it becomes `backed`. Then m3 leaves while the motion is still `backed`. MemberLeaves changes nothing about supporters, and Invitation selects `stand` by state `backed` alone. The invitation goes out with t1 on the agenda, supported by one member only.",
+  "place": "scenes.mjs, MemberLeaves.play (no removal of the leaver from supporters); scenes.mjs, Invitation.play (`stand` filtered by state only); play.json, scenes.MemberLeaves (crowd) and scenes.Invitation"
+ },
+ {
+  "by": "storylines",
+  "grave": true,
+  "source": "\"We make the document minutes ... and give the chair the task sign-minutes.\" \"When the minutes are signed they get your-task.\" Minutes signing is \"always the minutes of the last meeting that was closed.\"",
+  "course": "The first meeting closes with motion t1 passed (task t1 `waiting`) and an undecided motion, so the first minutes are drawn and the second invitation goes out. The second meeting opens and closes. From then on lastClosed is \"second\", so the chair's signature (minutes.signed) can only sign the second minutes. The first minutes stay `drawn` for ever, the sign-minutes reminders repeat every 14 days for ever, and t1's responsible person never gets your-task. The task stays `waiting` for ever.",
+  "place": "scenes.mjs, lastClosed and MinutesSigned.cast/play; play.json, storylines.minutes (no route out of drawn once superseded) and storylines.task (`waiting`)"
+ },
+ {
+  "by": "storylines",
+  "grave": false,
+  "source": "\"If the holder leaves us before the meeting opens, the giver gets proxy-void and may give a new one, if there is still time.\"",
+  "course": "The second meeting has closed (second/closed), which is after the meeting opened. A holder of proxies leaves. MemberLeaves tests only SITTING states, so `open` is false and it voids the proxies and mails proxy-void to each giver, although the meeting has opened and there is no time left to give a new one. The same happens after a first meeting that was closed with nothing carried.",
+  "place": "scenes.mjs, MemberLeaves.play (`if (!open)` branch); play.json, scenes.MemberLeaves"
+ },
+ {
+  "by": "storylines",
+  "grave": false,
+  "source": "\"We must have it 48 hours before the meeting; a later one is refused.\" \"New ones may come until 48 hours before it\" (the second meeting).",
+  "course": "The first meeting closes with nothing carried, so the assembly is first/closed and no second meeting is ever called. A member gives a proxy. ProxyGiven lists first/closed as acceptable, measures the 48 hours against secondDate, and accepts it with proxy-accepted. The giver is told a proxy stands for a meeting that will never take place.",
+  "place": "play.json, scenes.ProxyGiven (outcome `accepted`, `when` assembly list); scenes.mjs, ProxyGiven.play (`target` and `acceptable`)"
+ },
+ {
+  "by": "storylines",
+  "grave": false,
+  "source": "\"Nobody gets the same message twice for the same reason.\" \"We make the document agenda anew and send agenda-changed to all members.\" \"Every member knows when it changed.\"",
+  "course": "After the invitation, the maker changes t1's text to B (agenda-changed sent, agenda made with key agenda|t1|B). The maker then changes it to C, and later back to B. The later change to B uses the same keys: documents.make returns the first agenda, and deliver returns the first answer for changed:B. So the agenda is not remade and no agenda-changed goes out for that change. Members keep the text they were told is gone. change-too-late keys on the text in the same way.",
+  "place": "scenes.mjs, MotionChanged.play (keys `agenda|${mo.id}|${p.text}`, `changed:${p.text}`, and the change-too-late tell)"
+ },
+ {
+  "by": "storylines",
+  "grave": false,
+  "source": "\"Whoever joins after that gets the invitation at once, too\" (after the invitation); the invitation is for the meeting it announces.",
+  "course": "A member joins while the first meeting is first/closed, with nothing carried to a second meeting. MemberJoins sends the first `invitation` for a meeting that is already over, and marks the member noVote.",
+  "place": "scenes.mjs, MemberJoins.play (branch for first/open and first/closed); play.json, scenes.MemberJoins (outcome joinsLate)"
+ },
+ {
+  "by": "storylines",
+  "grave": false,
+  "source": "\"Nobody gets the same message twice for the same reason.\" \"Each act is repeatable with the same key\" (KIT.md: a repeated call must keep its key).",
+  "course": "ProxyGiven builds the key for proxy-accepted from now(), which differs on each play. If the machine stops after mail.send has gone out but before the scene is kept, the scene is played again with a new time, so the giver is sent proxy-accepted a second time.",
+  "place": "scenes.mjs, ProxyGiven.play (key `accepted|${h}|${now()}`)"
+ },
+ {
+  "by": "limits",
+  "grave": true,
+  "source": "\"When the invitation goes out, a motion without that support is left out, and its maker gets motion-unsupported.\" Also, in play.json: \"Only members who are still members at the invitation count as supporters\" and the Invitation acceptance: \"no motion without two supporters is on the agenda\".",
+  "course": "Member m1 sends motion t1. Members m2 and m3 support it, so t1 becomes backed. Then m3 leaves before the invitation. MemberLeaves moves only the leaver's own motions and never removes or discounts their support. At the invitation, Invitation takes every motion in state backed as standing, so t1 goes on the agenda with one active supporter, and m1 gets no motion-unsupported.",
+  "place": "scenes.mjs: Invitation (stand = motions in state \"backed\", no check that two supporters are still members); scenes.mjs: MemberLeaves (no supporter handling); play.json: motion storyline, move \"stand\" from \"backed\"."
+ },
+ {
+  "by": "limits",
+  "grave": true,
+  "source": "\"If the responsible person leaves us before the task is done, the office must find somebody else (task find-responsible), also when they left before the minutes were signed; then there is nobody to send your-task to.\" Also: \"Every motion that passed has a responsible person, named in the motion.\"",
+  "course": "Responsible person m2 of motion t1 leaves during the meeting, after t1 was put to the vote. t1 then passes at VoteClosed, which starts a task with responsible m2 without checking that m2 is still a member. MemberLeaves orphans only tasks that already exist, so no find-responsible goes to the office. When the minutes are signed, MinutesSigned calls tell, which silently skips inactive members, so no your-task is sent. The task stays waiting, and then asked, with nobody told and no task-overdue ever sent.",
+  "place": "scenes.mjs: VoteClosed (task keeps responsible: mo.responsible with no check of membership); scenes.mjs: MemberLeaves (orphans only tasks in waiting/asked/overdue); scenes.mjs: MinutesSigned (tell skips inactive members); play.json: VoteClosed outcome \"passes\" and the task storyline."
+ },
+ {
+  "by": "limits",
+  "grave": true,
+  "source": "\"When a meeting is closed we make the document minutes with its results, and give the chair the task sign-minutes.\" \"Once signed, they are fixed, and we send minutes to all members.\" \"When the minutes are signed they get your-task.\"",
+  "course": "The first meeting closes with motions carried over, so the first minutes are drawn and the second invitation goes out. The second meeting opens and closes before the chair signs the first minutes. lastClosed now returns \"second\", so the minutes.signed event is applied only to the second minutes. The first minutes stay drawn forever: sign-minutes is asked again every 14 days, the first meeting's passed motions never get your-task, and its minutes are never sent to members.",
+  "place": "scenes.mjs: lastClosed, MinutesSigned and MinutesCorrected (all bound to the last closed meeting); play.json: minutes storyline (state \"drawn\" with its 14-day clock) and the MinutesSigned scene."
+ },
+ {
+  "by": "limits",
+  "grave": true,
+  "source": "\"The board calls the meeting at least five weeks ahead.\" (play.json, board behaviour: \"Never calls it with less notice.\") Acceptance in the invitation: \"the invitation reaches every member at least 14 days before the meeting, as the law requires\" (Companies Act 2006, section 307).",
+  "course": "A meeting.called event arrives with a date only 10 days ahead. MeetingCalled accepts it without checking the time against date minus 35 days. The invitation clock (at date, before 21 days) is already past, so the invitation goes out at once, about 10 days before the meeting, which breaks the 14-day rule.",
+  "place": "scenes.mjs: MeetingCalled (no check of now() against the date); play.json: assembly storyline, clock { in: [\"called\"], at: \"date\", before: \"21 days\" }, and the MeetingCalled scene."
+ },
+ {
+  "by": "limits",
+  "grave": false,
+  "source": "\"If the holder leaves us before the meeting opens, the giver gets proxy-void and may give a new one, if there is still time.\" Question default in play.json: after the meeting has opened, \"no proxy-void is sent, since the source voids only before the meeting opens.\"",
+  "course": "A first meeting closes with nothing carried over, or the second meeting closes. Later a holder of proxies leaves. The state is no longer sitting, so the check !open is true. MemberLeaves voids the giver's proxy and sends proxy-void, which tells the giver to give a new one, though the meeting has already opened and closed and there is no time left.",
+  "place": "scenes.mjs: MemberLeaves (\"if (!open)\" treats first/closed and second/closed as before the meeting opens); play.json: MemberLeaves scene."
+ },
+ {
+  "by": "limits",
+  "grave": false,
+  "source": "Acceptance in ProxyGiven: \"the giver is told proxy-accepted or proxy-refused for every proxy they give.\"",
+  "course": "Member m1 gives a proxy to m2, which is accepted, and m1 is told proxy-accepted. Later m1 gives a new proxy to the same m2, which the scene accepts. Because the holder is already the same, the scene returns accepted and sends nothing, so m1 is never told about this proxy. This does not apply to a duplicate report of the same event, which the source also does not separate out.",
+  "place": "scenes.mjs: ProxyGiven (\"if (on.proxy.state === 'held' && on.proxy.to === h) return { outcome: 'accepted' }\")."
+ },
+ {
+  "by": "limits",
+  "grave": false,
+  "source": "\"The 48-hour rule ... We must have it 48 hours before the meeting it is for\" (ProxyGiven). \"new ones may come until 48 hours before it\" applies to the second meeting only if it exists.",
+  "course": "The first meeting closes with nothing carried over, so no second meeting is called. A member then gives a proxy in state first/closed. ProxyGiven measures the 48 hours from secondDate, which never becomes a real meeting, and the proxy is accepted and proxy-accepted is sent for a meeting that will not take place.",
+  "place": "scenes.mjs: ProxyGiven (acceptable includes \"first/closed\"; target uses secondDate for that state)."
+ }
+]

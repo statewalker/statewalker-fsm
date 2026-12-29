@@ -1,0 +1,128 @@
+[
+ {
+  "by": "roles",
+  "grave": true,
+  "source": "\"as soon as we know whose basket it is, and the address is confirmed, the order goes on by itself, as long as we still have the basket\" (The goods/Order); \"The basket's first change is its beginning\" (events.json); \"Customers get the lamps they paid for, at the price shown\" (role goal of customer)",
+  "course": "An Order press arrives before any basket.changed for that basket, and the owner is confirmed. BasketOrdered takes the outcome 'goes': the basket becomes asking with no lines and no amount. Start then calls warehouse.hold with no items and payments.request with amount undefined, and the order is written with an undefined amount. The first basket.changed arrives afterwards; the basket is now closed, so BasketChanged answers 'ignored'. The money is asked for an undefined sum, and the lamps the customer put in the basket are never ordered. Nothing in the program checks that the basket has lines before the order goes on.",
+  "place": "play.json scenes.BasketOrdered (outcome 'goes') and scenes.Start (outcome 'goes'); scenes.mjs BasketOrdered.play, Start.play (on.basket.amount / on.basket.items may be undefined or empty)"
+ },
+ {
+  "by": "roles",
+  "grave": true,
+  "source": "\"If the payment company answers that it cannot stop a request because the money is already confirmed, then it is confirmed, even if its notice has not come yet.\" and \"Nobody pays twice\"",
+  "course": "Request #1 is rejected (payment-rejected is sent), and request #2 is opened. A late 'confirmed' notice for #1 arrives: the order is still paying, so PaymentNotice runs 'paid' and tries to stop the open request #2. The company refuses, because #2 is already confirmed. The code's loop only records a successful stop (`if (r.ok)`) and drops the refusal. #2 stays open with no confirmation and no refund. The order is paid for #1, the customer has paid for #2 as well, and if #2's notice never arrives the second payment is never returned.",
+  "place": "scenes.mjs PaymentNotice.play (the `others` loop before 'paid', `if (r.ok)`); play.json scenes.PaymentNotice outcome 'paid' (crowd: payment.stop)"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "\"Cancelling twice is the same as cancelling once.\" and \"Nobody gets the same mail about the same thing twice.\"",
+  "course": "The order is onWay (or delivered or kept). The customer cancels: too-late is sent. The customer cancels again: the same outcome 'tooLate' fires and too-late is sent a second time. The same happens after 'tooLateCollected': the refused recall moves the order to onWay, and the next cancel sends another too-late.",
+  "place": "scenes.mjs CancelOrder.play (branch `may.includes(\"tooLate\")`, and the tooLateCollected branch); play.json scenes.CancelOrder outcomes 'tooLate' and 'tooLateCollected'"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "\"Pressing twice is the same as pressing once.\" and \"Nobody gets the same mail about the same thing twice.\"",
+  "course": "The goods are short for a confirmed owner. The first Order press (or the first reported basket.order) runs Start: warehouse.hold refuses, goods-short is sent, and the basket returns to filling. The same press reported a second time finds the basket filling with a confirmed owner, so BasketOrdered runs 'goes' again. Start asks the warehouse again, it is refused again, and goods-short is sent a second time.",
+  "place": "play.json scenes.BasketOrdered (outcome 'goes') and scenes.Start (outcome 'short'); scenes.mjs Start.play (the `if (!hold.ok)` branch)"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "\"A signed-in person owns the basket in hand, and a waiting order of theirs goes on.\" and the SignedIn acceptance: \"Signing in claims the basket in hand if nobody had it, and starts it if it was asking.\"",
+  "course": "A press with no owner (no one signed in) leaves a basket asking. A customer whose account is closing (leaving) then signs in with that basket in hand. The basket is claimed for them, but the 'inLeaving' outcome has no cue, so the asking order never starts. It waits until the basket expires.",
+  "place": "play.json scenes.SignedIn (outcome 'inLeaving', no cues); scenes.mjs SignedIn.play (early return for c.state === \"leaving\")"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "\"If they press 'Order' on another basket in the meantime, being signed in, they have changed their mind and the account stays.\"",
+  "course": "A closing account's basket is pressed by someone who is not signed in (basket.order with email null). BasketOrdered takes the customer from the basket's owner, which is the closing account, and the outcome 'stays' fires: customer.stay moves the account back to confirmed and the order starts. The rule requires the press to come from a signed-in person, and the code never checks the event's email.",
+  "place": "play.json scenes.BasketOrdered (outcome 'stays'); scenes.mjs BasketOrdered.cast (customer = owner, not the signed-in email)"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "\"We do not do that while something of theirs is open: an order that waits for money, one on its way, or one that was delivered less than 14 days ago.\" and \"Sometimes money arrives after we have given up.\"",
+  "course": "An order is dropped (for example after three rejections, or after the give-up clock), so it is not open. The account is erased. Late money then arrives for that order. PaymentNotice 'paidLate' books the parcel and sends order-confirmed, so a lamp goes on its way for an account that has been erased. Nothing in the account-closing rules waits for that order.",
+  "place": "play.json scenes.AccountClose and scenes.LeaveCheck (OPEN states exclude 'dropped'); scenes.PaymentNotice outcome 'paidLate'; scenes.mjs LeaveCheck.play, PaymentNotice.play"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "\"Nobody gets the same mail about the same thing twice.\" (and \"Registering again before the address is confirmed also gives a new link\" only for a real second registration)",
+  "course": "The same customer.registered report is delivered twice before confirmation. The second delivery takes the 'again' outcome, sends a second confirm-address with a new token, and kills the first link. The customer receives two confirm-address mails for one registration. The program has no record that tells a repeated report from a new registration.",
+  "place": "play.json scenes.Registered (outcome 'again'); scenes.mjs Registered.play"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "\"confirm-address (data.token: a text of your own making, different for each link)\" (operations.json, mail.send)",
+  "course": "Each link's token is built as `t-${event.id}`. The kit's events.json does not say that events carry an `id`. If they do not, every link gets the same token 't-undefined'. A click on any link then matches the first customer found with that token, so one person's click confirms someone else's address. This depends on the host supplying event ids, which the kit does not state.",
+  "place": "scenes.mjs Registered.play (`const token = \\`t-${event.id}\\``) and LinkClicked.cast (find by token)"
+ },
+ {
+  "by": "storylines",
+  "grave": true,
+  "source": "If the payment company answers that it cannot stop a request because the money is already confirmed, then it is confirmed, even if its notice has not come yet. ... Nobody pays twice.",
+  "course": "Payment #1 was rejected and payment #2 was requested after it. A late confirmed notice for #1 arrives: the paid branch of PaymentNotice runs, and its crowd loop calls payments.stop on the open #2. The company refuses, because #2 is already confirmed. The loop ignores the refusal (only `if (r.ok)` is recorded), so #2 stays 'open' and is not moved to confirmed and not refunded. The customer has paid twice, and the second payment is returned only if its own notice arrives later. If that notice never comes, the money is kept. The GiveUp scene handles the same refusal by feeding it back as a confirmed notice; this path does not.",
+  "place": "scenes.mjs, export PaymentNotice, play(): the `if (says === \"confirmed\")` / `ord.state === \"paying\"` branch, the `for (const x of others)` loop with `if (r.ok) crowd.push(...)`. Play.json: the 'paid' outcome's crowd and the 'confirm' move of the payment storyline."
+ },
+ {
+  "by": "storylines",
+  "grave": true,
+  "source": "Sometimes ... The basket's first change is its beginning. ... `basket.changed`: What is in the basket now, all of it. ... Before we ask for money we ask the warehouse to hold the goods.",
+  "course": "A customer, already confirmed, presses Order on basket b1 before any basket.changed has arrived (events may come out of order). BasketOrdered takes the 'goes' outcome (basket '-' -> asking) and cues order.start. Start then reads on.basket.items, which is undefined, so lines() gives [] and amount is undefined. It holds goods for an empty list, asks payments.request with amount undefined, and writes the order with amount undefined. The basket is closed. The later basket.changed is ignored because the basket is closed. The money request has no sum, and the lines of the basket are lost. The question default says the press waits for the first change to fill the basket in; the code does not wait.",
+  "place": "scenes.mjs: BasketOrdered (the 'goes' branch cues order.start for a basket with no lines) and Start.play (uses on.basket.items and on.basket.amount without checking that the basket has lines). Play.json: the BasketOrdered 'goes' outcome for basket '-' and Start's 'goes' outcome."
+ },
+ {
+  "by": "storylines",
+  "grave": false,
+  "source": "The customer can cancel until the courier has collected the parcel. Before we have the money: we stop the open request, the goods go free, and we send `cancelled`.",
+  "course": "The order is paying and its latest request is rejected (no new request is open yet, or the rejection was not followed by a request), so payment.state is 'rejected'. The customer cancels. No CancelOrder outcome fits: 'stopped' and 'moneyFirst' need payment 'open', 'cancelPaid' and 'tooLateCollected' need order 'paid', and the others need other order states. The scene falls through to `return { outcome: may[0] }`, which does nothing. The goods stay held, the order stays paying, no cancelled mail goes out, and the customer can still be charged later. The gap is narrow, because ReRequest normally follows a rejection at once, but the source's rule has no exception.",
+  "place": "play.json: scene CancelOrder, the outcomes list (no outcome for order 'paying' with payment 'rejected'). scenes.mjs: export CancelOrder, play(), the final `return { outcome: may[0] }` branch."
+ },
+ {
+  "by": "limits",
+  "grave": true,
+  "source": "\"Then we ask the payment company for the sum of the basket.\" and \"Before we ask for money we ask the warehouse to hold the goods.\"",
+  "course": "A customer presses \"Order\" on a basket that has never had a change (events out of order: basket.order arrives before basket.changed). The customer is already confirmed, so the basket goes straight to order.start. Start.play then holds `lines(on.basket.items)`, which is an empty list, and sends payments.request with `on.basket.amount`, which is undefined. The order is paid for an unknown sum and holds no goods. The source requires one request for the basket's sum, and the goods held to match it.",
+  "place": "scenes.mjs: BasketOrdered (the \"goes\" path) and Start.play (items, amount); play.json: basket.keeps and the Start scene's \"goes\" outcome. Nothing stops a start on a basket with no changes yet."
+ },
+ {
+  "by": "limits",
+  "grave": true,
+  "source": "\"If the payment company answers that it cannot stop a request because the money is already confirmed, then it is confirmed, even if its notice has not come yet.\" and \"if we are ever paid twice for one basket, the second payment goes back, with money-back.\"",
+  "course": "A basket has request b#1 confirmed while b#2 is still open. PaymentNotice \"paid\" tries to stop b#2, and payments.stop answers already-confirmed. The code drops that refusal: the crowd list leaves b#2 in state open, nothing is refunded, and no money-back goes out. The second payment is confirmed by the source's own rule, so the customer has paid twice. The money comes back only if b#2's own notice later arrives (then paidTwice runs). If that notice never comes, the customer is never refunded.",
+  "place": "scenes.mjs: PaymentNotice.play, the `paid` branch (the loop over `others` that calls payments.stop and only records r.ok stops); play.json: PaymentNotice outcome \"paid\" and its crowd."
+ },
+ {
+  "by": "limits",
+  "grave": false,
+  "source": "\"Signing in claims the basket in hand if nobody had it, and starts it if it was asking.\" (SignedIn acceptance) and \"A closing account signs in again: nothing changes; the basket in hand is theirs.\" (inLeaving)",
+  "course": "A basket was asking with nobody known (anonymous Order press). The account is leaving, which means it is confirmed. The person signs in with that basket in hand. The inLeaving outcome claims the basket but emits no order.start cue, so the basket waits. The leaving account has nothing open, so LeaveCheck erases it. The basket then lapses with no order, although the source says sign-in starts a waiting basket.",
+  "place": "scenes.mjs: SignedIn.play (the early `return { outcome: \"inLeaving\", keeps }` with no cues); play.json: SignedIn outcome \"inLeaving\"."
+ },
+ {
+  "by": "limits",
+  "grave": false,
+  "source": "\"We do not do that while something of theirs is open: an order that waits for money, one on its way, or one that was delivered less than 14 days ago.\"",
+  "course": "An order is dropped (four days without money, or a stop that the bank accepted). The source says late money can still come after a drop. openOrders() counts only paying, paid, onWay and delivered, so the account is erased while the dropped order can still be paid. A late confirmation then runs paidLate: the order goes on, and order-confirmed goes to an address whose account is erased. The never rule covers only paying orders, so it does not catch this.",
+  "place": "scenes.mjs: openOrders (OPEN list), AccountClose.play, LeaveCheck.play; play.json: the never rule \"an account is erased while its order waits for money\" and the PaymentNotice outcome \"paidLate\"."
+ },
+ {
+  "by": "limits",
+  "grave": false,
+  "source": "\"Nobody gets the same mail about the same thing twice.\" and \"Registering again before the address is confirmed also gives a new link\" (a repeat is only a new registration if the person really registered again).",
+  "course": "The events may be reported twice. The same customer.registered event then arrives twice. Registered.play sees the address as unconfirmed, sends a second confirm-address mail, and kills the first link. The source gives no way to tell a duplicate report from a new registration, and the code does not use the event's identity to tell them apart.",
+  "place": "scenes.mjs: Registered.play (the `again` path, the `mail(call, email, \"confirm-address\" ...)` call)."
+ },
+ {
+  "by": "limits",
+  "grave": false,
+  "source": "confirm-address: \"a text of your own making, different for each link\" (operations.json mail.send) and \"The link is good for 24 hours.\"",
+  "course": "The confirm-address token is built as `t-${event.id}`. events.json does not document an id on events, so if the host does not supply one, every link gets the same token \"t-undefined\". LinkClicked finds the customer by token, so a click on one person's link can confirm another person's address, and the old links are no longer distinct.",
+  "place": "scenes.mjs: Registered.play (`const token = \\`t-${event.id}\\``) and LinkClicked.cast (the lookup by token). This depends on whether the host gives events an id; I could not verify it from the kit."
+ }
+]

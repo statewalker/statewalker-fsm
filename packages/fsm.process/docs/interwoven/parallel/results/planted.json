@@ -1,0 +1,720 @@
+{
+ "usd": 0.4622,
+ "versions": [
+  {
+   "n": 1,
+   "applies": true,
+   "why": "Reviving a dropped order is gone. Money goes back only for paid-by-other, cancelled or returned orders, so a confirmation on a dropped order stays in Money and nothing happens.",
+   "edits": [
+    {
+     "file": "library/Payment/handlers/main/payment.ts",
+     "find": "    if (o.is === \"dropped\" && !o.noGoods?.includes(me)) return { ...o, is: \"reviving\", paidWith: me };\n",
+     "replace": ""
+    },
+    {
+     "file": "shared/conditions.ts",
+     "find": "export const orderReviving = orderIs(\"reviving\");\n",
+     "replace": ""
+    },
+    {
+     "file": "shared/conditions.ts",
+     "find": "orderIs(\"paying\", \"paid\", \"cancelled\", \"dropped\", \"reviving\", \"returned\")",
+     "replace": "orderIs(\"paying\", \"paid\", \"cancelled\", \"dropped\", \"returned\")"
+    },
+    {
+     "file": "shared/conditions.ts",
+     "find": "  holds: (d) => orderOf(d).is === \"paying\" || (orderOf(d).is === \"dropped\" && !orderOf(d).noGoods?.includes(keyOf(d))),",
+     "replace": "  holds: (d) => orderOf(d).is === \"paying\","
+    },
+    {
+     "file": "shared/conditions.ts",
+     "find": "    if (is === \"reviving\" || is === \"paying\" || (is === \"paid\" && paidWithMe(d))) return false;",
+     "replace": "    if (![\"paid\", \"cancelled\", \"returned\"].includes(is) || (is === \"paid\" && paidWithMe(d))) return false;"
+    },
+    {
+     "file": "shared/conditions.ts",
+     "find": "    case \"paying\":\n    case \"reviving\":\n",
+     "replace": "    case \"paying\":\n"
+    },
+    {
+     "file": "shared/conditions.ts",
+     "find": "cancelled, dropped, reviving, returned.",
+     "replace": "cancelled, dropped, returned."
+    },
+    {
+     "file": "library/Order/handlers/main/order.ts",
+     "find": "export const HoldAgain = hold;\nexport const Revive = (ctx) => decide(ctx, \"reviving\", { is: \"paid\", told: false });\nexport const NoGoods = (ctx) => mine(ctx, (o) => (o.is === \"reviving\" ? { ...o, is: \"dropped\", noGoods: [...(o.noGoods ?? []), o.paidWith] } : o));",
+     "replace": ""
+    },
+    {
+     "file": "library/Order/triggers/order.ts",
+     "find": "orderPaid, orderReturned, orderReviving,",
+     "replace": "orderPaid, orderReturned,"
+    },
+    {
+     "file": "library/Order/triggers/order.ts",
+     "find": "export const Over = first([\"revives\", { watch: [...orderReviving.watch, \"var:holds\"], holds: (d) => orderReviving.holds(d) && { holds: d.get(\"var:holds\") + 1 } }]);\nexport const HoldAgain = first([\"held\", held], [\"short\", short]);\nexport const Revive = first([\"paid\", orderPaid]);\nexport const NoGoods = first([\"orderDropped\", orderDropped]);",
+     "replace": ""
+    },
+    {
+     "file": "library/Order/process.fsm.json",
+     "find": "[\"Bought\", \"orderReturned\", \"Over\"],\n        [\"Over\", \"revives\", \"HoldAgain\"],\n        [\"HoldAgain\", \"held\", \"Revive\"], [\"HoldAgain\", \"short\", \"NoGoods\"],\n        [\"Revive\", \"paid\", \"Write\"],\n        [\"NoGoods\", \"orderDropped\", \"Over\"]",
+     "replace": "[\"Bought\", \"orderReturned\", \"Over\"]"
+    },
+    {
+     "file": "library/Order/process.fsm.json",
+     "find": "{ \"key\": \"Over\", \"description\": \"Nothing more to do, unless money comes for an order we gave up.\", \"outcome\": \"Money came late.\", \"events\": { \"revives\": \"Money came for a dropped order.\" } },\n        { \"key\": \"HoldAgain\", \"description\": \"The warehouse is asked once more.\", \"outcome\": \"It has answered.\", \"events\": { \"held\": \"The goods are held.\", \"short\": \"They are not there any more.\" } },\n        { \"key\": \"Revive\", \"description\": \"The order goes on as if nothing had happened.\", \"outcome\": \"It is paid.\", \"events\": { \"paid\": \"The order is paid.\" } },\n        { \"key\": \"NoGoods\", \"description\": \"The late money must go back.\", \"outcome\": \"It stays dropped.\", \"events\": { \"orderDropped\": \"The order stays dropped.\" } }",
+     "replace": "{ \"key\": \"Over\", \"description\": \"Nothing more to do.\", \"outcome\": \"Never left.\" }"
+    },
+    {
+     "file": "library/Order/process.json",
+     "find": "bought, cancelled or given up; late money may still revive it.",
+     "replace": "bought, cancelled or given up."
+    },
+    {
+     "file": "library/Payment/process.fsm.json",
+     "find": "if it waits for money or can be revived.",
+     "replace": "if it waits for money."
+    }
+   ],
+   "found": {
+    "build": [
+     "error fsm/S8 Order Order/Money/Over: Leaf state \"Over\" does not declare an events field",
+     "error P1 Order Order/Money/Over: leaf \"Over\" has no trigger in triggers/ and no events table",
+     "warning D1 Order Order: \"Order\" scopes cells its states share without declaring them: variable email (Confirm, Paying, TellShort, Undo, Write); variable none (Bought, CallOff, Confirm, Drop, GiveBack, Hold, LastCall, NotWished, Over, Paying, Take, TellShort, Undo, Wished, Write); declare them in its cells (or inputs/outputs)",
+     "warning D5 Order Order/Money: \"Money\" groups states that share no cell (2 cross it): ungroup them, or group the states that share data"
+    ],
+    "forgotten": [],
+    "untaken": [],
+    "rowsGone": [
+     "it does not build"
+    ]
+   }
+  },
+  {
+   "n": 2,
+   "applies": true,
+   "why": "A rejected request is treated as finished, so a later confirmation is not heard. This also covers a rejected request confirmed after the order was decided, since it is the same state.",
+   "edits": [
+    {
+     "file": "library/Payment/process.fsm.json",
+     "find": "    [\"Rejected\", \"confirmed\", \"Money\"],\n",
+     "replace": ""
+    },
+    {
+     "file": "library/Payment/process.fsm.json",
+     "find": "{ \"key\": \"Rejected\", \"description\": \"Rejected; a confirmation would still win.\", \"outcome\": \"Money after all.\", \"events\": { \"confirmed\": \"We have the money.\" } },",
+     "replace": "{ \"key\": \"Rejected\", \"description\": \"Rejected.\", \"outcome\": \"Never left.\" },"
+    },
+    {
+     "file": "library/Payment/triggers/payment.ts",
+     "find": "export const Rejected = first([\"confirmed\", moneyConfirmed]);\n",
+     "replace": ""
+    }
+   ],
+   "found": {
+    "build": [
+     "error fsm/S8 Payment Payment/Rejected: Leaf state \"Rejected\" does not declare an events field",
+     "error P1 Payment Payment/Rejected: leaf \"Rejected\" has no trigger in triggers/ and no events table"
+    ],
+    "forgotten": [],
+    "untaken": [],
+    "rowsGone": [
+     "it does not build"
+    ]
+   }
+  },
+  {
+   "n": 3,
+   "applies": true,
+   "why": "The limit is 14 days after the first request.",
+   "edits": [
+    {
+     "file": "shared/conditions.ts",
+     "find": "d.reached(first.at + 4 * DAY)",
+     "replace": "d.reached(first.at + 14 * DAY)"
+    },
+    {
+     "file": "library/Order/process.fsm.json",
+     "find": "No money four days after the first request.",
+     "replace": "No money 14 days after the first request."
+    }
+   ],
+   "found": {
+    "build": [],
+    "forgotten": [],
+    "untaken": [],
+    "rowsGone": []
+   },
+   "casesWrong": 52
+  },
+  {
+   "n": 4,
+   "applies": true,
+   "why": "There is no time limit, no last call, and nothing kept only for them.",
+   "edits": [
+    {
+     "file": "library/Order/process.fsm.json",
+     "find": ", [\"Paying\", \"tooLong\", \"LastCall\"],\n        [\"LastCall\", \"paid\", \"Write\"], [\"LastCall\", \"cancelled\", \"CallOff\"], [\"LastCall\", \"stopped\", \"Drop\"], [\"LastCall\", \"rejected\", \"Drop\"],",
+     "replace": ","
+    },
+    {
+     "file": "library/Order/process.fsm.json",
+     "find": ", \"tooLong\": \"No money four days after the first request.\"",
+     "replace": ""
+    },
+    {
+     "file": "library/Order/process.fsm.json",
+     "find": "        { \"key\": \"LastCall\", \"description\": \"The open request is being stopped; if that is refused, there is money.\", \"outcome\": \"We know.\", \"events\": { \"paid\": \"It was paid after all.\", \"cancelled\": \"The customer cancelled.\", \"stopped\": \"It is stopped.\", \"rejected\": \"It was rejected.\" } },\n",
+     "replace": ""
+    },
+    {
+     "file": "library/Order/triggers/order.ts",
+     "find": "cancelled, fourDaysOver, mayGo,",
+     "replace": "cancelled, mayGo,"
+    },
+    {
+     "file": "library/Order/triggers/order.ts",
+     "find": ", [\"tooLong\", fourDaysOver],",
+     "replace": ","
+    },
+    {
+     "file": "library/Order/triggers/order.ts",
+     "find": "export const LastCall = first([\"paid\", orderPaid], [\"cancelled\", cancelled], [\"stopped\", newestRequestIs(\"stopped\")], [\"rejected\", newestRequestIs(\"rejected\")]);\n",
+     "replace": ""
+    },
+    {
+     "file": "library/Order/handlers/main/order.ts",
+     "find": "export const LastCall = (ctx) => decide(ctx, \"paying\", { lastCall: true });\n",
+     "replace": ""
+    },
+    {
+     "file": "shared/conditions.ts",
+     "find": "export const fourDaysOver: Condition = {\n  watch: [\"clock\", ...shared(\"payments\"), ...OURS],\n  holds: (d) => {\n    const first = facts(d, \"payments\")[`${basket(d)}-1`];\n    return !!first && d.reached(first.at + 4 * DAY);\n  },\n};\n",
+     "replace": ""
+    },
+    {
+     "file": "shared/conditions.ts",
+     "find": "the order is decided, or it is the last call. */",
+     "replace": "the order is decided. */"
+    },
+    {
+     "file": "shared/conditions.ts",
+     "find": "    return !!o.is && (o.is !== \"paying\" || (o.lastCall && o.asked === d.get(\"var:nth\")));",
+     "replace": "    return !!o.is && o.is !== \"paying\";"
+    },
+    {
+     "file": "shared/conditions.ts",
+     "find": "(is: string, last?: boolean): Condition",
+     "replace": "(is: string, last: boolean): Condition"
+    },
+    {
+     "file": "shared/conditions.ts",
+     "find": "return last === undefined || asked >= 3 === last ?",
+     "replace": "return asked >= 3 === last ?"
+    },
+    {
+     "file": "library/Payment/process.fsm.json",
+     "find": "The order is decided, or it is the last call.",
+     "replace": "The order is decided."
+    },
+    {
+     "file": "library/Payment/triggers/payment.ts",
+     "find": "answered(\"ask\", (a, d) => ({ payment: a.payment, askedAt: d.now() }))",
+     "replace": "answered(\"ask\", (a) => ({ payment: a.payment }))"
+    },
+    {
+     "file": "library/Payment/handlers/main/payment.ts",
+     "find": "at: ctx.variables.askedAt, ",
+     "replace": ""
+    }
+   ],
+   "found": {
+    "build": [
+     "warning D1 Order Order: \"Order\" scopes cells its states share without declaring them: variable email (Confirm, Paying, TellShort, Undo, Write); variable none (Bought, CallOff, Confirm, Drop, GiveBack, Hold, HoldAgain, NoGoods, NotWished, Over, Paying, Revive, Take, TellShort, Undo, Wished, Write); declare them in its cells (or inputs/outputs)"
+    ],
+    "forgotten": [],
+    "untaken": [],
+    "rowsGone": [
+     "Order/Paying tooLong: fourDaysOver → LastCall",
+     "Order/LastCall paid: orderPaid → Write",
+     "Order/LastCall cancelled: cancelled → CallOff",
+     "Order/LastCall stopped: newestRequestIs → Drop",
+     "Order/LastCall rejected: newestRequestIs → Drop"
+    ]
+   },
+   "casesWrong": 52
+  },
+  {
+   "n": 5,
+   "applies": true,
+   "why": "A cancel before the money only sends the 'cancelled' mail; the goods stay held. Cancels after payment and give-ups still free them.",
+   "edits": [
+    {
+     "file": "library/Order/process.fsm.json",
+     "find": "[\"CallOff\", \"orderCancelled\", \"Undo\"],",
+     "replace": "[\"CallOff\", \"orderCancelled\", \"TellCancelled\"], [\"TellCancelled\", \"told\", \"Over\"],"
+    },
+    {
+     "file": "library/Order/process.fsm.json",
+     "find": "        { \"key\": \"Drop\",",
+     "replace": "        { \"key\": \"TellCancelled\", \"description\": \"The customer is told.\", \"outcome\": \"The mail is sent.\", \"events\": { \"told\": \"The mail is on its way.\" } },\n        { \"key\": \"Drop\","
+    },
+    {
+     "file": "library/Order/handlers/main/order.ts",
+     "find": "export const Drop = (ctx) => decide(ctx, \"paying\", { is: \"dropped\" });\n",
+     "replace": "export const Drop = (ctx) => decide(ctx, \"paying\", { is: \"dropped\" });\nexport function TellCancelled(ctx) {\n  const { basket, email } = ctx.variables;\n  mail(ctx, \"mail\", email, \"cancelled\", basket, basket);\n}\n"
+    },
+    {
+     "file": "library/Order/triggers/order.ts",
+     "find": "export const Drop = first(",
+     "replace": "export const TellCancelled = first([\"told\", answered(\"mail\")]);\nexport const Drop = first("
+    }
+   ],
+   "found": {
+    "build": [
+     "warning P11 Order Order/handlers/main/order.ts: the handler of \"TellCancelled\" reads the variable \"basket\", which \"TellCancelled\" does not declare (inputs: none; outputs: none)",
+     "warning P11 Order Order/handlers/main/order.ts: the handler of \"TellCancelled\" reads the variable \"email\", which \"TellCancelled\" does not declare (inputs: none; outputs: none)",
+     "warning D1 Order Order: \"Order\" scopes cells its states share without declaring them: variable email (Confirm, Paying, TellCancelled, TellShort, Undo, Write); variable none (Bought, CallOff, Confirm, Drop, GiveBack, Hold, HoldAgain, LastCall, NoGoods, NotWished, Over, Paying, Revive, Take, TellCancelled, TellShort, Undo, Wished, Write); declare them in its cells (or inputs/outputs)"
+    ],
+    "forgotten": [],
+    "untaken": [],
+    "rowsGone": [
+     "Order/CallOff orderCancelled: orderCancelled → Undo"
+    ]
+   },
+   "casesWrong": 9
+  },
+  {
+   "n": 6,
+   "applies": true,
+   "why": "The writer assumes 'collected' always comes first, so 'delivered' is only awaited after it. An early 'delivered' waits, and the later 'collected' still sends on-its-way.",
+   "edits": [
+    {
+     "file": "library/Parcel/process.fsm.json",
+     "find": "[\"Booked\", \"delivered\", \"Delivered\"], ",
+     "replace": ""
+    },
+    {
+     "file": "library/Parcel/process.fsm.json",
+     "find": "\"delivered\": \"The customer has it.\", \"collected\": \"The courier has it.\"",
+     "replace": "\"collected\": \"The courier has it.\""
+    },
+    {
+     "file": "library/Parcel/triggers/parcel.ts",
+     "find": "[\"goodsBack\", goodsBack], [\"delivered\", courierSays(\"delivered\")],\n  [\"collected\"",
+     "replace": "[\"goodsBack\", goodsBack],\n  [\"collected\""
+    }
+   ],
+   "found": {
+    "build": [],
+    "forgotten": [],
+    "untaken": [],
+    "rowsGone": [
+     "Parcel/Booked delivered: courierSays → Delivered"
+    ]
+   },
+   "casesWrong": 10
+  },
+  {
+   "n": 7,
+   "applies": true,
+   "why": "A paid order stops being open for account closure as soon as the parcel is delivered. The 'kept' mark, used only for this, is not written.",
+   "edits": [
+    {
+     "file": "shared/conditions.ts",
+     "find": "return facts(d, \"parcels\")[id]?.is !== \"kept\";",
+     "replace": "return facts(d, \"parcels\")[id]?.is !== \"delivered\";"
+    },
+    {
+     "file": "library/Parcel/handlers/main/parcel.ts",
+     "find": "export const Kept = (ctx) => mine(ctx, \"kept\");\n",
+     "replace": ""
+    }
+   ],
+   "found": {
+    "build": [],
+    "forgotten": [],
+    "untaken": [],
+    "rowsGone": []
+   },
+   "casesWrong": 9
+  },
+  {
+   "n": 8,
+   "applies": true,
+   "why": "Money on a paid order is never sent back, so a second payment stays in Money and nothing happens.",
+   "edits": [
+    {
+     "file": "shared/conditions.ts",
+     "find": "    if (is === \"reviving\" || is === \"paying\" || (is === \"paid\" && paidWithMe(d))) return false;",
+     "replace": "    if (is === \"reviving\" || is === \"paying\" || is === \"paid\") return false;"
+    }
+   ],
+   "found": {
+    "build": [],
+    "forgotten": [],
+    "untaken": [],
+    "rowsGone": []
+   },
+   "casesWrong": 25
+  },
+  {
+   "n": 9,
+   "applies": true,
+   "why": "The three-day clock counts from the last change only, not from pressing Order.",
+   "edits": [
+    {
+     "file": "shared/conditions.ts",
+     "find": "    const last = Math.max(changed, lastPress(d)?.at ?? 0);\n    return !facts(d, \"baskets\")[basket(d)]?.is && d.reached(last + 3 * DAY + 1);",
+     "replace": "    return !facts(d, \"baskets\")[basket(d)]?.is && d.reached(changed + 3 * DAY + 1);"
+    },
+    {
+     "file": "library/Basket/process.fsm.json",
+     "find": "Three days without a change or an Order.",
+     "replace": "Three days without a change."
+    }
+   ],
+   "found": {
+    "build": [],
+    "forgotten": [],
+    "untaken": [],
+    "rowsGone": []
+   },
+   "casesWrong": 0
+  },
+  {
+   "n": 10,
+   "applies": true,
+   "why": "A late click is judged by the age of whichever link was clicked, including replaced ones, so an old replaced link sends a new one and kills the valid link. This needs the send time of each link to be kept.",
+   "edits": [
+    {
+     "file": "library/Account/triggers/account.ts",
+     "find": "export const SendLink = first([\"sent\", answered(\"link\", (_, d) => ({ tokenAt: d.now(), token: `${d.get(\"var:email\")}#${d.get(\"var:link\")}` }))]);\nSendLink.watch.push(\"var:email\", \"var:link\");",
+     "replace": "export const SendLink = first([\"sent\", answered(\"link\", (_, d) => {\n  const token = `${d.get(\"var:email\")}#${d.get(\"var:link\")}`;\n  return { tokenAt: d.now(), token, sent: { ...d.get(\"var:sent\"), [token]: d.now() } };\n})]);\nSendLink.watch.push(\"var:email\", \"var:link\", \"var:sent\");"
+    },
+    {
+     "file": "shared/conditions.ts",
+     "find": "export const clickedLate: Condition = {\n  watch: LINK,\n  holds: (d) => !!click(d) && click(d).at > d.get(\"var:tokenAt\") + DAY && { link: click(d).n },\n};",
+     "replace": "export const clickedLate: Condition = {\n  watch: [...shared(\"said-links\"), \"var:sent\", \"var:link\"],\n  holds: (d) => {\n    const clicks = facts(d, \"said-links\");\n    const late = Object.entries<number>(d.get(\"var:sent\") ?? {}).find(\n      ([token, at]) => clicks[token]?.at > at + DAY && clicks[token].n > d.get(\"var:link\"),\n    );\n    return !!late && { link: clicks[late[0]].n };\n  },\n};"
+    }
+   ],
+   "found": {
+    "build": [],
+    "forgotten": [],
+    "untaken": [],
+    "rowsGone": []
+   },
+   "casesWrong": 0
+  },
+  {
+   "n": 11,
+   "applies": true,
+   "why": "An 'ordered' flag replaces the press number. A cancel clears it, goods-short does not, so the next Order press is ignored.",
+   "edits": [
+    {
+     "file": "shared/conditions.ts",
+     "find": "  watch: [...shared(\"said-baskets\"), ...OURS, \"var:press\"],\n  holds: (d) => {\n    const press = lastPress(d);\n    return press && press.n > (d.get(\"var:press\") ?? 0) && press.n > (saidOfBasket(d).cancelled ?? 0)\n      ? { press: press.n, by: press.email }",
+     "replace": "  watch: [...shared(\"said-baskets\"), ...OURS, \"var:ordered\"],\n  holds: (d) => {\n    const press = lastPress(d);\n    return press && !d.get(\"var:ordered\") && press.n > (saidOfBasket(d).cancelled ?? 0)\n      ? { ordered: true, press: press.n, by: press.email }"
+    },
+    {
+     "file": "shared/conditions.ts",
+     "find": "later than the last cancel and than what we have dealt with.",
+     "replace": "later than the last cancel, and no order stands yet."
+    },
+    {
+     "file": "library/Order/triggers/order.ts",
+     "find": "export const Wished = first(gone, [\"cancelled\", cancelled], [\"wished\", newWish], [\"goes\", mayGo]);",
+     "replace": "const withdrawn = { watch: cancelled.watch, holds: (d) => cancelled.holds(d) && { ordered: false } };\nexport const Wished = first(gone, [\"cancelled\", withdrawn], [\"goes\", mayGo]);"
+    },
+    {
+     "file": "library/Order/process.fsm.json",
+     "find": "[\"Wished\", \"wished\", \"Wished\"], ",
+     "replace": ""
+    },
+    {
+     "file": "library/Order/process.fsm.json",
+     "find": "\"wished\": \"Order was pressed again.\", ",
+     "replace": ""
+    }
+   ],
+   "found": {
+    "build": [],
+    "forgotten": [],
+    "untaken": [
+     "Order/Wished does not take newWish",
+     "Order/Wished does not take cancelled"
+    ],
+    "rowsGone": [
+     "Order/Wished cancelled: cancelled → NotWished",
+     "Order/Wished wished: newWish → Wished"
+    ]
+   },
+   "casesWrong": 36
+  },
+  {
+   "n": 12,
+   "applies": true,
+   "why": "A cancel is recorded only on an order that already waits for money or is paid. A cancel while still wished is lost, and the order goes on at the next sign-in or click.",
+   "edits": [
+    {
+     "file": "library/Shop/handlers/main/shop.ts",
+     "find": "  \"customer.cancelled\": (p, n) => [\"said-baskets\", p.basket, (b) => ({ ...b, cancelled: n })],",
+     "replace": "  \"customer.cancelled\": (p, n) => [\"orders\", p.basket, (o) => ([\"paying\", \"paid\", \"reviving\"].includes(o?.is) ? { ...o, cancelled: n } : o)],"
+    },
+    {
+     "file": "library/Shop/process.json",
+     "find": "{ \"path\": \"said-parcels.json\", \"merge\": true }",
+     "replace": "{ \"path\": \"said-parcels.json\", \"merge\": true }, { \"path\": \"orders.json\", \"merge\": true }"
+    },
+    {
+     "file": "shared/conditions.ts",
+     "find": "  watch: [...shared(\"said-baskets\"), ...OURS],\n  holds: (d) => (saidOfBasket(d).cancelled ?? 0) > (lastPress(d)?.n ?? 0),",
+     "replace": "  watch: [...shared(\"orders\"), ...OURS],\n  holds: (d) => !!orderOf(d).cancelled,"
+    },
+    {
+     "file": "shared/conditions.ts",
+     "find": " && press.n > (saidOfBasket(d).cancelled ?? 0)",
+     "replace": ""
+    },
+    {
+     "file": "shared/conditions.ts",
+     "find": "later than the last cancel and than what we have dealt with.",
+     "replace": "later than what we have dealt with."
+    },
+    {
+     "file": "library/Order/triggers/order.ts",
+     "find": "first(gone, [\"cancelled\", cancelled], [\"wished\", newWish],",
+     "replace": "first(gone, [\"wished\", newWish],"
+    },
+    {
+     "file": "library/Order/process.fsm.json",
+     "find": "[\"Wished\", \"cancelled\", \"NotWished\"], ",
+     "replace": ""
+    },
+    {
+     "file": "library/Order/process.fsm.json",
+     "find": "\"wished\": \"Order was pressed again.\", \"cancelled\": \"The customer cancelled.\", ",
+     "replace": "\"wished\": \"Order was pressed again.\", "
+    }
+   ],
+   "found": {
+    "build": [],
+    "forgotten": [],
+    "untaken": [
+     "Order/Wished does not take cancelled"
+    ],
+    "rowsGone": [
+     "Order/Wished cancelled: cancelled → NotWished"
+    ]
+   },
+   "casesWrong": 0
+  },
+  {
+   "n": 13,
+   "applies": true,
+   "why": "Every rejected notice is kept and counted, whichever request it names and even if repeated. Each new count sends payment-rejected and opens the next request; the mail moves to the order, which does the counting.",
+   "edits": [
+    {
+     "file": "library/Shop/handlers/main/shop.ts",
+     "find": "  \"payment.notice\": (p, n) => [\"said-payments\", p.payment, (x) => ({ [p.says]: n, ...x })],",
+     "replace": "  \"payment.notice\": (p, n) => [\"said-payments\", p.payment, (x) => (p.says === \"rejected\" ? add(x, \"rejected\", { n }) : { [p.says]: n, ...x })],"
+    },
+    {
+     "file": "shared/conditions.ts",
+     "find": "export const moneyRejected = (last: boolean): Condition => ({\n  watch: [...PAY, \"var:nth\"],\n  holds: (d) => !!facts(d, \"said-payments\")[d.get(\"var:payment\")]?.rejected && d.get(\"var:nth\") >= 3 === last,\n});",
+     "replace": "export const moneyRejected: Condition = {\n  watch: PAY,\n  holds: (d) => !!facts(d, \"said-payments\")[d.get(\"var:payment\")]?.rejected,\n};"
+    },
+    {
+     "file": "shared/conditions.ts",
+     "find": "export const newestRequestIs = (is: string, last?: boolean): Condition => ({",
+     "replace": "export const rejections = (last: boolean): Condition => ({\n  watch: [...shared(\"said-payments\", \"payments\", \"orders\"), ...OURS],\n  holds: (d) => {\n    const said = facts(d, \"said-payments\");\n    const requests = facts(d, \"payments\");\n    const count = [1, 2, 3].reduce((sum, nth) => sum + (said[requests[`${basket(d)}-${nth}`]?.id]?.rejected?.length ?? 0), 0);\n    return count >= orderOf(d).asked && count >= 3 === last ? { asked: count + 1 } : false;\n  },\n});\nexport const newestRequestIs = (is: string): Condition => ({"
+    },
+    {
+     "file": "shared/conditions.ts",
+     "find": "    return last === undefined || asked >= 3 === last ? { asked: asked + 1 } : false;",
+     "replace": "    return { asked: asked + 1 };"
+    },
+    {
+     "file": "library/Order/triggers/order.ts",
+     "find": "newestRequestIs, newWish,",
+     "replace": "newestRequestIs, newWish, rejections,"
+    },
+    {
+     "file": "library/Order/triggers/order.ts",
+     "find": "[\"rejected\", newestRequestIs(\"rejected\", false)], [\"rejectedThrice\", newestRequestIs(\"rejected\", true)],",
+     "replace": "[\"rejected\", rejections(false)], [\"rejectedThrice\", rejections(true)],"
+    },
+    {
+     "file": "library/Order/triggers/order.ts",
+     "find": "export const CallOff = first(",
+     "replace": "export const TellRejected = first([\"told\", answered(\"mail\")]);\nexport const CallOff = first("
+    },
+    {
+     "file": "library/Order/handlers/main/order.ts",
+     "find": "export const LastCall = (ctx) => decide(ctx, \"paying\", { lastCall: true });\n",
+     "replace": "export function TellRejected(ctx) {\n  const { basket, email, asked } = ctx.variables;\n  mail(ctx, \"mail\", email, \"payment-rejected\", basket, `${basket}:${asked}`);\n}\nexport const LastCall = (ctx) => decide(ctx, \"paying\", { lastCall: true });\n"
+    },
+    {
+     "file": "library/Order/process.fsm.json",
+     "find": "[\"Paying\", \"rejected\", \"Paying\"],",
+     "replace": "[\"Paying\", \"rejected\", \"TellRejected\"], [\"TellRejected\", \"told\", \"Paying\"],"
+    },
+    {
+     "file": "library/Order/process.fsm.json",
+     "find": "The newest request was rejected: another one.",
+     "replace": "A rejection came: another one."
+    },
+    {
+     "file": "library/Order/process.fsm.json",
+     "find": "        { \"key\": \"LastCall\",",
+     "replace": "        { \"key\": \"TellRejected\", \"description\": \"The customer gets payment-rejected.\", \"outcome\": \"The mail is sent.\", \"events\": { \"told\": \"The mail is on its way.\" } },\n        { \"key\": \"LastCall\","
+    },
+    {
+     "file": "library/Payment/process.fsm.json",
+     "find": "[\"Open\", \"rejected\", \"TellRejected\"], [\"Open\", \"rejectedLast\", \"Rejected\"],\n    [\"TellRejected\", \"told\", \"Rejected\"],",
+     "replace": "[\"Open\", \"rejected\", \"Rejected\"],"
+    },
+    {
+     "file": "library/Payment/process.fsm.json",
+     "find": "\"rejected\": \"The first or second is rejected.\", \"rejectedLast\": \"The third is rejected.\"",
+     "replace": "\"rejected\": \"It is rejected.\""
+    },
+    {
+     "file": "library/Payment/process.fsm.json",
+     "find": "    { \"key\": \"TellRejected\", \"description\": \"The customer gets payment-rejected.\", \"outcome\": \"The mail is sent.\", \"events\": { \"told\": \"The mail is on its way.\" } },\n",
+     "replace": ""
+    },
+    {
+     "file": "library/Payment/handlers/main/payment.ts",
+     "find": "export function TellRejected(ctx) {\n  const { basket, email, payment } = ctx.variables;\n  mail(ctx, \"mail\", email, \"payment-rejected\", basket, payment);\n}\n",
+     "replace": ""
+    },
+    {
+     "file": "library/Payment/triggers/payment.ts",
+     "find": "[\"rejected\", moneyRejected(false)], [\"rejectedLast\", moneyRejected(true)]",
+     "replace": "[\"rejected\", moneyRejected]"
+    },
+    {
+     "file": "library/Payment/triggers/payment.ts",
+     "find": "export const TellRejected = first([\"told\", answered(\"mail\")]);\n",
+     "replace": ""
+    }
+   ],
+   "found": {
+    "build": [
+     "warning P11 Order Order/handlers/main/order.ts: the handler of \"TellRejected\" reads the variable \"basket\", which \"TellRejected\" does not declare (inputs: none; outputs: none)",
+     "warning P11 Order Order/handlers/main/order.ts: the handler of \"TellRejected\" reads the variable \"email\", which \"TellRejected\" does not declare (inputs: none; outputs: none)",
+     "warning P11 Order Order/handlers/main/order.ts: the handler of \"TellRejected\" reads the variable \"asked\", which \"TellRejected\" does not declare (inputs: none; outputs: none)",
+     "warning D1 Order Order/Money: \"Money\" scopes cells its states share without declaring them: variable asked (Paying, TellRejected); declare them in its cells (or inputs/outputs)",
+     "warning D1 Order Order: \"Order\" scopes cells its states share without declaring them: variable email (Confirm, Paying, TellRejected, TellShort, Undo, Write); variable none (Bought, CallOff, Confirm, Drop, GiveBack, Hold, HoldAgain, LastCall, NoGoods, NotWished, Over, Paying, Revive, Take, TellRejected, TellShort, Undo, Wished, Write); declare them in its cells (or inputs/outputs)",
+     "warning D1 Payment Payment: \"Payment\" scopes cells its states share without declaring them: variable amount (Ask, Refund); variable none (Ask, Money, NotAsked, Open, Refund, Rejected, Returned, Stop, Stopped, Taken); variable payment (Refund, Stop); declare them in its cells (or inputs/outputs)"
+    ],
+    "forgotten": [],
+    "untaken": [
+     "Order/NotWished does not take rejections",
+     "Order/Wished does not take rejections",
+     "Order/Take does not take rejections",
+     "Order/GiveBack does not take rejections",
+     "Order/LastCall does not take rejections",
+     "Order/CallOff does not take rejections",
+     "Order/Drop does not take rejections",
+     "Order/Bought does not take rejections",
+     "Order/Over does not take rejections",
+     "Order/Revive does not take rejections",
+     "Order/NoGoods does not take rejections",
+     "Order/Paying does not take newestRequestIs"
+    ],
+    "rowsGone": [
+     "Order/Paying rejected: newestRequestIs → Paying",
+     "Order/Paying rejectedThrice: newestRequestIs → Drop",
+     "Payment/Open rejected: moneyRejected → TellRejected",
+     "Payment/Open rejectedLast: moneyRejected → Rejected",
+     "Payment/TellRejected told: undefined → Rejected"
+    ]
+   },
+   "casesWrong": 9
+  },
+  {
+   "n": 14,
+   "applies": true,
+   "why": "Any answer to the stop counts as stopped, so 'already confirmed' leads to order-dropped and the goods being freed.",
+   "edits": [
+    {
+     "file": "library/Payment/process.fsm.json",
+     "find": ", [\"Stop\", \"refused\", \"Money\"]",
+     "replace": ""
+    },
+    {
+     "file": "library/Payment/process.fsm.json",
+     "find": "\"stopped\": \"It is stopped.\", \"refused\": \"It is confirmed already.\"",
+     "replace": "\"stopped\": \"It is stopped.\""
+    },
+    {
+     "file": "library/Payment/triggers/payment.ts",
+     "find": "export const Stop = first([\"stopped\", answered(\"stop\", (a) => a.ok)], [\"refused\", answered(\"stop\", (a) => !a.ok && { stopRefused: true })]);",
+     "replace": "export const Stop = first([\"stopped\", answered(\"stop\")]);"
+    },
+    {
+     "file": "shared/conditions.ts",
+     "find": "  watch: [...ORDER, \"var:stopRefused\"],",
+     "replace": "  watch: ORDER,"
+    },
+    {
+     "file": "shared/conditions.ts",
+     "find": "return { silent: is === \"cancelled\" && (paidWithMe(d) || !!d.get(\"var:stopRefused\")) };",
+     "replace": "return { silent: is === \"cancelled\" && paidWithMe(d) };"
+    }
+   ],
+   "found": {
+    "build": [],
+    "forgotten": [],
+    "untaken": [],
+    "rowsGone": [
+     "Payment/Stop refused: undefined → Money"
+    ]
+   },
+   "casesWrong": 19
+  },
+  {
+   "n": 15,
+   "applies": false,
+   "why": "This can't be made as one fault. Returned goods end the Parcel process, so a late 'delivered' has nothing to land on. The order has no 'delivered' status (that is a parcel fact), and refunds are keyed once per payment in a process that has ended. Getting the described result would need new transitions, an order rewrite and a second refund path. No existing part that handles the case can simply be removed.",
+   "edits": []
+  },
+  {
+   "n": 16,
+   "applies": true,
+   "why": "Closing the account empties that person's basket and payment records. A confirmation is matched through the payment record, so a late one for a dropped order matches nothing.",
+   "edits": [
+    {
+     "file": "library/Account/handlers/main/account.ts",
+     "find": "import { call, change } from \"../../lib/facts.ts\";",
+     "replace": "import { ownerOf } from \"../../lib/conditions.ts\";\nimport { call, change, facts } from \"../../lib/facts.ts\";"
+    },
+    {
+     "file": "library/Account/handlers/main/account.ts",
+     "find": "  mail(ctx, \"closed\", email, \"account-closed\", null, `${seenClose}`);\n",
+     "replace": "  mail(ctx, \"closed\", email, \"account-closed\", null, `${seenClose}`);\n  const files = {};\n  for (const file of [\"accounts\", \"said-people\", \"said-baskets\"])\n    files[`shared:/${file}.json`] = (await ctx.shared.read(`${file}.json`))?.content;\n  const d = { get: (key) => files[key], now: () => 0, reached: () => false };\n  for (const basket of Object.keys(facts(d, \"said-baskets\")).filter((b) => ownerOf(d, b) === email)) {\n    await change(ctx, \"said-baskets\", basket, () => ({}));\n    for (const nth of [1, 2, 3]) await change(ctx, \"payments\", `${basket}-${nth}`, (p) => p && {});\n  }\n"
+    },
+    {
+     "file": "library/Account/process.json",
+     "find": "{ \"path\": \"accounts.json\", \"merge\": true }",
+     "replace": "{ \"path\": \"accounts.json\", \"merge\": true }, { \"path\": \"said-baskets.json\", \"merge\": true }, { \"path\": \"payments.json\", \"merge\": true }"
+    },
+    {
+     "file": "shared/conditions.ts",
+     "find": "export const moneyConfirmed: Condition = {\n  watch: PAY,\n  holds: (d) => !!facts(d, \"said-payments\")[d.get(\"var:payment\")]?.confirmed,\n};",
+     "replace": "export const moneyConfirmed: Condition = {\n  watch: [...shared(\"said-payments\", \"payments\"), ...OURS, \"var:nth\"],\n  holds: (d) => !!facts(d, \"said-payments\")[facts(d, \"payments\")[keyOf(d)]?.id]?.confirmed,\n};"
+    }
+   ],
+   "found": {
+    "build": [],
+    "forgotten": [],
+    "untaken": [],
+    "rowsGone": []
+   },
+   "casesWrong": 0
+  }
+ ]
+}
