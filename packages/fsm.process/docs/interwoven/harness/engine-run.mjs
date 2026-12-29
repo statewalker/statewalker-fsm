@@ -49,7 +49,7 @@ if (!process.env.BUNDLED) {
     const big = await go(async (...a) => (store = await engineStore(home, trace)(...a)));
     await store.close();
     rmSync(home, { recursive: true, force: true });
-    const line = (s) => JSON.stringify(s.records.map((r) => [r.at, r.op, r.input]));
+    const line = (s) => JSON.stringify(p.lines(s).map((r) => [r.at, r.key]));
     total.cases++;
     if (line(small) === line(big)) total.same++;
     else total.differ.push(c.scenario.id);

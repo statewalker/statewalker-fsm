@@ -25,6 +25,10 @@ export function libraryOf(play) {
       for (const from of [m.from].flat())
         if (from === "-") begins.add(m.to);
         else for (const s of inside(from)) out[s].push([move, m.to]);
+    // a name that only groups others ("open" of "open/asked") is no state of its own: the engine refuses what is never reached
+    const reached = new Set(begins);
+    for (const r of reached) for (const [, to] of out[r]) reached.add(to);
+    for (const k of Object.keys(out)) if (!reached.has(k)) delete out[k];
     const keeps = {
       name: "keeps",
       description: "The storyline's data, as JSON.",
