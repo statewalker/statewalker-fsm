@@ -112,7 +112,7 @@ The user asked for these four. The two runs above do not have them, and **no new
 3. **The good end has a test path.** Both models above now get one, and it passes on the real engine, in a copy where just the timers it needs pass at once. The report names every end no path shows.
 4. **Words on a notice.** The one who leads can now write back, to a role and person they name. Each notice says that words are only passed on, and names what has a form of its own (such as giving up). Still open: a notice that is replaced by a newer one while somebody writes closes, and a late answer to it is refused.
 
-Checks: 200 Formalizer tests pass; of the 131 older models 124 come out identical and 7 are refused as before. The limit is mended for models with storylines only: older models keep the old behaviour, so that they stay as they are. The walks of a check may now take 60 seconds, not 45.
+Checks: 200 Formalizer tests pass; of the 131 older models 124 come out identical and 7 are refused as before. The limit was first mended for models with storylines only; it now holds for every model (18 of the older ones change by it, see `formalize3/README.md`). The walks of a check may now take 60 seconds, not 45.
 
 ## Money
 

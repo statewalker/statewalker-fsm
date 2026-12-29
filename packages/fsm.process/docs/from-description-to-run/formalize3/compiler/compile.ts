@@ -518,6 +518,8 @@ async function replayed(m: Model, root: Process, raw: Raw, work: string): Promis
   for (const p of m.processes)
     if (p === root || children.has(p.name))
       for (const s of p.steps) {
+        // what the compiler put before a form is reached with it: the form says what is missing
+        if (s.own) continue;
         const never = movesOf(p, s)
           .filter((e) => ["answer", "outcome", "branch", "exhausted"].includes(e.how))
           .map((e) => e.event)
@@ -1137,9 +1139,10 @@ async function main() {
       console.log(`model: ${out.problems.length} problem(s); nothing written`);
       process.exit(1);
     }
-    // a model with calls is kept as it was written: every later check reads it again from here
+    // a model the compiler added to is kept as it was written: every later check reads it again from here
     const written = JSON.parse(readFileSync(file, "utf8"));
-    if (hasCalls(written) || model!.weave)
+    const added = model!.processes.some((p) => p.steps.some((s) => s.own));
+    if (hasCalls(written) || added || model!.weave)
       out.files["model.json"] = `${JSON.stringify(written, null, 2)}\n`;
     clean(work);
     writeTree(work, out.files);

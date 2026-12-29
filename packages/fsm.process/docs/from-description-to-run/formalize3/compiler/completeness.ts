@@ -25,6 +25,7 @@ import {
   stepOf,
   writesOf,
 } from "./model.ts";
+import { withoutLimits } from "./weave.ts";
 
 export type Item = {
   id: string;
@@ -164,7 +165,8 @@ function endRoutes(
   return out;
 }
 
-export function completeness(m0: Model): Item[] {
+export function completeness(lowered: Model): Item[] {
+  const m0 = withoutLimits(lowered);
   const m: Model = { ...m0, processes: spreadStops(withCallCells(m0)).processes.map(placeCancel) };
   const items: Item[] = [];
   const add = (

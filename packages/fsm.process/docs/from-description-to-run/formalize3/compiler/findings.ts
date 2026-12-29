@@ -146,7 +146,7 @@ export function findingsOf(m: Model, logs: Logs, items: Item[] = completeness(m)
     );
 
   // a state that waits to hear leaves its rules unmet until then, and a door that stays open is never declined
-  if (m.weave)
+  if (ours.size)
     for (const f of out) {
       if (!/^rule-/.test(f.rule) && f.rule !== "D5") continue;
       const at = f.where.split("/");

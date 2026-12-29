@@ -354,9 +354,130 @@ const share = (facts: Fact[]): Process => ({
   },
 });
 
+/** A state name no step or phase of the process has yet. */
+const freshId = (p: Process, base: string) => {
+  let id = base;
+  for (let i = 2; stepOf(p, id) || phaseOf(p, id); i++) id = `${base}${i}`;
+  return id;
+};
+
+/** Whether every answer a form takes is one of its events: a boolean field answered both ways, or what a chart sees. */
+function takesAll(s: Step): boolean {
+  if (exhaustive(s)) return true;
+  const yes = (s.answers ?? []).filter((x) => !x.declined && !x.require?.length);
+  return (s.form?.fields ?? []).some(
+    (f) =>
+      f.type === "boolean" &&
+      f.required !== false &&
+      [true, false].every((v) =>
+        yes.some(
+          (x) =>
+            x.when &&
+            typeof x.when === "object" &&
+            Object.keys(x.when).join() === f.name &&
+            Object.values(x.when).flat().includes(v),
+        ),
+      ),
+  );
+}
+const isLimited = (s: Step) =>
+  s.kind === "form" &&
+  !s.own &&
+  parseDuration(s.deadline?.after) !== undefined &&
+  (!takesAll(s) || Object.values(s.next).includes(s.id));
+
+/**
+ * Each limit of a form counted from the first asking of its question. An answer that is not taken, or that leads
+ * straight back to its form, enters the state anew, and a timer of the state would start anew with it: the moment is
+ * worked out once, in a step before the form. Who comes from another step comes to a new round, whatever that step
+ * is, and passes the step before the form again: the limit starts anew.
+ */
+function limitOnce(p: Process) {
+  for (const s of p.steps.filter(isLimited)) {
+    const { after, ...rest } = s.deadline!;
+    const id = freshId(p, `Before${s.id}`);
+    const until = `${camel(s.id)}Until`;
+    const event = camel(id);
+    // why the form is opened, said by the step before it, is handed on
+    const others = p.steps.filter((x) => x !== s);
+    const reason = others.some((x) =>
+      [
+        ...(x.answers ?? []),
+        ...(x.branches ?? []),
+        ...(x.outcomes ?? []),
+        ...((x as { heard?: Heard[] }).heard ?? []),
+      ].some((y) => y.reason && x.next[y.event] && entryStep(p, x.next[y.event]) === s.id),
+    );
+    p.cells ??= [];
+    p.cells.push({
+      name: until,
+      kind: "var",
+      own: true,
+      schema: { type: "integer" },
+      description: `When the time to answer ${s.id} is over.`,
+    });
+    for (const x of others)
+      for (const [ev, to] of Object.entries(x.next)) if (to === s.id) x.next[ev] = id;
+    for (const x of p.stops ?? []) if (x.next === s.id) x.next = id;
+    const start = p.start ?? p.steps[0].id;
+    p.start = start === s.id ? id : start;
+    const up = (p.phases ?? []).find((x) => x.steps.includes(s.id));
+    if (up) up.steps.splice(up.steps.indexOf(s.id), 0, id);
+    p.steps.push({
+      id,
+      kind: "decision",
+      own: true,
+      description: `Work out until when ${s.id} may be answered: ${after} from now, however often it is asked.`,
+      outcome: `${until}: the time to answer ${s.id} is known.`,
+      src: "(engine)",
+      branches: [
+        {
+          event,
+          description: `The time to answer runs: ${after}.`,
+          when: "true",
+          set: { [until]: `int(state.enteredAt) + ${parseDuration(after)}` },
+          ...(reason ? { reason: "state.reason" } : {}),
+        },
+      ],
+      next: { [event]: s.id },
+      limits: { step: s.id, after },
+    } as Step);
+    s.deadline = { ...rest, at: until };
+  }
+}
+
+/** The model without the steps `limitOnce` put before its forms: what is asked of the writer is asked of these. */
+export function withoutLimits(m0: Model): Model {
+  type Limiting = Step & { limits?: { step: string; after: string } };
+  if (!m0.processes.some((p) => p.steps.some((s) => (s as Limiting).limits))) return m0;
+  const m: Model = structuredClone(m0);
+  for (const p of m.processes)
+    for (const b of p.steps.filter((s) => (s as Limiting).limits)) {
+      const { step, after } = (b as Limiting).limits!;
+      const s = stepOf(p, step)!;
+      const { at, ...rest } = s.deadline!;
+      s.deadline = { ...rest, after };
+      p.cells = (p.cells ?? []).filter((c) => c.name !== at);
+      p.steps = p.steps.filter((x) => x !== b);
+      for (const x of [...p.steps, ...(p.stops ?? [])] as { next: Json }[]) {
+        if (x.next === b.id) x.next = step;
+        else if (x.next && typeof x.next === "object")
+          for (const [ev, to] of Object.entries(x.next)) if (to === b.id) x.next[ev] = step;
+      }
+      if (p.start === b.id) p.start = step;
+      for (const f of p.phases ?? []) f.steps = f.steps.filter((x) => x !== b.id);
+    }
+  return m;
+}
+
 /** The model with everything of its storylines written out, and what is wrong with them. */
 export function weave(m0: Model): { model: Model; problems: string[] } {
-  if (!isWoven(m0)) return { model: m0, problems: [] };
+  if (!isWoven(m0)) {
+    if (!m0.processes.some((p) => p.steps.some(isLimited))) return { model: m0, problems: [] };
+    const plain: Model = structuredClone(m0);
+    for (const p of plain.processes) limitOnce(p);
+    return { model: plain, problems: [] };
+  }
   const m: Model = structuredClone(m0);
   const problems: string[] = [];
   const say = (x: string) => problems.push(x);
@@ -644,11 +765,6 @@ export function weave(m0: Model): { model: Model; problems: string[] } {
   };
 
   // ---- ends that tell somebody ----
-  const freshId = (p: Process, base: string) => {
-    let id = base;
-    for (let i = 2; stepOf(p, id) || phaseOf(p, id); i++) id = `${base}${i}`;
-    return id;
-  };
   for (const p of m.processes)
     for (const e of p.ends) {
       if (!e.tells?.length) continue;
@@ -1088,80 +1204,7 @@ export function ${ph.id}(ctx: StateContext) {
   }
 
   // ---- a limit runs from the first asking ----
-  // An answer that is not taken, or that leads back to its form, enters the state anew, and a timer of the state would
-  // start anew with it: the moment is worked out once, before the form is first asked.
-  for (const p of m.processes)
-    for (const s of [...p.steps]) {
-      if (s.kind !== "form" || s.own || !s.deadline?.after) continue;
-      const yes = (s.answers ?? []).filter((x) => !x.declined && !x.require?.length);
-      const both = (s.form?.fields ?? []).some(
-        (f) =>
-          f.type === "boolean" &&
-          f.required !== false &&
-          [true, false].every((v) =>
-            yes.some(
-              (x) =>
-                x.when &&
-                typeof x.when === "object" &&
-                Object.keys(x.when).join() === f.name &&
-                Object.values(x.when).flat().includes(v),
-            ),
-          ),
-      );
-      if ((both || exhaustive(s)) && !Object.values(s.next).includes(s.id)) continue;
-      const ms = parseDuration(s.deadline.after);
-      if (ms === undefined) continue;
-      const id = freshId(p, `Before${s.id}`);
-      const until = `${camel(s.id)}Until`;
-      const event = camel(id);
-      // why the form is opened, said by the step before it, is handed on
-      const reason = p.steps.some(
-        (x) =>
-          x !== s &&
-          [
-            ...(x.answers ?? []),
-            ...(x.branches ?? []),
-            ...(x.outcomes ?? []),
-            ...(x.heard ?? []),
-          ].some((y) => y.reason && x.next[y.event] && entryStep(p, x.next[y.event]) === s.id),
-      );
-      cell(p, {
-        name: until,
-        kind: "var",
-        own: true,
-        schema: { type: "integer" },
-        description: `When the time to answer ${s.id} is over.`,
-      });
-      for (const x of p.steps) {
-        if (x === s) continue;
-        for (const [ev, to] of Object.entries(x.next)) if (to === s.id) x.next[ev] = id;
-      }
-      for (const x of p.stops ?? []) if (x.next === s.id) x.next = id;
-      const start = p.start ?? p.steps[0].id;
-      p.start = start === s.id ? id : start;
-      const up = (p.phases ?? []).find((x) => x.steps.includes(s.id));
-      if (up) up.steps.splice(up.steps.indexOf(s.id), 0, id);
-      p.steps.push({
-        id,
-        kind: "decision",
-        own: true,
-        description: `Work out until when ${s.id} may be answered: ${s.deadline.after} from now, however often it is asked.`,
-        outcome: `${until}: the time to answer ${s.id} is known.`,
-        src: "(engine)",
-        branches: [
-          {
-            event,
-            description: `The time to answer runs: ${s.deadline.after}.`,
-            when: "true",
-            set: { [until]: `int(state.enteredAt) + ${ms}` },
-            ...(reason ? { reason: "state.reason" } : {}),
-          },
-        ],
-        next: { [event]: s.id },
-      } as Step);
-      const { after: _, ...rest } = s.deadline;
-      s.deadline = { ...rest, at: until };
-    }
+  for (const p of m.processes) limitOnce(p);
 
   // ---- the desks: one for each role told ----
   const desks = [...told].sort().filter((r) => roleOf(r)?.kind === "person");
