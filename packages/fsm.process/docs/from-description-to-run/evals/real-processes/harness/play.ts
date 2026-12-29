@@ -233,7 +233,10 @@ async function give(open: Json, x: Reply) {
   }
 }
 
+/** A run that talks more than this is cut off: the money for one case is spent. */
+const MAX_MESSAGES = Number(process.env.MAX_MESSAGES ?? 70);
 for (let n = 0; n < 300; n++) {
+  if (log.filter((e) => e.kind === "message").length >= MAX_MESSAGES) break;
   const state = await run.settle({ idle: 400 });
   files(join(work, "home/runs", run.id));
   if (state === "ended") break;
@@ -321,7 +324,7 @@ files(join(work, "home/runs", run.id));
 const over = (await run.settle({ idle: 200 })) === "ended";
 const end = over
   ? String((await run.handle.finished).event ?? "failed")
-  : "stopped: it waits for nothing";
+  : `stopped: ${log.filter((e) => e.kind === "message").length >= MAX_MESSAGES ? "cut off, too many messages" : "it waits for nothing"}`;
 note("end", end);
 await host.close();
 let usd = 0;
