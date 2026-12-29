@@ -17,7 +17,7 @@ const items =
       ])
     : all;
 const [model, way, rep, out] = process.argv.slice(2);
-mkdirSync(out + "/cwd", { recursive: true });
+mkdirSync(`${out}/cwd`, { recursive: true });
 const V = { type: "string", enum: ["pass", "fail", "open"] },
   T = { type: "string" };
 const props = {
@@ -53,7 +53,7 @@ const ask = (p, schema) =>
         "--json-schema",
         JSON.stringify(schema),
       ],
-      { cwd: out + "/cwd" },
+      { cwd: `${out}/cwd` },
     );
     let o = "";
     c.stdout.on("data", (b) => (o += b));
@@ -89,7 +89,6 @@ const calls = await Promise.all(
       usd: r.total_cost_usd,
       ms: r.duration_ms,
       got: part.map((x, i) => ({
-        id: x[0],
         want: x[1],
         ...r.structured_output.cases.find((c) => c.id === String(i + 1)),
         id: x[0],
