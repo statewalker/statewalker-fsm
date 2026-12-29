@@ -1,0 +1,4011 @@
+{
+  "title": "During a major incident",
+  "roles": [
+    {
+      "id": "responder",
+      "kind": "person",
+      "description": "Anybody who joins the call or the chat.",
+      "src": "Anyone is free to join the call or chat",
+      "starts": true
+    },
+    {
+      "id": "incident commander",
+      "kind": "person",
+      "description": "Commands the response and decides.",
+      "src": "\"IC\" is the Incident Commander"
+    },
+    {
+      "id": "backup ic",
+      "kind": "person",
+      "description": "The backup IC, paged with the primary.",
+      "src": "the primary and backup IC's"
+    },
+    {
+      "id": "trained ic",
+      "kind": "person",
+      "description": "Any other person trained as IC.",
+      "src": "(assumed) any other trained IC is tried too",
+      "assumed": true
+    },
+    {
+      "id": "deputy",
+      "kind": "person",
+      "description": "Supports the IC and watches the severity.",
+      "src": "You are there to support the IC in whatever they need."
+    },
+    {
+      "id": "scribe",
+      "kind": "person",
+      "description": "Documents the incident in Slack.",
+      "src": "You are there to document the key information from the incident in Slack."
+    },
+    {
+      "id": "subject matter expert",
+      "kind": "person",
+      "description": "Investigates and repairs as the IC directs.",
+      "src": "\"SME\" a subject matter expert"
+    },
+    {
+      "id": "sub-team leader",
+      "kind": "person",
+      "description": "Leads a sub-team and reports to the IC.",
+      "src": "(assumed) each sub-team has a leader",
+      "assumed": true
+    },
+    {
+      "id": "customer liaison",
+      "kind": "person",
+      "description": "Posts the public messages.",
+      "src": "Be on stand-by to post public-facing messages regarding the incident."
+    },
+    {
+      "id": "internal liaison",
+      "kind": "person",
+      "description": "Updates internal stakeholders and pages people.",
+      "src": "You are there to provide updates to internal stakeholders"
+    }
+  ],
+  "processes": [
+    {
+      "name": "MajorIncident",
+      "description": "Respond to one major incident, from the moment somebody joins the call until the call is over.",
+      "outcome": "incident-record.md holds the record of an incident that recovered or is actively recovering, and its call is over; else nobody joined.",
+      "goal": "The service is back or coming back, and the work that follows an incident can start from a full record.",
+      "acceptance": [
+        {
+          "says": "An IC announced themselves with a deputy and a scribe.",
+          "by": "Announce.announced",
+          "src": "Announce on the call and in Slack that you are the incident commander"
+        },
+        {
+          "says": "The IC decided whether the incident is announced publicly, and being unsure means announcing.",
+          "by": "DecidePublic",
+          "src": "Announcing publicly is at your discretion as IC. If you are unsure, then announce publicly"
+        },
+        {
+          "says": "The IC ended the response only when the incident had recovered or was actively recovering.",
+          "by": "Command.overAsked",
+          "src": "Once the incident has recovered or is actively recovering"
+        },
+        {
+          "says": "The deputy's view of the severity reached the IC.",
+          "by": "Watch",
+          "when": "work was delegated or the call was held open",
+          "src": "notify the IC if/when the incident escalates in severity level"
+        },
+        {
+          "says": "The executive team was offered a summary in every round of the response.",
+          "by": "InformInternal",
+          "when": "work was delegated or the call was held open",
+          "src": "Provide regular status updates in Slack"
+        },
+        {
+          "says": "The experts acted only on what the IC delegated.",
+          "by": "Delegate.delegated",
+          "when": "work was delegated",
+          "src": "do not follow any actions unless told to do so!"
+        },
+        {
+          "says": "The incident was wrapped up publicly.",
+          "by": "PostClosing.closedPublicly",
+          "when": "the incident was announced publicly",
+          "src": "Follow up to ensure the customer liaison wraps up the incident publicly."
+        },
+        {
+          "says": "The post-incident clean-up work is identified.",
+          "by": "DeclareOver.declaredOver",
+          "src": "Identify any post-incident clean-up work."
+        },
+        {
+          "says": "The record holds the roles, the findings, the notes and what is left to do.",
+          "by": "Record",
+          "src": "document the key information from the incident"
+        },
+        {
+          "says": "Whoever had open work that the IC dropped or called off was told to stop, and what was not confirmed stayed open for the IC.",
+          "by": "StandDown/Publish",
+          "when": "open work was dropped or called off",
+          "src": "do not follow any actions unless told to do so!"
+        }
+      ],
+      "src": "the response to one major incident, from the moment somebody joins the call until the call is over",
+      "parameters": [
+        {
+          "name": "incident",
+          "schema": {
+            "type": "string"
+          },
+          "example": "Checkout errors since 14:05",
+          "description": "What the incident is, in a line.",
+          "src": "one major incident"
+        }
+      ],
+      "cells": [
+        {
+          "name": "joinMode",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "callAndChat",
+              "chatWithProxy",
+              "observing",
+              "declined"
+            ]
+          },
+          "description": "How the first person follows the incident.",
+          "src": "Anyone is free to join the call or chat to observe"
+        },
+        {
+          "name": "proxy",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Their proxy on the call; empty when they need none.",
+          "src": "a dedicated proxy for the call"
+        },
+        {
+          "name": "icOnCall",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether an IC was on the call at the start.",
+          "src": "Is there no IC on the call?"
+        },
+        {
+          "name": "findings",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "All findings, suggestions and reports so far.",
+          "src": "Announce all findings to the incident commander."
+        },
+        {
+          "name": "takenBy",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Who took command after a page.",
+          "src": "page the primary and backup IC's"
+        },
+        {
+          "name": "icName",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Who is IC.",
+          "src": "who the IC is"
+        },
+        {
+          "name": "deputyName",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Who is deputy.",
+          "src": "who the Deputy is"
+        },
+        {
+          "name": "scribeName",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Who is scribe.",
+          "src": "that you're the scribe"
+        },
+        {
+          "name": "publicChoice",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "announce",
+              "unsure",
+              "notNow",
+              "declined"
+            ]
+          },
+          "description": "What the IC decided on the public announcement.",
+          "src": "decide whether we need to announce publicly"
+        },
+        {
+          "name": "publicInstruction",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the IC tells the customer liaison.",
+          "src": "instruct Customer Liaison accordingly"
+        },
+        {
+          "name": "publicState",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "undecided",
+              "internal",
+              "announced",
+              "closed"
+            ]
+          },
+          "description": "What the public has been told.",
+          "src": "post public-facing messages regarding the incident"
+        },
+        {
+          "name": "publicNote",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The last public message.",
+          "src": "public-facing messages"
+        },
+        {
+          "name": "postProblem",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Why the last public message was not posted; empty when it was.",
+          "src": "(engine) why the decision comes back"
+        },
+        {
+          "name": "nextMove",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "delegate",
+              "page",
+              "public",
+              "hold",
+              "recovered",
+              "recovering",
+              "declined"
+            ]
+          },
+          "description": "What the IC chose to do next.",
+          "src": "it is their decision on how to proceed"
+        },
+        {
+          "name": "instruction",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the IC said with the choice.",
+          "src": "Follow instructions from the Incident Commander."
+        },
+        {
+          "name": "recovery",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "recovered",
+              "recovering"
+            ]
+          },
+          "description": "Whether the incident has recovered or is actively recovering.",
+          "src": "the incident has recovered or is actively recovering"
+        },
+        {
+          "name": "cause",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "unknown",
+              "badDeployment",
+              "applicationStuck",
+              "eventFlood",
+              "dataCenterOutage",
+              "degradedWithoutLoad",
+              "other"
+            ]
+          },
+          "description": "The cause as far as the IC knows it.",
+          "src": "Identify if there is an obvious cause to the incident"
+        },
+        {
+          "name": "workKind",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "investigate",
+              "repair"
+            ]
+          },
+          "description": "Whether the tasks are investigation or repair.",
+          "src": "Identify investigation & repair actions"
+        },
+        {
+          "name": "tasks",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The tasks delegated in this round, \"who: what\".",
+          "src": "delegate actions to relevant service experts",
+          "example": [
+            "Dana: roll back the last deployment",
+            "Eli: check the database graphs"
+          ]
+        },
+        {
+          "name": "openWork",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "Delegated tasks not done.",
+          "src": "(assumed) work still open is known to the IC"
+        },
+        {
+          "name": "reports.md",
+          "kind": "file",
+          "description": "The reports of the last round.",
+          "src": "Announce all findings to the incident commander."
+        },
+        {
+          "name": "severity",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "SEV-1",
+              "SEV-2",
+              "lower",
+              "unknown"
+            ]
+          },
+          "description": "The severity at the last check.",
+          "src": "escalates in severity level"
+        },
+        {
+          "name": "statusNote",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The status in a sentence.",
+          "src": "Monitor the status of the incident"
+        },
+        {
+          "name": "escalated",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether the severity rose since the last check.",
+          "src": "if/when the incident escalates in severity level"
+        },
+        {
+          "name": "execUpdate",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The last summary to the executive team and the stakeholders added.",
+          "src": "an executive summary of the current status"
+        },
+        {
+          "name": "log",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The scribe's notes so far.",
+          "src": "add notes to Slack"
+        },
+        {
+          "name": "todos",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The TODO notes so far.",
+          "src": "add `TODO` notes to the Slack room"
+        },
+        {
+          "name": "pageNote",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Whom the internal liaison paged last.",
+          "src": "page other people as directed"
+        },
+        {
+          "name": "openChoice",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "wait",
+              "callOff",
+              "followUp",
+              "nobodyWorks",
+              "declined"
+            ]
+          },
+          "description": "What the IC decided on work still open at the end.",
+          "src": "(engine) what the person decided"
+        },
+        {
+          "name": "openNote",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the IC said of it.",
+          "src": "(engine) what the person decided"
+        },
+        {
+          "name": "followUp",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Open work called off or moved to follow-up.",
+          "src": "Move the remaining, non-time-critical discussion to Slack."
+        },
+        {
+          "name": "cleanup",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The post-incident clean-up work.",
+          "src": "Identify any post-incident clean-up work."
+        },
+        {
+          "name": "debrief",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether a debriefing or analysis is needed.",
+          "src": "You may need to perform debriefing/analysis"
+        },
+        {
+          "name": "closingChoice",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "askAgain",
+              "returned",
+              "declined"
+            ]
+          },
+          "description": "What the IC decided on the missing closing message.",
+          "src": "(engine) what the person decided"
+        },
+        {
+          "name": "closingNote",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the IC said of it.",
+          "src": "(engine) what the person decided"
+        },
+        {
+          "name": "endChoice",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "end",
+              "returned",
+              "declined"
+            ]
+          },
+          "description": "Whether the IC ended the call.",
+          "src": "(engine) what the person decided"
+        },
+        {
+          "name": "incident-record.md",
+          "kind": "file",
+          "description": "Roles, findings, notes, last public message and what is left to do.",
+          "result": true,
+          "src": "document the key information from the incident"
+        },
+        {
+          "name": "supportDue",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether the deputy, the internal liaison and the scribe have their turn before the IC's next move.",
+          "src": "Provide regular status updates in Slack (roughly every 30mins)"
+        },
+        {
+          "name": "dropped",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "Open tasks the IC dropped or called off, whose experts are told to stop.",
+          "src": "do not follow any actions unless told to do so!"
+        },
+        {
+          "name": "unstopped",
+          "kind": "var",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "Dropped tasks whose expert was told to stop and has not confirmed it; never delegated again unless the IC enters them.",
+          "src": "do not follow any actions unless told to do so!"
+        },
+        {
+          "name": "stops.md",
+          "kind": "file",
+          "description": "Who confirmed having stopped, one line per task dropped or called off.",
+          "src": "do not follow any actions unless told to do so!"
+        },
+        {
+          "name": "closingWrong",
+          "kind": "var",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether a closing message is out although the problem came back, and no later message corrected it.",
+          "src": "(assumed) a public closing message already posted is corrected"
+        },
+        {
+          "name": "round",
+          "kind": "var",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The number of the round of tasks or stops, which names its reports.",
+          "src": "(engine) reports of two rounds are kept apart"
+        }
+      ],
+      "phases": [
+        {
+          "id": "Muster",
+          "description": "The ICs are paged until a qualified person takes command; meanwhile people share findings and repair nothing.",
+          "outcome": "takenBy names the person who took command.",
+          "goal": "Somebody who may decide is on the call.",
+          "acceptance": [
+            {
+              "says": "A qualified person took command.",
+              "by": "TakeCommand.commandTaken"
+            }
+          ],
+          "steps": [
+            "PageIc",
+            "TakeCommand"
+          ],
+          "src": "Is there no IC on the call?"
+        },
+        {
+          "id": "SetUp",
+          "description": "The IC announces who commands, who is deputy and who is scribe; the scribe sets the Slack room up.",
+          "outcome": "icName, deputyName and scribeName hold who has each role.",
+          "goal": "Everybody knows whom to follow, and sees the current state without asking.",
+          "acceptance": [
+            {
+              "says": "The IC, the deputy and the scribe are announced.",
+              "by": "Announce.announced"
+            }
+          ],
+          "steps": [
+            "Announce",
+            "OpenRoom"
+          ],
+          "src": "Announce on the call and in Slack"
+        },
+        {
+          "id": "Public",
+          "description": "The IC decides whether the public is told, and the customer liaison posts it.",
+          "outcome": "publicState holds whether the public is told.",
+          "goal": "The public knows what the IC wants it to know.",
+          "acceptance": [
+            {
+              "says": "The IC decided whether to announce publicly.",
+              "by": "DecidePublic"
+            }
+          ],
+          "steps": [
+            "DecidePublic",
+            "PostPublic",
+            "AfterPublic"
+          ],
+          "src": "decide whether we need to announce publicly"
+        },
+        {
+          "id": "Work",
+          "description": "The IC delegates investigation or repair to experts and sub-teams, who report back.",
+          "outcome": "findings holds every report, and openWork the tasks not done.",
+          "goal": "The IC can decide on what the experts found and did.",
+          "acceptance": [
+            {
+              "says": "Every delegated task came back with a report or as unanswered.",
+              "by": "Collect"
+            }
+          ],
+          "steps": [
+            "Delegate",
+            "StopDropped",
+            "NoteStops",
+            "RunTasks",
+            "Collect"
+          ],
+          "src": "Identify investigation & repair actions"
+        },
+        {
+          "id": "Support",
+          "description": "The deputy checks the severity, the internal liaison updates the executives, the scribe notes what happened.",
+          "outcome": "severity, statusNote, log and todos hold the shared picture.",
+          "goal": "The IC, the stakeholders and the room share one picture.",
+          "acceptance": [
+            {
+              "says": "The IC was told whether the severity rose.",
+              "by": "Escalation"
+            }
+          ],
+          "steps": [
+            "Watch",
+            "InformInternal",
+            "TakeNotes",
+            "Escalation"
+          ],
+          "src": "Monitor the status of the incident"
+        },
+        {
+          "id": "Clear",
+          "description": "The IC settles the work still open before the call may end.",
+          "outcome": "openWork is empty, or the IC waits for it.",
+          "goal": "No time-critical work is left behind when the call ends.",
+          "acceptance": [
+            {
+              "says": "No delegated work is open.",
+              "by": "OpenCheck.nothingOpen",
+              "when": "the IC did not settle the open work by checking it themselves"
+            }
+          ],
+          "steps": [
+            "OpenCheck",
+            "SettleOpen",
+            "StopOpen",
+            "NoteSettled"
+          ],
+          "src": "(assumed) no time-critical repair may still be open"
+        },
+        {
+          "id": "WindUp",
+          "description": "The IC announces that the incident is over and names what is left for later.",
+          "outcome": "cleanup holds the clean-up work identified.",
+          "goal": "Everybody knows the call is ending and what is left to do.",
+          "acceptance": [
+            {
+              "says": "The IC announced that the incident is over.",
+              "by": "DeclareOver.declaredOver"
+            },
+            {
+              "says": "The clean-up work is identified.",
+              "by": "DeclareOver.declaredOver"
+            }
+          ],
+          "steps": [
+            "DeclareOver",
+            "PublicCheck"
+          ],
+          "src": "Once the incident has recovered or is actively recovering"
+        },
+        {
+          "id": "ClosePublic",
+          "description": "The customer liaison posts the closing message; the IC follows up until it is out.",
+          "outcome": "publicState says that the closing message is posted.",
+          "goal": "The public knows the incident is over.",
+          "acceptance": [
+            {
+              "says": "The closing message is posted.",
+              "by": "PostClosing.closedPublicly"
+            }
+          ],
+          "steps": [
+            "PostClosing",
+            "FollowUpPublic"
+          ],
+          "src": "Follow up to ensure the customer liaison wraps up the incident publicly."
+        },
+        {
+          "id": "EndCall",
+          "description": "The IC ends the call, or takes the incident up again when the problem is back.",
+          "outcome": "endChoice holds whether the call ended.",
+          "goal": "The responders can start the work that follows an incident.",
+          "acceptance": [
+            {
+              "says": "The IC ended the call.",
+              "by": "ConfirmEnd.callEnded"
+            }
+          ],
+          "steps": [
+            "ConfirmEnd",
+            "ReturnCheck"
+          ],
+          "src": "the call is ending"
+        }
+      ],
+      "start": "Join",
+      "steps": [
+        {
+          "id": "Join",
+          "kind": "form",
+          "role": "responder",
+          "src": "Join the incident call and chat",
+          "description": "Join the incident call and chat, and look whether an IC is there.",
+          "outcome": "joinMode holds how the person follows the incident, and icOnCall whether an IC is on the call.",
+          "goal": "The response starts, and it is known whether anybody commands it.",
+          "acceptance": [
+            {
+              "says": "Whoever takes part without the call names a dedicated proxy for it.",
+              "by": "Join",
+              "src": "you should have a dedicated proxy for the call"
+            }
+          ],
+          "reads": [
+            "incident"
+          ],
+          "writes": [
+            "joinMode",
+            "proxy",
+            "icOnCall",
+            "findings",
+            "openWork",
+            "publicState",
+            "log",
+            "todos",
+            "followUp",
+            "supportDue",
+            "closingWrong",
+            "unstopped",
+            "round"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Major incident \"${params.incident}\". Don't panic. Join the call and the chat; to take part, join both, or have a proxy on the call. Anyone may join only to observe. Keep comments relevant to the problem at hand; if you are not an SME, go through the primary SME for your service. Is there an IC on the call?",
+            "fields": [
+              {
+                "name": "mode",
+                "type": "string",
+                "description": "How you follow the incident: call and chat, chat with a proxy on the call, or only observing.",
+                "enum": [
+                  "callAndChat",
+                  "chatWithProxy",
+                  "observing"
+                ]
+              },
+              {
+                "name": "proxy",
+                "type": "string",
+                "description": "Who is your proxy on the call, when you cannot join it.",
+                "required": false
+              },
+              {
+                "name": "icOnCall",
+                "type": "boolean",
+                "description": "Whether an IC is on the call."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "icPresent",
+              "description": "The person joined and found an IC on the call.",
+              "when": "answer.icOnCall == true && (answer.mode != \"chatWithProxy\" || (has(answer.proxy) && trim(answer.proxy) != \"\"))",
+              "message": "Name your proxy on the call.",
+              "set": {
+                "joinMode": "answer.mode",
+                "proxy": "has(answer.proxy) ? trim(answer.proxy) : \"\"",
+                "icOnCall": "answer.icOnCall",
+                "findings": "answer.mode == \"chatWithProxy\" ? \"Proxy on the call: \" + trim(answer.proxy) + \" speaks for whoever joined by chat only.\" : \"\"",
+                "openWork": "[]",
+                "publicState": "\"undecided\"",
+                "log": "\"\"",
+                "todos": "\"\"",
+                "followUp": "\"\"",
+                "supportDue": "false",
+                "closingWrong": "false",
+                "unstopped": "[]",
+                "round": "0"
+              }
+            },
+            {
+              "event": "icMissing",
+              "description": "The person joined and found no IC on the call.",
+              "when": "answer.icOnCall == false && (answer.mode != \"chatWithProxy\" || (has(answer.proxy) && trim(answer.proxy) != \"\"))",
+              "message": "Name your proxy on the call.",
+              "set": {
+                "joinMode": "answer.mode",
+                "proxy": "has(answer.proxy) ? trim(answer.proxy) : \"\"",
+                "icOnCall": "answer.icOnCall",
+                "findings": "answer.mode == \"chatWithProxy\" ? \"Proxy on the call: \" + trim(answer.proxy) + \" speaks for whoever joined by chat only.\" : \"\"",
+                "openWork": "[]",
+                "publicState": "\"undecided\"",
+                "log": "\"\"",
+                "todos": "\"\"",
+                "followUp": "\"\"",
+                "supportDue": "false",
+                "closingWrong": "false",
+                "unstopped": "[]",
+                "round": "0"
+              }
+            },
+            {
+              "event": "notJoined",
+              "description": "The person did not join.",
+              "declined": true,
+              "set": {
+                "joinMode": "\"declined\""
+              }
+            }
+          ],
+          "next": {
+            "icPresent": "SetUp",
+            "icMissing": "Muster",
+            "notJoined": "notJoined"
+          },
+          "enters": {
+            "icPresent": "call.open",
+            "icMissing": "call.open"
+          }
+        },
+        {
+          "id": "PageIc",
+          "kind": "form",
+          "role": "responder",
+          "src": "Manually page them via Slack, with `!ic page` in Slack.",
+          "description": "Page the primary and backup ICs, and share what is known meanwhile.",
+          "outcome": "findings holds what was shared while there is no IC.",
+          "goal": "Somebody who may decide hears of the incident.",
+          "acceptance": [
+            {
+              "says": "The primary and the backup IC were paged at the same time.",
+              "by": "PageIc",
+              "src": "This will page the primary and backup IC's at the same time."
+            }
+          ],
+          "reads": [
+            "incident",
+            "findings"
+          ],
+          "writes": [
+            "findings"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "There is no IC for \"${params.incident}\". Page the primary and backup ICs with `!ic page` in Slack, and try any other trained IC; never hesitate. Until an IC is there, investigate and share findings, but take no repair action.\n\nKnown so far:\n${vars.findings}",
+            "fields": [
+              {
+                "name": "findings",
+                "type": "string",
+                "description": "What people on the call found meanwhile.",
+                "required": false
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "icPaged",
+              "description": "The responder paged the ICs.",
+              "set": {
+                "findings": "vars.findings + (has(answer.findings) && trim(answer.findings) != \"\" ? \"\\nBefore an IC: \" + trim(answer.findings) : \"\")"
+              }
+            },
+            {
+              "event": "pageSkipped",
+              "description": "The responder did not page.",
+              "declined": true
+            }
+          ],
+          "next": {
+            "icPaged": "TakeCommand",
+            "pageSkipped": "TakeCommand"
+          },
+          "enters": {
+            "icPaged": "command.paged"
+          }
+        },
+        {
+          "id": "TakeCommand",
+          "kind": "form",
+          "role": "incident commander",
+          "src": "page the primary and backup IC's",
+          "description": "Join the call and take command of the incident.",
+          "outcome": "takenBy names the person who took command.",
+          "goal": "The response has somebody who decides.",
+          "acceptance": [
+            {
+              "says": "A qualified person took command by name.",
+              "by": "TakeCommand.commandTaken"
+            }
+          ],
+          "reads": [
+            "incident",
+            "findings"
+          ],
+          "writes": [
+            "takenBy"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "You are paged as IC for \"${params.incident}\". Take command?\n\nKnown so far:\n${vars.findings}",
+            "fields": [
+              {
+                "name": "name",
+                "type": "string",
+                "description": "Your name.",
+                "example": "Ana"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "commandTaken",
+              "description": "A qualified person took command.",
+              "require": [
+                "name"
+              ],
+              "message": "Give your name.",
+              "set": {
+                "takenBy": "trim(answer.name)"
+              }
+            },
+            {
+              "event": "commandRefused",
+              "description": "The paged person did not take command.",
+              "declined": true,
+              "set": {
+                "takenBy": "\"\""
+              }
+            }
+          ],
+          "next": {
+            "commandTaken": "SetUp",
+            "commandRefused": "PageIc",
+            "noAnswer": "PageIc"
+          },
+          "also": [
+            "backup ic",
+            "trained ic"
+          ],
+          "deadline": {
+            "after": "5m",
+            "event": "noAnswer",
+            "description": "Five minutes passed without an IC.",
+            "set": {
+              "takenBy": "\"\""
+            }
+          },
+          "enters": {
+            "commandTaken": "command.taken"
+          }
+        },
+        {
+          "id": "Announce",
+          "kind": "form",
+          "role": "incident commander",
+          "src": "Announce on the call and in Slack that you are the incident commander",
+          "description": "Announce who is IC, deputy and scribe.",
+          "outcome": "icName, deputyName and scribeName hold who has each role.",
+          "goal": "Everybody knows whom to follow.",
+          "acceptance": [
+            {
+              "says": "The IC, the deputy and the scribe are named.",
+              "by": "Announce.announced",
+              "src": "who you have designated as deputy (usually the backup IC), and scribe"
+            }
+          ],
+          "reads": [
+            "incident",
+            "findings",
+            "takenBy?"
+          ],
+          "writes": [
+            "icName",
+            "deputyName",
+            "scribeName"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Announce on the call and in Slack that you are the IC for \"${params.incident}\", and who is deputy (usually the backup IC) and scribe. If someone is missing, give the role to another person on the call, or name yourself until one joins. Liaisons may join later.\n\nFindings so far:\n${vars.findings}",
+            "fields": [
+              {
+                "name": "ic",
+                "type": "string",
+                "description": "Your name.",
+                "example": "Ana"
+              },
+              {
+                "name": "deputy",
+                "type": "string",
+                "description": "The deputy.",
+                "example": "Ben"
+              },
+              {
+                "name": "scribe",
+                "type": "string",
+                "description": "The scribe.",
+                "example": "Cleo"
+              }
+            ],
+            "defaults": {
+              "ic": "has(vars.takenBy) ? vars.takenBy : \"\""
+            }
+          },
+          "answers": [
+            {
+              "event": "announced",
+              "description": "The IC announced the roles.",
+              "require": [
+                "ic",
+                "deputy",
+                "scribe"
+              ],
+              "message": "Name the IC, the deputy and the scribe; cover a missing role yourself.",
+              "set": {
+                "icName": "trim(answer.ic)",
+                "deputyName": "trim(answer.deputy)",
+                "scribeName": "trim(answer.scribe)"
+              }
+            },
+            {
+              "event": "announcementMissing",
+              "description": "The IC did not announce themselves.",
+              "declined": true
+            }
+          ],
+          "next": {
+            "announced": "OpenRoom",
+            "announcementMissing": "Muster"
+          },
+          "enters": {
+            "announced": "command.held",
+            "announcementMissing": "command.vacant"
+          }
+        },
+        {
+          "id": "OpenRoom",
+          "kind": "form",
+          "role": "scribe",
+          "src": "Update the Slack room with who the IC is, who the Deputy is, and that you're the scribe",
+          "description": "Post the roles in Slack and start the status monitoring bot.",
+          "outcome": "log says whether the roles were posted and the status bot was started.",
+          "goal": "Responders see roles and the current state without asking.",
+          "acceptance": [
+            {
+              "says": "It is known whether the roles are posted and the bot runs.",
+              "by": "OpenRoom",
+              "src": "so that all responders can see the current state without needing to ask"
+            }
+          ],
+          "reads": [
+            "incident",
+            "icName",
+            "deputyName",
+            "scribeName",
+            "log"
+          ],
+          "writes": [
+            "log"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Post in Slack, if not already done: \"IC: ${vars.icName}, Deputy: ${vars.deputyName}, Scribe: ${vars.scribeName}\". Then start the status monitoring bot: `!status` tells the current status, `!status stalk` reports it to the room every 30s.",
+            "fields": [
+              {
+                "name": "note",
+                "type": "string",
+                "description": "Anything the room should know.",
+                "required": false
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "roomReady",
+              "description": "The scribe posted the roles and started the bot.",
+              "set": {
+                "log": "vars.log + \"\\nIC: \" + vars.icName + \", Deputy: \" + vars.deputyName + \", Scribe: \" + vars.scribeName + \"; status bot started. \" + (has(answer.note) ? trim(answer.note) : \"\")"
+              }
+            },
+            {
+              "event": "roomNotReady",
+              "description": "The scribe did not set up the room.",
+              "declined": true,
+              "set": {
+                "log": "vars.log + \"\\nThe room was not set up by the scribe.\""
+              }
+            }
+          ],
+          "next": {
+            "roomReady": "Public",
+            "roomNotReady": "Public",
+            "roomLate": "Public"
+          },
+          "deadline": {
+            "after": "5m",
+            "event": "roomLate",
+            "description": "Five minutes passed without the scribe setting up the room.",
+            "set": {
+              "log": "vars.log + \"\\nThe room was not set up in time.\""
+            }
+          }
+        },
+        {
+          "id": "DecidePublic",
+          "kind": "form",
+          "role": "incident commander",
+          "src": "decide whether we need to announce publicly, and instruct Customer Liaison accordingly",
+          "description": "Decide whether to announce the incident publicly, or to update what was announced.",
+          "outcome": "publicChoice holds what the IC decided, and publicInstruction what the customer liaison is told.",
+          "goal": "The customer liaison knows whether to post, and what.",
+          "acceptance": [
+            {
+              "says": "The IC decided whether the public is told now.",
+              "by": "DecidePublic",
+              "src": "Announcing publicly is at your discretion as IC."
+            }
+          ],
+          "reads": [
+            "incident",
+            "findings",
+            "publicState",
+            "severity?",
+            "statusNote?",
+            "postProblem?",
+            "closingWrong"
+          ],
+          "writes": [
+            "publicChoice",
+            "publicInstruction",
+            "publicState"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "\"${params.incident}\": announce publicly? Public state: ${vars.publicState}. Severity: ${has(vars.severity) ? vars.severity : \"none yet\"}. ${has(vars.statusNote) ? vars.statusNote : \"none yet\"}\n${has(vars.postProblem) ? vars.postProblem : \"none yet\"}\n\nIf you are unsure, announce (\"If in doubt, post it out\"). ${vars.closingWrong ? \"The problem is back although the closing message is out: it must be corrected. If a correction was asked for and did not go out, you may go on with the repair; a new closing message is then asked for before the call ends.\" : \"\"}\n\nFindings:\n${vars.findings}",
+            "options": [
+              {
+                "value": "announce",
+                "label": "Announce, or post an update or correction"
+              },
+              {
+                "value": "unsure",
+                "label": "I am unsure (this announces)"
+              },
+              {
+                "value": "notNow",
+                "label": "Post nothing new now"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "postAsked",
+              "description": "The IC had the customer liaison post a message.",
+              "when": {
+                "choice": [
+                  "announce",
+                  "unsure"
+                ]
+              },
+              "set": {
+                "publicChoice": "answer.choice",
+                "publicInstruction": "has(answer.comment) ? answer.comment : \"\""
+              }
+            },
+            {
+              "event": "nothingPosted",
+              "description": "The IC decided to post nothing new for now.",
+              "when": "answer.choice == \"notNow\" && (!vars.closingWrong || (has(vars.postProblem) && vars.postProblem != \"\"))",
+              "message": "The closing message was posted and the problem is back: choose to announce, so that it is corrected.",
+              "set": {
+                "publicChoice": "answer.choice",
+                "publicInstruction": "has(answer.comment) ? answer.comment : \"\"",
+                "publicState": "vars.publicState == \"undecided\" ? \"internal\" : vars.publicState"
+              }
+            },
+            {
+              "event": "postAsked",
+              "description": "The IC had the customer liaison post a message.",
+              "declined": true,
+              "set": {
+                "publicChoice": "\"declined\"",
+                "publicInstruction": "\"The IC gave no decision: if in doubt, post it out.\""
+              }
+            }
+          ],
+          "next": {
+            "postAsked": "PostPublic",
+            "nothingPosted": "AfterPublic"
+          },
+          "enters": {
+            "nothingPosted": "publicNotice.kept"
+          }
+        },
+        {
+          "id": "PostPublic",
+          "kind": "form",
+          "role": "customer liaison",
+          "src": "update the status page and to send posts from our various accounts",
+          "description": "Post the public message the IC asked for.",
+          "outcome": "publicNote holds the message posted, and publicState that the incident is announced.",
+          "goal": "The public knows what the IC wants it to know.",
+          "acceptance": [
+            {
+              "says": "The message posted is given word for word.",
+              "by": "PostPublic.posted"
+            }
+          ],
+          "reads": [
+            "incident",
+            "findings",
+            "publicInstruction",
+            "publicState"
+          ],
+          "writes": [
+            "publicNote",
+            "publicState",
+            "postProblem",
+            "closingWrong"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Post a public message about \"${params.incident}\" on the status page and from our accounts.\n\nThe IC says: ${vars.publicInstruction}\nPublic state so far: ${vars.publicState} (closed: correct the closing message).",
+            "fields": [
+              {
+                "name": "text",
+                "type": "string",
+                "description": "The message you posted.",
+                "example": "We are investigating errors at checkout."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "posted",
+              "description": "The customer liaison posted the message.",
+              "require": [
+                "text"
+              ],
+              "message": "Give the message you posted.",
+              "set": {
+                "publicNote": "trim(answer.text)",
+                "publicState": "\"announced\"",
+                "postProblem": "\"\"",
+                "closingWrong": "false"
+              }
+            },
+            {
+              "event": "notPosted",
+              "description": "The customer liaison did not post.",
+              "declined": true,
+              "set": {
+                "postProblem": "\"The customer liaison did not post the message: give the role to someone else, or decide again.\""
+              }
+            }
+          ],
+          "next": {
+            "posted": "AfterPublic",
+            "notPosted": "DecidePublic",
+            "postLate": "DecidePublic"
+          },
+          "deadline": {
+            "after": "10m",
+            "event": "postLate",
+            "description": "Ten minutes passed without a post.",
+            "set": {
+              "postProblem": "\"No post after ten minutes: ask again, or give the role to someone else.\""
+            }
+          },
+          "enters": {
+            "posted": "publicNotice.announced"
+          }
+        },
+        {
+          "id": "AfterPublic",
+          "kind": "decision",
+          "src": "Provide regular status updates in Slack (roughly every 30mins)",
+          "description": "Give the supporting roles their turn when the IC had come back to the public decision.",
+          "outcome": "The IC asked for this public decision on `supportTurn`; it came from the start, an escalation or a return of the problem on `backToCommand`.",
+          "reads": [
+            "supportDue"
+          ],
+          "branches": [
+            {
+              "event": "supportTurn",
+              "description": "The decision read that the supporting roles are due.",
+              "when": "vars.supportDue",
+              "example": {
+                "supportDue": true
+              }
+            },
+            {
+              "event": "backToCommand",
+              "description": "The decision read that the supporting roles are not due.",
+              "when": "true",
+              "example": {
+                "supportDue": false
+              }
+            }
+          ],
+          "next": {
+            "supportTurn": "Support",
+            "backToCommand": "Command"
+          }
+        },
+        {
+          "id": "Command",
+          "kind": "form",
+          "role": "incident commander",
+          "src": "Resolve the incident as quickly and as safely as possible",
+          "description": "Decide what the response does next.",
+          "outcome": "nextMove holds what the IC chose, and instruction what they said with it.",
+          "goal": "The response always has one next move, chosen by the IC.",
+          "acceptance": [
+            {
+              "says": "The IC chose the next move, or is known to have dropped off.",
+              "by": "Command"
+            }
+          ],
+          "reads": [
+            "incident",
+            "findings",
+            "openWork",
+            "publicState",
+            "statusNote?",
+            "pageNote?",
+            "cause?",
+            "postProblem?",
+            "closingWrong",
+            "unstopped"
+          ],
+          "writes": [
+            "nextMove",
+            "instruction",
+            "recovery",
+            "supportDue"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "\"${params.incident}\": what next? You decide on every suggestion and objection the experts report.\n\nCause: ${has(vars.cause) ? vars.cause : \"none yet\"}\nStatus: ${has(vars.statusNote) ? vars.statusNote : \"none yet\"}\nPublic: ${vars.publicState}${vars.closingWrong ? \" (the closing message is out and the problem is back: have it corrected)\" : (vars.publicState == \"closed\" ? \" (if the problem is back, have the closing message corrected)\" : \"\")} ${has(vars.postProblem) ? vars.postProblem : \"\"}\nPaging: ${has(vars.pageNote) ? vars.pageNote : \"none yet\"}\nOpen work:\n${size(vars.openWork) == 0 ? \"none\" : join(vars.openWork, \"\\n\")}\nTold to stop, not confirmed yet:\n${size(vars.unstopped) == 0 ? \"none\" : join(vars.unstopped, \"\\n\")}\n\nFindings and reports:\n${vars.findings}\n\nIf the response grows, consider splitting off sub-teams (delegate work). End the call only on recovery.",
+            "options": [
+              {
+                "value": "delegate",
+                "label": "Delegate investigation or repair, or split off a sub-team"
+              },
+              {
+                "value": "page",
+                "label": "Have more people paged (say whom)"
+              },
+              {
+                "value": "public",
+                "label": "Look at the public announcement again"
+              },
+              {
+                "value": "hold",
+                "label": "Nothing useful to do now: keep the call open and watch"
+              },
+              {
+                "value": "recovered",
+                "label": "The incident has recovered: end it"
+              },
+              {
+                "value": "recovering",
+                "label": "The incident is actively recovering: end it"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "workAsked",
+              "description": "The IC wants work delegated.",
+              "when": {
+                "choice": "delegate"
+              },
+              "set": {
+                "nextMove": "answer.choice",
+                "instruction": "has(answer.comment) ? answer.comment : \"\""
+              }
+            },
+            {
+              "event": "pagingAsked",
+              "description": "The IC wants more people paged.",
+              "when": {
+                "choice": "page"
+              },
+              "require": [
+                "comment"
+              ],
+              "message": "Say whom to page.",
+              "set": {
+                "nextMove": "answer.choice",
+                "instruction": "answer.comment"
+              }
+            },
+            {
+              "event": "publicAsked",
+              "description": "The IC wants to look at the public announcement again.",
+              "when": {
+                "choice": "public"
+              },
+              "set": {
+                "nextMove": "answer.choice",
+                "instruction": "has(answer.comment) ? answer.comment : \"\"",
+                "supportDue": "true"
+              }
+            },
+            {
+              "event": "holdAsked",
+              "description": "The IC keeps the call open and waits for a change.",
+              "when": {
+                "choice": "hold"
+              },
+              "set": {
+                "nextMove": "answer.choice",
+                "instruction": "has(answer.comment) ? answer.comment : \"\""
+              }
+            },
+            {
+              "event": "overAsked",
+              "description": "The IC found that recovery has at least begun.",
+              "when": {
+                "choice": [
+                  "recovered",
+                  "recovering"
+                ]
+              },
+              "set": {
+                "nextMove": "answer.choice",
+                "recovery": "answer.choice",
+                "instruction": "has(answer.comment) ? answer.comment : \"\""
+              }
+            },
+            {
+              "event": "commanderLeft",
+              "description": "The IC dropped off the call.",
+              "declined": true,
+              "set": {
+                "nextMove": "\"declined\"",
+                "instruction": "\"\""
+              }
+            }
+          ],
+          "next": {
+            "workAsked": "Work",
+            "pagingAsked": "Page",
+            "publicAsked": "Public",
+            "holdAsked": "Hold",
+            "overAsked": "Clear",
+            "commanderLeft": "TakeOver",
+            "commanderSilent": "TakeOver"
+          },
+          "deadline": {
+            "after": "15m",
+            "event": "commanderSilent",
+            "description": "Fifteen minutes passed without a word from the IC.",
+            "set": {
+              "nextMove": "\"declined\"",
+              "instruction": "\"\""
+            }
+          },
+          "enters": {
+            "commanderLeft": "command.vacant",
+            "commanderSilent": "command.vacant"
+          }
+        },
+        {
+          "id": "Delegate",
+          "kind": "form",
+          "role": "incident commander",
+          "src": "delegate actions to relevant service experts",
+          "description": "Name the likely cause and delegate investigation or repair actions to experts and sub-teams.",
+          "outcome": "cause and workKind hold the IC's reading, and tasks one line for each expert or sub-team leader with what they are to do.",
+          "goal": "Each expert knows what the IC told them to do.",
+          "acceptance": [
+            {
+              "says": "Every task names who does it and occurs once.",
+              "by": "Delegate.delegated",
+              "src": "Delegate any tasks to relevant experts at your discretion."
+            }
+          ],
+          "reads": [
+            "incident",
+            "findings",
+            "openWork",
+            "instruction?",
+            "cause?",
+            "closingWrong",
+            "publicState",
+            "round",
+            "unstopped"
+          ],
+          "writes": [
+            "cause",
+            "workKind",
+            "tasks",
+            "dropped",
+            "unstopped",
+            "closingWrong",
+            "round"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "\"${params.incident}\": is there an obvious cause (a recent deployment, a spike in traffic)? Confer with the service owners; when the cause is not positively known, how to proceed is your call.\n\nTypical actions: bad deployment: roll it back. Web application stuck or crashed: rolling restart. Event flood: validate automatic throttling is sufficient, adjust manually if not. Data center outage: validate automation has removed the bad data center, force it if not. Degraded behavior without load: gather forensic data (heap dumps), consider a rolling restart.\n\nThe list starts with the open work: keep a line to go on with it, give it to another expert, or remove it to drop it. Whoever loses a line is told to stop, before the new work starts; until they confirm it, the task stands below as told to stop, and nobody is asked to do it again unless you enter it.\n\nTold to stop, not confirmed yet:\n${size(vars.unstopped) == 0 ? \"none\" : join(vars.unstopped, \"\\n\")}\n\nYour note: ${has(vars.instruction) ? vars.instruction : \"none yet\"}\n\nFindings:\n${vars.findings}",
+            "fields": [
+              {
+                "name": "kind",
+                "type": "string",
+                "description": "Whether this is investigation or repair.",
+                "enum": [
+                  "investigate",
+                  "repair"
+                ]
+              },
+              {
+                "name": "cause",
+                "type": "string",
+                "description": "The cause, as far as you know it.",
+                "enum": [
+                  "unknown",
+                  "badDeployment",
+                  "applicationStuck",
+                  "eventFlood",
+                  "dataCenterOutage",
+                  "degradedWithoutLoad",
+                  "other"
+                ]
+              },
+              {
+                "name": "tasks",
+                "type": "string",
+                "description": "One per line, \"who: what to do\".",
+                "required": false,
+                "example": "Dana: roll back the last deployment\nEli: check the database graphs"
+              },
+              {
+                "name": "subTeams",
+                "type": "string",
+                "description": "Sub-teams to split off, one per line, \"leader: what the sub-team works on\".",
+                "required": false,
+                "example": "Gus: restore the queue"
+              }
+            ],
+            "defaults": {
+              "tasks": "join(vars.openWork, \"\\n\")"
+            }
+          },
+          "answers": [
+            {
+              "event": "delegated",
+              "description": "The IC delegated the work.",
+              "when": "size(((has(answer.tasks) ? answer.tasks : \"\") + \"\\n\" + (has(answer.subTeams) ? answer.subTeams : \"\")).split(\"\\n\").map(t, trim(t)).filter(t, t != \"\")) > 0 && ((has(answer.tasks) ? answer.tasks : \"\") + \"\\n\" + (has(answer.subTeams) ? answer.subTeams : \"\")).split(\"\\n\").map(t, trim(t)).filter(t, t != \"\").all(t, t.contains(\":\") && ((has(answer.tasks) ? answer.tasks : \"\") + \"\\n\" + (has(answer.subTeams) ? answer.subTeams : \"\")).split(\"\\n\").map(t, trim(t)).filter(t, t != \"\").filter(u, slug(u) == slug(t)).size() == 1)",
+              "message": "Give at least one line \"who: what to do\", each line once.",
+              "set": {
+                "cause": "answer.cause",
+                "workKind": "answer.kind",
+                "tasks": "((has(answer.tasks) ? answer.tasks : \"\") + \"\\n\" + (has(answer.subTeams) ? answer.subTeams : \"\")).split(\"\\n\").map(t, trim(t)).filter(t, t != \"\")",
+                "dropped": "vars.openWork.filter(o, !((has(answer.tasks) ? answer.tasks : \"\") + \"\\n\" + (has(answer.subTeams) ? answer.subTeams : \"\")).split(\"\\n\").map(t, trim(t)).filter(t, t != \"\").exists(n, slug(n) == slug(o)))",
+                "unstopped": "vars.unstopped.filter(o, !((has(answer.tasks) ? answer.tasks : \"\") + \"\\n\" + (has(answer.subTeams) ? answer.subTeams : \"\")).split(\"\\n\").map(t, trim(t)).filter(t, t != \"\").exists(n, slug(n) == slug(o)))",
+                "closingWrong": "vars.closingWrong || vars.publicState == \"closed\"",
+                "round": "vars.round + 1"
+              }
+            },
+            {
+              "event": "nothingDelegated",
+              "description": "The IC delegated nothing.",
+              "declined": true
+            }
+          ],
+          "next": {
+            "delegated": "StopDropped",
+            "nothingDelegated": "Command"
+          },
+          "enters": {
+            "delegated": "work.delegated"
+          }
+        },
+        {
+          "id": "StopDropped",
+          "kind": "spawn",
+          "src": "do not follow any actions unless told to do so!",
+          "description": "Tell every expert whose open task was dropped or given to another to stop, and have them confirm it.",
+          "outcome": "The shared data says for every dropped task whether its expert has stopped, stops/<round>-<task>.md.",
+          "reads": [
+            "dropped",
+            "incident",
+            "findings",
+            "round",
+            "instruction?"
+          ],
+          "spawn": {
+            "process": "StandDown",
+            "forEach": "vars.dropped",
+            "itemKey": "slug(item)",
+            "parameters": {
+              "task": "item",
+              "incident": "params.incident",
+              "round": "vars.round",
+              "change": "\"dropped\"",
+              "icNote": "has(vars.instruction) ? vars.instruction : \"\""
+            },
+            "join": {
+              "event": "allStopped",
+              "description": "Every expert told to stop confirmed it.",
+              "ends": [
+                "stopped"
+              ]
+            },
+            "missing": {
+              "event": "notAllStopped",
+              "description": "An expert told to stop did not confirm it."
+            }
+          },
+          "next": {
+            "allStopped": "NoteStops",
+            "notAllStopped": "NoteStops",
+            "childFailed": "NoteStops"
+          },
+          "writes": [
+            "findings"
+          ],
+          "failures": {
+            "childFailed": {
+              "set": {
+                "findings": "vars.findings + \"\\nTelling experts to stop broke off: \" + state.reason"
+              }
+            }
+          }
+        },
+        {
+          "id": "NoteStops",
+          "kind": "write",
+          "src": "do not follow any actions unless told to do so!",
+          "description": "Note who confirmed having stopped.",
+          "outcome": "unstopped holds every dropped task nobody confirmed as stopped.",
+          "reads": [
+            "dropped",
+            "stops.md?",
+            "findings",
+            "round",
+            "unstopped"
+          ],
+          "writes": [
+            "stops.md",
+            "unstopped",
+            "findings"
+          ],
+          "files": [
+            {
+              "path": "stops.md",
+              "content": "# Told to stop\n\n${join(vars.dropped.map(t, (\"stops/\" + string(vars.round) + \"-\" + slug(t) + \".md\") in shared ? shared[(\"stops/\" + string(vars.round) + \"-\" + slug(t) + \".md\")] : \"Not confirmed: \" + t), \"\\n\")}\n"
+            }
+          ],
+          "set": {
+            "unstopped": "vars.unstopped + vars.dropped.filter(t, !lines(files[\"stops.md\"]).exists(l, l == \"Stopped: \" + t))",
+            "findings": "size(vars.dropped) == 0 ? vars.findings : vars.findings + \"\\n\" + files[\"stops.md\"]"
+          },
+          "event": "stopsNoted",
+          "eventDescription": "The handler wrote stops.md.",
+          "next": {
+            "stopsNoted": "RunTasks"
+          }
+        },
+        {
+          "id": "RunTasks",
+          "kind": "spawn",
+          "src": "delegate investigation to relevant experts",
+          "description": "Have every expert and sub-team work on their task at the same time.",
+          "outcome": "The shared data holds a report of every task, reports/<round>-<task>.md.",
+          "reads": [
+            "tasks",
+            "workKind",
+            "cause",
+            "findings",
+            "incident",
+            "round"
+          ],
+          "spawn": {
+            "process": "Task",
+            "forEach": "vars.tasks",
+            "itemKey": "slug(item)",
+            "parameters": {
+              "task": "item",
+              "workKind": "vars.workKind",
+              "cause": "vars.cause",
+              "findings": "vars.findings",
+              "incident": "params.incident",
+              "round": "vars.round"
+            },
+            "join": {
+              "event": "allDone",
+              "description": "Every task was reported done.",
+              "ends": [
+                "done"
+              ]
+            },
+            "missing": {
+              "event": "someOpen",
+              "description": "A task was reported back open."
+            }
+          },
+          "next": {
+            "allDone": "Collect",
+            "someOpen": "Collect",
+            "childFailed": "Collect"
+          },
+          "writes": [
+            "findings"
+          ],
+          "failures": {
+            "childFailed": {
+              "set": {
+                "findings": "vars.findings + \"\\nA round of work broke off, so a task without a report counts as open: \" + state.reason"
+              }
+            }
+          }
+        },
+        {
+          "id": "Collect",
+          "kind": "write",
+          "src": "Announce all findings to the incident commander.",
+          "description": "Put the reports together for the IC.",
+          "outcome": "findings holds every report so far, and openWork the tasks of this round not done.",
+          "reads": [
+            "tasks",
+            "findings",
+            "reports.md?",
+            "round"
+          ],
+          "writes": [
+            "reports.md",
+            "findings",
+            "openWork"
+          ],
+          "files": [
+            {
+              "path": "reports.md",
+              "content": "# Reports of the last round\n\n${join(vars.tasks.map(t, (\"reports/\" + string(vars.round) + \"-\" + slug(t) + \".md\") in shared ? shared[(\"reports/\" + string(vars.round) + \"-\" + slug(t) + \".md\")] : \"Open (no report): \" + t), \"\\n\")}"
+            }
+          ],
+          "set": {
+            "findings": "vars.findings + \"\\n\" + files[\"reports.md\"]",
+            "openWork": "vars.tasks.filter(t, !lines(files[\"reports.md\"]).exists(l, l == \"Done: \" + t))"
+          },
+          "event": "collected",
+          "eventDescription": "The handler wrote reports.md.",
+          "next": {
+            "collected": "Support"
+          },
+          "enters": {
+            "collected": "work.reported"
+          }
+        },
+        {
+          "id": "Hold",
+          "kind": "form",
+          "role": "deputy",
+          "src": "This usually indicates there's no more productive work to be done for the incident right now.",
+          "description": "Keep watching while the call stays open, and tell the IC when something changes.",
+          "outcome": "statusNote holds what changed, or that nothing did.",
+          "goal": "The response goes on as soon as there is something to do.",
+          "acceptance": [
+            {
+              "says": "It is known whether something changed.",
+              "by": "Hold"
+            }
+          ],
+          "reads": [
+            "incident",
+            "instruction?",
+            "findings"
+          ],
+          "writes": [
+            "statusNote",
+            "findings"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "The call on \"${params.incident}\" stays open: the incident has not recovered, and there is nothing useful to do right now. Tell the IC as soon as something changes.\n\nThe IC says: ${has(vars.instruction) ? vars.instruction : \"none yet\"}",
+            "fields": [
+              {
+                "name": "change",
+                "type": "string",
+                "description": "What changed.",
+                "example": "The provider reports a fix."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "changed",
+              "description": "The deputy saw a change.",
+              "require": [
+                "change"
+              ],
+              "message": "Say what changed.",
+              "set": {
+                "statusNote": "trim(answer.change)",
+                "findings": "vars.findings + \"\\nChange seen by the deputy: \" + trim(answer.change)"
+              }
+            },
+            {
+              "event": "watchStopped",
+              "description": "The deputy stopped watching.",
+              "declined": true,
+              "set": {
+                "statusNote": "\"The deputy does not watch the status.\""
+              }
+            }
+          ],
+          "next": {
+            "changed": "Support",
+            "watchStopped": "Support",
+            "halfHourPassed": "Support"
+          },
+          "deadline": {
+            "after": "30m",
+            "event": "halfHourPassed",
+            "description": "Half an hour passed without a change.",
+            "set": {
+              "statusNote": "\"No change in half an hour.\""
+            }
+          }
+        },
+        {
+          "id": "Watch",
+          "kind": "form",
+          "role": "deputy",
+          "src": "notify the IC if/when the incident escalates in severity level",
+          "description": "Check the status and the severity, and notify the IC of a rise.",
+          "outcome": "severity, statusNote and escalated hold what the deputy sees.",
+          "goal": "The IC learns of every escalation.",
+          "acceptance": [
+            {
+              "says": "It is known whether the severity rose.",
+              "by": "Watch"
+            }
+          ],
+          "reads": [
+            "incident",
+            "findings",
+            "severity?",
+            "statusNote?"
+          ],
+          "writes": [
+            "severity",
+            "statusNote",
+            "escalated"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "\"${params.incident}\": what is the status, and has the severity risen? Last severity: ${has(vars.severity) ? vars.severity : \"none yet\"}. Last status: ${has(vars.statusNote) ? vars.statusNote : \"none yet\"}\n\nReports:\n${vars.findings}",
+            "fields": [
+              {
+                "name": "escalated",
+                "type": "boolean",
+                "description": "Whether the severity rose since the last check."
+              },
+              {
+                "name": "severity",
+                "type": "string",
+                "description": "The severity now.",
+                "enum": [
+                  "SEV-1",
+                  "SEV-2",
+                  "lower"
+                ]
+              },
+              {
+                "name": "status",
+                "type": "string",
+                "description": "The status in a sentence.",
+                "example": "Errors are falling."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "checked",
+              "description": "The deputy reported the severity.",
+              "require": [
+                "status"
+              ],
+              "message": "Give the status.",
+              "set": {
+                "severity": "answer.severity",
+                "statusNote": "trim(answer.status)",
+                "escalated": "answer.escalated"
+              }
+            },
+            {
+              "event": "notChecked",
+              "description": "The deputy did not check the severity.",
+              "declined": true,
+              "set": {
+                "severity": "\"unknown\"",
+                "statusNote": "\"No status from the deputy.\"",
+                "escalated": "false"
+              }
+            }
+          ],
+          "next": {
+            "checked": "InformInternal",
+            "notChecked": "InformInternal",
+            "checkLate": "InformInternal"
+          },
+          "deadline": {
+            "after": "5m",
+            "event": "checkLate",
+            "description": "Five minutes passed without the deputy's report.",
+            "set": {
+              "severity": "\"unknown\"",
+              "statusNote": "\"No status from the deputy.\"",
+              "escalated": "false"
+            }
+          }
+        },
+        {
+          "id": "InformInternal",
+          "kind": "form",
+          "role": "internal liaison",
+          "src": "Provide regular status updates in Slack (roughly every 30mins) to the executive team",
+          "description": "Give the executive team a short summary, and notify internal stakeholders as necessary.",
+          "outcome": "execUpdate holds the summary sent and the stakeholders added.",
+          "goal": "Executives and stakeholders need not ask the responders.",
+          "acceptance": [
+            {
+              "says": "It is known whether the executive team got its summary.",
+              "by": "InformInternal",
+              "src": "giving an executive summary of the current status"
+            }
+          ],
+          "reads": [
+            "incident",
+            "severity",
+            "statusNote"
+          ],
+          "writes": [
+            "execUpdate"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "\"${params.incident}\", severity ${vars.severity}: ${vars.statusNote}\n\nPost an executive summary in Slack, short and to the point, with `@here` (roughly every 30 minutes: decline when the last one is more recent and still holds). Add subscribers to the PagerDuty incident as necessary: the teams \"SEV-1 Stakeholders\" and \"SEV-2 Stakeholders\" can be used.",
+            "fields": [
+              {
+                "name": "summary",
+                "type": "string",
+                "description": "The summary you posted.",
+                "example": "Checkout is failing for some customers; a rollback is under way."
+              },
+              {
+                "name": "stakeholders",
+                "type": "string",
+                "description": "Whom you added to the incident.",
+                "required": false
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "informed",
+              "description": "The internal liaison sent the summary.",
+              "require": [
+                "summary"
+              ],
+              "message": "Give the summary you posted.",
+              "set": {
+                "execUpdate": "trim(answer.summary) + (has(answer.stakeholders) && trim(answer.stakeholders) != \"\" ? \" (added: \" + trim(answer.stakeholders) + \")\" : \"\")"
+              }
+            },
+            {
+              "event": "notInformed",
+              "description": "The internal liaison sent no summary.",
+              "declined": true,
+              "set": {
+                "execUpdate": "\"no summary sent\""
+              }
+            }
+          ],
+          "next": {
+            "informed": "TakeNotes",
+            "notInformed": "TakeNotes",
+            "informLate": "TakeNotes"
+          },
+          "deadline": {
+            "after": "5m",
+            "event": "informLate",
+            "description": "Five minutes passed without a summary.",
+            "set": {
+              "execUpdate": "\"no summary sent\""
+            }
+          }
+        },
+        {
+          "id": "TakeNotes",
+          "kind": "form",
+          "role": "scribe",
+          "src": "You should add notes to Slack when significant actions are taken, or findings are determined.",
+          "description": "Note significant actions, findings and TODOs in Slack.",
+          "outcome": "log holds the notes so far, and todos the follow-ups slated for later.",
+          "goal": "What happened can be read afterwards.",
+          "acceptance": [
+            {
+              "says": "The notes and TODOs of this round are kept with the earlier ones.",
+              "by": "TakeNotes"
+            }
+          ],
+          "reads": [
+            "incident",
+            "findings",
+            "statusNote",
+            "execUpdate",
+            "log",
+            "todos"
+          ],
+          "writes": [
+            "log",
+            "todos"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "Add to Slack the significant actions and findings, on your own judgment, and a `TODO` note for each follow-up slated for later.\n\nStatus: ${vars.statusNote}\nExecutive update: ${vars.execUpdate}\nReports:\n${vars.findings}\n\nYour notes so far:\n${vars.log}",
+            "fields": [
+              {
+                "name": "notes",
+                "type": "string",
+                "description": "The notes you added.",
+                "example": "Rolled back the last deployment."
+              },
+              {
+                "name": "todos",
+                "type": "string",
+                "description": "The TODO notes you added.",
+                "required": false
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "noted",
+              "description": "The scribe added notes.",
+              "require": [
+                "notes"
+              ],
+              "message": "Give the notes you added.",
+              "set": {
+                "log": "vars.log + \"\\n\" + trim(answer.notes) + \"\\nExecutive update: \" + vars.execUpdate",
+                "todos": "vars.todos + (has(answer.todos) && trim(answer.todos) != \"\" ? \"\\nTODO \" + trim(answer.todos) : \"\")"
+              }
+            },
+            {
+              "event": "notNoted",
+              "description": "The scribe added nothing.",
+              "declined": true,
+              "set": {
+                "log": "vars.log + \"\\nExecutive update: \" + vars.execUpdate"
+              }
+            }
+          ],
+          "next": {
+            "noted": "Escalation",
+            "notNoted": "Escalation",
+            "notesLate": "Escalation"
+          },
+          "deadline": {
+            "after": "5m",
+            "event": "notesLate",
+            "description": "Five minutes passed without notes.",
+            "set": {
+              "log": "vars.log + \"\\nExecutive update: \" + vars.execUpdate"
+            }
+          }
+        },
+        {
+          "id": "Escalation",
+          "kind": "decision",
+          "src": "Listen for prompts from your Deputy regarding severity escalations",
+          "description": "Bring a rise in severity before the IC's public decision.",
+          "outcome": "The severity rose on `severityRose`, and did not on `severitySteady`.",
+          "reads": [
+            "escalated"
+          ],
+          "branches": [
+            {
+              "event": "severityRose",
+              "description": "The decision read that the severity rose.",
+              "when": "vars.escalated",
+              "example": {
+                "escalated": true
+              },
+              "set": {
+                "supportDue": "false"
+              }
+            },
+            {
+              "event": "severitySteady",
+              "description": "The decision read no rise in severity.",
+              "when": "true",
+              "example": {
+                "escalated": false
+              },
+              "set": {
+                "supportDue": "false"
+              }
+            }
+          ],
+          "next": {
+            "severityRose": "Public",
+            "severitySteady": "Command"
+          },
+          "writes": [
+            "supportDue"
+          ]
+        },
+        {
+          "id": "Page",
+          "kind": "form",
+          "role": "internal liaison",
+          "src": "Be prepared to page other people as directed by the Incident Commander.",
+          "description": "Page the people the IC asks for.",
+          "outcome": "pageNote holds who was paged, or that nobody was.",
+          "goal": "The experts the IC needs are on their way.",
+          "acceptance": [
+            {
+              "says": "The IC learns who was paged, or that nobody was.",
+              "by": "Page"
+            }
+          ],
+          "reads": [
+            "incident",
+            "instruction"
+          ],
+          "writes": [
+            "pageNote"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "\"${params.incident}\": the IC asks you to page: ${vars.instruction}",
+            "fields": [
+              {
+                "name": "paged",
+                "type": "string",
+                "description": "Whom you paged.",
+                "example": "The database on-call"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "peoplePaged",
+              "description": "The internal liaison paged the people.",
+              "require": [
+                "paged"
+              ],
+              "message": "Say whom you paged.",
+              "set": {
+                "pageNote": "\"Paged: \" + trim(answer.paged)"
+              }
+            },
+            {
+              "event": "nobodyPaged",
+              "description": "The internal liaison paged nobody.",
+              "declined": true,
+              "set": {
+                "pageNote": "\"Nobody was paged for: \" + vars.instruction"
+              }
+            }
+          ],
+          "next": {
+            "peoplePaged": "Support",
+            "nobodyPaged": "Support",
+            "pageLate": "Support"
+          },
+          "deadline": {
+            "after": "10m",
+            "event": "pageLate",
+            "description": "Ten minutes passed without a page.",
+            "set": {
+              "pageNote": "\"Nobody was paged for: \" + vars.instruction"
+            }
+          }
+        },
+        {
+          "id": "TakeOver",
+          "kind": "form",
+          "role": "deputy",
+          "src": "You are there to support the IC in whatever they need.",
+          "description": "Become IC, announce it on the call and in Slack, and name a new deputy.",
+          "outcome": "icName and deputyName hold the new IC and the new deputy.",
+          "goal": "The response is never without somebody who decides.",
+          "acceptance": [
+            {
+              "says": "The new IC and the new deputy are named, or the deputy is known not to take command.",
+              "by": "TakeOver"
+            }
+          ],
+          "reads": [
+            "incident",
+            "findings",
+            "icName",
+            "deputyName"
+          ],
+          "writes": [
+            "icName",
+            "deputyName"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "${vars.icName} dropped off as IC for \"${params.incident}\". ${vars.deputyName}, you are the IC now: announce it on the call and in Slack, and name a new deputy. Work already delegated continues.\n\nFindings:\n${vars.findings}",
+            "fields": [
+              {
+                "name": "name",
+                "type": "string",
+                "description": "Your name, as the new IC.",
+                "example": "Ben"
+              },
+              {
+                "name": "deputy",
+                "type": "string",
+                "description": "The new deputy.",
+                "example": "Finn"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "tookOver",
+              "description": "The deputy announced themselves as IC.",
+              "require": [
+                "name",
+                "deputy"
+              ],
+              "message": "Name yourself and a new deputy.",
+              "set": {
+                "icName": "trim(answer.name)",
+                "deputyName": "trim(answer.deputy)"
+              }
+            },
+            {
+              "event": "nobodyTookOver",
+              "description": "The deputy did not take command.",
+              "declined": true
+            }
+          ],
+          "next": {
+            "tookOver": "Command",
+            "nobodyTookOver": "Muster",
+            "takeOverLate": "Muster"
+          },
+          "deadline": {
+            "after": "5m",
+            "event": "takeOverLate",
+            "description": "Five minutes passed without the deputy taking command."
+          },
+          "enters": {
+            "tookOver": "command.held"
+          }
+        },
+        {
+          "id": "OpenCheck",
+          "kind": "decision",
+          "src": "(assumed) no time-critical repair may still be open",
+          "description": "See whether delegated work is still open, or not confirmed as stopped.",
+          "outcome": "No delegated work is open or unconfirmed on `nothingOpen`; some is on `workOpen`.",
+          "reads": [
+            "openWork",
+            "unstopped"
+          ],
+          "branches": [
+            {
+              "event": "workOpen",
+              "description": "The decision read work still open.",
+              "when": "size(vars.openWork) > 0 || size(vars.unstopped) > 0",
+              "example": {
+                "openWork": [
+                  "Dana: roll back the last deployment",
+                  "Eli: check the database graphs"
+                ],
+                "unstopped": []
+              }
+            },
+            {
+              "event": "nothingOpen",
+              "description": "The decision read no open work.",
+              "when": "true",
+              "example": {
+                "openWork": [],
+                "unstopped": []
+              }
+            }
+          ],
+          "next": {
+            "nothingOpen": "WindUp",
+            "workOpen": "SettleOpen"
+          },
+          "enters": {
+            "nothingOpen": "work.settled"
+          }
+        },
+        {
+          "id": "SettleOpen",
+          "kind": "form",
+          "role": "incident commander",
+          "src": "Move the remaining, non-time-critical discussion to Slack.",
+          "description": "Wait for the open work, call it off, or move it to follow-up.",
+          "outcome": "openChoice holds what the IC decided on the open work, dropped the tasks to stop, and followUp what became of each.",
+          "goal": "The call can end with no time-critical work left behind.",
+          "acceptance": [
+            {
+              "says": "The IC waits for the open work, calls it off, or moves what is not time-critical to follow-up.",
+              "by": "SettleOpen"
+            }
+          ],
+          "reads": [
+            "incident",
+            "openWork",
+            "followUp",
+            "round",
+            "unstopped"
+          ],
+          "writes": [
+            "openChoice",
+            "openNote",
+            "openWork",
+            "followUp",
+            "dropped",
+            "round",
+            "unstopped"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "Before \"${params.incident}\" ends, this work of experts and sub-teams is still open:\n${size(vars.openWork) == 0 ? \"none\" : join(vars.openWork, \"\\n\")}\nTold to stop, not confirmed yet:\n${size(vars.unstopped) == 0 ? \"none\" : join(vars.unstopped, \"\\n\")}\n\nWait for time-critical repairs, or call them off. Work called off or moved to follow-up stops now: each expert is told and confirms it, and what is not confirmed comes back to you.",
+            "options": [
+              {
+                "value": "wait",
+                "label": "Wait for it"
+              },
+              {
+                "value": "callOff",
+                "label": "Call it off"
+              },
+              {
+                "value": "followUp",
+                "label": "None of it is time-critical: move it to follow-up in Slack"
+              },
+              {
+                "value": "nobodyWorks",
+                "label": "I checked myself: nobody works on it any more (an expert who cannot be reached)"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "stopAsked",
+              "description": "The IC had the experts told to stop the open work.",
+              "when": {
+                "choice": [
+                  "callOff",
+                  "followUp"
+                ]
+              },
+              "set": {
+                "openChoice": "answer.choice",
+                "openNote": "has(answer.comment) ? answer.comment : \"\"",
+                "dropped": "(vars.openWork + vars.unstopped)",
+                "round": "vars.round + 1",
+                "openWork": "[]",
+                "unstopped": "[]",
+                "followUp": "vars.followUp + join((vars.openWork + vars.unstopped).map(x, (answer.choice == \"followUp\" ? \"\\nFollow up: \" : \"\\nCalled off: \") + x).filter(x, !vars.followUp.contains(x)), \"\")"
+              }
+            },
+            {
+              "event": "openSettled",
+              "description": "The IC found that nobody works on the open tasks any more.",
+              "when": {
+                "choice": "nobodyWorks"
+              },
+              "set": {
+                "openChoice": "answer.choice",
+                "openNote": "has(answer.comment) ? answer.comment : \"\"",
+                "followUp": "vars.followUp + join((vars.openWork + vars.unstopped).map(x, \"\\nStopped, as the IC checked: \" + x), \"\")",
+                "openWork": "[]",
+                "unstopped": "[]"
+              }
+            },
+            {
+              "event": "waitAsked",
+              "description": "The IC waits for the open work.",
+              "when": {
+                "choice": "wait"
+              },
+              "set": {
+                "openChoice": "answer.choice",
+                "openNote": "has(answer.comment) ? answer.comment : \"\""
+              }
+            },
+            {
+              "event": "commanderLeft",
+              "description": "The IC dropped off the call.",
+              "declined": true,
+              "set": {
+                "openChoice": "\"declined\"",
+                "openNote": "\"\""
+              }
+            }
+          ],
+          "next": {
+            "openSettled": "WindUp",
+            "waitAsked": "Work",
+            "commanderLeft": "TakeOver",
+            "stopAsked": "StopOpen"
+          },
+          "enters": {
+            "commanderLeft": "command.vacant",
+            "openSettled": "work.settled"
+          }
+        },
+        {
+          "id": "StopOpen",
+          "kind": "spawn",
+          "src": "do not follow any actions unless told to do so!",
+          "description": "Tell every expert and sub-team leader whose open work was called off or moved to follow-up to stop, and have them confirm it.",
+          "outcome": "The shared data says for every dropped task whether its expert has stopped, stops/<round>-<task>.md.",
+          "reads": [
+            "dropped",
+            "incident",
+            "round",
+            "findings",
+            "openChoice",
+            "openNote"
+          ],
+          "spawn": {
+            "process": "StandDown",
+            "forEach": "vars.dropped",
+            "itemKey": "slug(item)",
+            "parameters": {
+              "task": "item",
+              "incident": "params.incident",
+              "round": "vars.round",
+              "change": "vars.openChoice == \"followUp\" ? \"followUp\" : \"dropped\"",
+              "icNote": "vars.openNote"
+            },
+            "join": {
+              "event": "allStopped",
+              "description": "Every expert told to stop confirmed it.",
+              "ends": [
+                "stopped"
+              ]
+            },
+            "missing": {
+              "event": "notAllStopped",
+              "description": "An expert told to stop did not confirm it."
+            }
+          },
+          "next": {
+            "allStopped": "NoteSettled",
+            "notAllStopped": "NoteSettled",
+            "childFailed": "NoteSettled"
+          },
+          "writes": [
+            "findings"
+          ],
+          "failures": {
+            "childFailed": {
+              "set": {
+                "findings": "vars.findings + \"\\nTelling experts to stop broke off: \" + state.reason"
+              }
+            }
+          }
+        },
+        {
+          "id": "NoteSettled",
+          "kind": "write",
+          "src": "do not follow any actions unless told to do so!",
+          "description": "Note who confirmed having stopped the open work.",
+          "outcome": "unstopped holds only what nobody confirmed as stopped.",
+          "reads": [
+            "dropped",
+            "stops.md?",
+            "findings",
+            "round"
+          ],
+          "writes": [
+            "stops.md",
+            "unstopped",
+            "findings"
+          ],
+          "files": [
+            {
+              "path": "stops.md",
+              "content": "# Told to stop\n\n${join(vars.dropped.map(t, (\"stops/\" + string(vars.round) + \"-\" + slug(t) + \".md\") in shared ? shared[(\"stops/\" + string(vars.round) + \"-\" + slug(t) + \".md\")] : \"Not confirmed: \" + t), \"\\n\")}\n"
+            }
+          ],
+          "set": {
+            "findings": "vars.findings + \"\\n\" + files[\"stops.md\"]",
+            "unstopped": "vars.dropped.filter(t, !lines(files[\"stops.md\"]).exists(l, l == \"Stopped: \" + t))"
+          },
+          "event": "settledNoted",
+          "eventDescription": "The handler wrote stops.md.",
+          "next": {
+            "settledNoted": "OpenCheck"
+          }
+        },
+        {
+          "id": "DeclareOver",
+          "kind": "form",
+          "role": "incident commander",
+          "src": "you can announce that the incident is over and that the call is ending",
+          "description": "Announce that the incident is over and the call is ending, move the remaining discussion to Slack, and identify the clean-up work.",
+          "outcome": "cleanup and debrief hold what is left for after the incident.",
+          "goal": "Everybody knows the call is ending and what is left to do.",
+          "acceptance": [
+            {
+              "says": "The clean-up work is named, or named as none.",
+              "by": "DeclareOver.declaredOver",
+              "src": "Identify any post-incident clean-up work."
+            }
+          ],
+          "reads": [
+            "incident",
+            "recovery",
+            "followUp",
+            "todos",
+            "openNote?",
+            "cleanup?",
+            "debrief?",
+            "findings"
+          ],
+          "writes": [
+            "cleanup",
+            "debrief"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "\"${params.incident}\" is ${vars.recovery}. Announce that the incident is over and that the call is ending, and move the remaining, non-time-critical discussion to Slack.\n\nLeft so far:${vars.followUp}${vars.todos}\n${has(vars.openNote) ? vars.openNote : \"none yet\"}\n\nFindings, and the state experts left stopped work in:\n${vars.findings}\n\nIdentified before (it is kept; add only what is new):\n${has(vars.cleanup) ? vars.cleanup : \"nothing yet\"}\nDebriefing asked for before: ${has(vars.debrief) && vars.debrief ? \"yes\" : \"no\"}",
+            "fields": [
+              {
+                "name": "cleanup",
+                "type": "string",
+                "description": "The post-incident clean-up work (\"none\" when there is none).",
+                "example": "Remove the rate limit"
+              },
+              {
+                "name": "debrief",
+                "type": "boolean",
+                "description": "Whether a debriefing or an analysis of the contributing factor is needed."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "declaredOver",
+              "description": "The IC announced that the incident is over.",
+              "require": [
+                "cleanup"
+              ],
+              "message": "Name the clean-up work, or write \"none\".",
+              "set": {
+                "cleanup": "has(vars.cleanup) && vars.cleanup != \"\" ? vars.cleanup + \"\\n\" + trim(answer.cleanup) : trim(answer.cleanup)",
+                "debrief": "answer.debrief || (has(vars.debrief) && vars.debrief)"
+              }
+            },
+            {
+              "event": "commanderLeft",
+              "description": "The IC dropped off the call.",
+              "declined": true
+            }
+          ],
+          "next": {
+            "declaredOver": "PublicCheck",
+            "commanderLeft": "TakeOver"
+          },
+          "enters": {
+            "commanderLeft": "command.vacant",
+            "declaredOver": "call.ending"
+          }
+        },
+        {
+          "id": "PublicCheck",
+          "kind": "decision",
+          "src": "Follow up to ensure the customer liaison wraps up the incident publicly.",
+          "description": "See whether a public message is still to be closed.",
+          "outcome": "A public message is still to be closed, or a wrong closing message to be replaced, on `publicToClose`; neither on `noPublicToClose`.",
+          "reads": [
+            "publicState",
+            "closingWrong"
+          ],
+          "branches": [
+            {
+              "event": "publicToClose",
+              "description": "The decision read a public message still open.",
+              "when": "vars.publicState == \"announced\" || vars.closingWrong",
+              "example": {
+                "publicState": "announced",
+                "closingWrong": false
+              }
+            },
+            {
+              "event": "noPublicToClose",
+              "description": "The decision read no open public message.",
+              "when": "true",
+              "example": {
+                "publicState": "internal",
+                "closingWrong": false
+              }
+            }
+          ],
+          "next": {
+            "publicToClose": "ClosePublic",
+            "noPublicToClose": "EndCall"
+          }
+        },
+        {
+          "id": "PostClosing",
+          "kind": "form",
+          "role": "customer liaison",
+          "src": "wraps up the incident publicly",
+          "description": "Post the closing public message.",
+          "outcome": "publicNote holds the closing message, and publicState that it is out.",
+          "goal": "The public knows the incident is over.",
+          "acceptance": [
+            {
+              "says": "The closing message posted is given word for word.",
+              "by": "PostClosing.closedPublicly"
+            }
+          ],
+          "reads": [
+            "incident",
+            "recovery",
+            "closingNote?"
+          ],
+          "writes": [
+            "publicNote",
+            "publicState",
+            "postProblem",
+            "closingWrong"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "\"${params.incident}\" is ${vars.recovery} and announced over. Post the closing message on the status page and from our accounts.\n${has(vars.closingNote) ? vars.closingNote : \"none yet\"}",
+            "fields": [
+              {
+                "name": "text",
+                "type": "string",
+                "description": "The closing message you posted.",
+                "example": "The checkout problem is resolved."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "closedPublicly",
+              "description": "The customer liaison posted the closing message.",
+              "require": [
+                "text"
+              ],
+              "message": "Give the closing message you posted.",
+              "set": {
+                "publicNote": "trim(answer.text)",
+                "publicState": "\"closed\"",
+                "postProblem": "\"\"",
+                "closingWrong": "false"
+              }
+            },
+            {
+              "event": "closingMissing",
+              "description": "The customer liaison did not post the closing message.",
+              "declined": true
+            }
+          ],
+          "next": {
+            "closedPublicly": "EndCall",
+            "closingMissing": "FollowUpPublic",
+            "closingLate": "FollowUpPublic"
+          },
+          "deadline": {
+            "after": "10m",
+            "event": "closingLate",
+            "description": "Ten minutes passed without the closing message."
+          },
+          "enters": {
+            "closedPublicly": "publicNotice.closed"
+          }
+        },
+        {
+          "id": "FollowUpPublic",
+          "kind": "form",
+          "role": "incident commander",
+          "src": "Follow up to ensure the customer liaison wraps up the incident publicly.",
+          "description": "Follow up on the closing message that is not out yet.",
+          "outcome": "closingChoice holds what the IC decided, and closingNote what they said.",
+          "goal": "The closing message is not forgotten.",
+          "acceptance": [
+            {
+              "says": "The IC asked for the closing message again, or took the incident up again.",
+              "by": "FollowUpPublic"
+            }
+          ],
+          "reads": [
+            "incident",
+            "findings"
+          ],
+          "writes": [
+            "closingChoice",
+            "closingNote",
+            "findings"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "The closing message for \"${params.incident}\" is not posted. The call is not over before it is.\n\nFindings:\n${vars.findings}",
+            "options": [
+              {
+                "value": "askAgain",
+                "label": "Ask again, or have somebody else post it (say who)"
+              },
+              {
+                "value": "returned",
+                "label": "The problem is back"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "askedAgain",
+              "description": "The IC asked for the closing message again.",
+              "when": {
+                "choice": "askAgain"
+              },
+              "set": {
+                "closingChoice": "answer.choice",
+                "closingNote": "has(answer.comment) ? answer.comment : \"\""
+              }
+            },
+            {
+              "event": "returnedBeforeClosing",
+              "description": "The IC reported the problem back before the closing message was out.",
+              "when": {
+                "choice": "returned"
+              },
+              "set": {
+                "closingChoice": "answer.choice",
+                "closingNote": "has(answer.comment) ? answer.comment : \"\"",
+                "findings": "vars.findings + \"\\nThe problem returned. \" + (has(answer.comment) ? answer.comment : \"\")"
+              }
+            },
+            {
+              "event": "commanderLeft",
+              "description": "The IC dropped off the call.",
+              "declined": true,
+              "set": {
+                "closingChoice": "\"declined\"",
+                "closingNote": "\"\""
+              }
+            }
+          ],
+          "next": {
+            "askedAgain": "PostClosing",
+            "returnedBeforeClosing": "Command",
+            "commanderLeft": "TakeOver"
+          },
+          "enters": {
+            "commanderLeft": "command.vacant",
+            "returnedBeforeClosing": "call.open"
+          }
+        },
+        {
+          "id": "ConfirmEnd",
+          "kind": "form",
+          "role": "incident commander",
+          "src": "the call is ending",
+          "description": "End the call, or withdraw the announcement when the problem is back.",
+          "outcome": "endChoice holds whether the call ended or the problem returned.",
+          "goal": "The responders can start the work that follows an incident.",
+          "acceptance": [
+            {
+              "says": "The IC ended the call or reported the problem back.",
+              "by": "ConfirmEnd"
+            }
+          ],
+          "reads": [
+            "incident",
+            "findings",
+            "cleanup",
+            "publicState"
+          ],
+          "writes": [
+            "endChoice",
+            "findings"
+          ],
+          "form": {
+            "kind": "choice",
+            "message": "\"${params.incident}\": clean-up identified: ${vars.cleanup}. Public state: ${vars.publicState}. End the call? People with nothing left to do may drop off.",
+            "options": [
+              {
+                "value": "end",
+                "label": "End the call"
+              },
+              {
+                "value": "returned",
+                "label": "The problem is back: withdraw the announcement"
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "callEnded",
+              "description": "The IC ended the call.",
+              "when": {
+                "choice": "end"
+              },
+              "set": {
+                "endChoice": "answer.choice",
+                "findings": "vars.findings + (has(answer.comment) && trim(answer.comment) != \"\" ? \"\\nAt the end: \" + answer.comment : \"\")"
+              }
+            },
+            {
+              "event": "problemBack",
+              "description": "The IC withdrew the announcement because the problem returned.",
+              "when": {
+                "choice": "returned"
+              },
+              "set": {
+                "endChoice": "answer.choice",
+                "findings": "vars.findings + \"\\nThe problem returned. \" + (has(answer.comment) ? answer.comment : \"\")"
+              }
+            },
+            {
+              "event": "commanderLeft",
+              "description": "The IC dropped off the call.",
+              "declined": true,
+              "set": {
+                "endChoice": "\"declined\""
+              }
+            }
+          ],
+          "next": {
+            "callEnded": "Record",
+            "problemBack": "ReturnCheck",
+            "commanderLeft": "TakeOver"
+          },
+          "enters": {
+            "commanderLeft": "command.vacant",
+            "callEnded": "call.over",
+            "problemBack": "call.open"
+          }
+        },
+        {
+          "id": "ReturnCheck",
+          "kind": "decision",
+          "src": "(assumed) a public closing message already posted is corrected",
+          "description": "See whether a closing message must be corrected.",
+          "outcome": "The closing message is out on `returnedAfterClosing`; none is on `returned`.",
+          "reads": [
+            "publicState"
+          ],
+          "branches": [
+            {
+              "event": "returnedAfterClosing",
+              "description": "The decision read the closing message as posted.",
+              "when": "vars.publicState == \"closed\"",
+              "example": {
+                "publicState": "closed"
+              },
+              "set": {
+                "closingWrong": "true",
+                "postProblem": "\"\""
+              }
+            },
+            {
+              "event": "returned",
+              "description": "The decision read no closing message.",
+              "when": "true",
+              "example": {
+                "publicState": "internal"
+              }
+            }
+          ],
+          "next": {
+            "returnedAfterClosing": "Public",
+            "returned": "Command"
+          },
+          "writes": [
+            "closingWrong",
+            "postProblem"
+          ]
+        },
+        {
+          "id": "Record",
+          "kind": "write",
+          "goal": "The work after the incident starts from what is known.",
+          "acceptance": [
+            {
+              "says": "The record holds the findings, the notes and the follow-ups.",
+              "by": "Record"
+            }
+          ],
+          "src": "document the key information from the incident",
+          "description": "Put the notes of the response together.",
+          "outcome": "incident-record.md holds the roles, the findings, the notes and what is left to do.",
+          "reads": [
+            "icName",
+            "deputyName",
+            "scribeName",
+            "recovery",
+            "cause?",
+            "findings",
+            "log",
+            "publicNote?",
+            "cleanup",
+            "debrief",
+            "followUp",
+            "todos"
+          ],
+          "writes": [
+            "incident-record.md"
+          ],
+          "files": [
+            {
+              "path": "incident-record.md",
+              "content": "# ${params.incident}\n\nIC: ${vars.icName}, Deputy: ${vars.deputyName}, Scribe: ${vars.scribeName}\n\nState at the end: ${vars.recovery}. Cause: ${has(vars.cause) ? vars.cause : \"none yet\"}\n\n## Findings and actions\n\n${vars.findings}\n\n## Notes\n\n${vars.log}\n\n## Last public message\n\n${has(vars.publicNote) ? vars.publicNote : \"none yet\"}\n\n## Left to do\n\nClean-up: ${vars.cleanup}\nDebriefing or analysis needed: ${vars.debrief ? \"yes\" : \"no\"}\n${vars.followUp}\n${vars.todos}\n"
+            }
+          ],
+          "event": "recorded",
+          "eventDescription": "The handler wrote incident-record.md.",
+          "next": {
+            "recorded": "incidentOver"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "incidentOver",
+          "description": "The incident recovered or is actively recovering, and the call is over.",
+          "success": true,
+          "src": "Once the call is over",
+          "outputs": [
+            "incident-record.md"
+          ]
+        },
+        {
+          "event": "notJoined",
+          "description": "The person at the point of joining did not join, before any response was under way.",
+          "success": false,
+          "src": "(assumed) nobody starts the response",
+          "outputs": []
+        }
+      ],
+      "entities": [
+        {
+          "id": "call",
+          "description": "The incident call.",
+          "src": "Join the incident call and chat",
+          "states": [
+            {
+              "id": "gathering",
+              "fact": "Nobody has joined yet.",
+              "src": "(assumed) before anybody joins"
+            },
+            {
+              "id": "open",
+              "fact": "Responders are on the call.",
+              "src": "Join the incident call"
+            },
+            {
+              "id": "ending",
+              "fact": "The IC announced that the incident is over and the call is ending.",
+              "src": "the call is ending"
+            },
+            {
+              "id": "over",
+              "fact": "The IC ended the call.",
+              "src": "Once the call is over"
+            }
+          ]
+        },
+        {
+          "id": "command",
+          "description": "Who commands the response.",
+          "src": "Follow instructions from the Incident Commander.",
+          "states": [
+            {
+              "id": "vacant",
+              "fact": "Nobody is IC.",
+              "src": "Is there no IC on the call?"
+            },
+            {
+              "id": "paged",
+              "fact": "The primary and backup ICs are paged.",
+              "src": "page the primary and backup IC's"
+            },
+            {
+              "id": "taken",
+              "fact": "A qualified person took command.",
+              "src": "(assumed) a paged person takes command"
+            },
+            {
+              "id": "held",
+              "fact": "The IC is announced on the call and in Slack.",
+              "src": "Announce on the call and in Slack that you are the incident commander"
+            }
+          ]
+        },
+        {
+          "id": "work",
+          "description": "The investigation and repair work.",
+          "src": "Identify investigation & repair actions",
+          "states": [
+            {
+              "id": "none",
+              "fact": "Nothing is delegated.",
+              "src": "(assumed) before the IC delegates"
+            },
+            {
+              "id": "delegated",
+              "fact": "Experts have tasks from the IC.",
+              "src": "delegate actions to relevant service experts"
+            },
+            {
+              "id": "reported",
+              "fact": "The IC has the reports of the last tasks.",
+              "src": "Announce all findings to the incident commander."
+            },
+            {
+              "id": "settled",
+              "fact": "No delegated work is open.",
+              "src": "(assumed) nothing is left open at the end"
+            }
+          ]
+        },
+        {
+          "id": "publicNotice",
+          "description": "What the public has been told.",
+          "src": "announce publicly",
+          "states": [
+            {
+              "id": "undecided",
+              "fact": "The IC has not decided on an announcement.",
+              "src": "decide whether we need to announce publicly"
+            },
+            {
+              "id": "kept",
+              "fact": "The IC decided to post nothing new for now.",
+              "src": "Announcing publicly is at your discretion as IC."
+            },
+            {
+              "id": "announced",
+              "fact": "A public message about the incident is out.",
+              "src": "post public-facing messages"
+            },
+            {
+              "id": "closed",
+              "fact": "The closing message is out.",
+              "src": "wraps up the incident publicly"
+            }
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "name": "incident-record.md",
+          "src": "document the key information from the incident"
+        }
+      ]
+    },
+    {
+      "name": "Task",
+      "description": "Have one expert or sub-team do what the IC delegated, and report it to the IC.",
+      "outcome": "reports/<round>-<task>.md in the shared data says whether the task is done, and what was found or done.",
+      "goal": "The IC can decide on this task without chasing the expert.",
+      "acceptance": [
+        {
+          "says": "The report says whether the task is done, and in the expert's own words what they found or did.",
+          "by": "Publish",
+          "src": "Announce all findings to the incident commander."
+        },
+        {
+          "says": "A silent expert was asked once more before the task came back unanswered.",
+          "by": "AskAgain",
+          "when": "the expert gave no answer in time",
+          "src": "(assumed) the IC asks again for an update"
+        }
+      ],
+      "src": "delegate investigation to relevant experts",
+      "parameters": [
+        {
+          "name": "task",
+          "schema": {
+            "type": "string"
+          },
+          "description": "Who does what, \"who: what\".",
+          "src": "Delegate any tasks to relevant experts"
+        },
+        {
+          "name": "workKind",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "investigate",
+              "repair"
+            ]
+          },
+          "description": "Whether it is investigation or repair.",
+          "src": "investigation & repair actions"
+        },
+        {
+          "name": "cause",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The cause as far as the IC knows it.",
+          "src": "an obvious cause to the incident"
+        },
+        {
+          "name": "findings",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What is known so far.",
+          "src": "Announce all findings"
+        },
+        {
+          "name": "incident",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the incident is.",
+          "src": "the incident"
+        },
+        {
+          "name": "round",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The number of the round, which names the report.",
+          "src": "(engine) reports of two rounds are kept apart"
+        }
+      ],
+      "cells": [
+        {
+          "name": "status",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "done",
+              "working",
+              "objecting",
+              "unable",
+              "refused",
+              "unanswered"
+            ]
+          },
+          "description": "Where the task stands.",
+          "src": "provide regular updates to the IC"
+        },
+        {
+          "name": "report",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the expert found or did.",
+          "src": "Announce all findings to the incident commander."
+        },
+        {
+          "name": "suggestion",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the expert suggests; empty when nothing.",
+          "src": "Announce all suggestions for resolution to the Incident Commander"
+        }
+      ],
+      "start": "Do",
+      "steps": [
+        {
+          "id": "Do",
+          "kind": "form",
+          "role": "subject matter expert",
+          "src": "Investigate the incident by analyzing any graphs or logs at your disposal.",
+          "description": "Do what the IC delegated, and report findings and suggestions.",
+          "outcome": "status, report and suggestion hold what the expert tells the IC.",
+          "goal": "The IC knows what the expert found or did.",
+          "acceptance": [
+            {
+              "says": "The expert reported in words, or gave no report.",
+              "by": "Do"
+            }
+          ],
+          "reads": [
+            "task",
+            "workKind",
+            "cause",
+            "findings",
+            "incident"
+          ],
+          "writes": [
+            "status",
+            "report",
+            "suggestion"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "The IC gives you for \"${params.incident}\" (${params.workKind}, cause: ${params.cause}):\n\n${params.task}\n\nAnalyze any graphs or logs at your disposal. Report within fifteen minutes, also when you are still working: the IC then lets you go on. Object at once. If you are unsure of the cause, that is fine: say you are investigating. Announce all findings and suggestions to the IC; do nothing you were not told to do. If you hold the action unsafe, object before acting. A sub-team's leader reports for the sub-team.\n\nKnown so far:\n${params.findings}",
+            "fields": [
+              {
+                "name": "status",
+                "type": "string",
+                "description": "Done; still working on it; objecting (you hold the action until the IC decides); or unable to do it.",
+                "enum": [
+                  "done",
+                  "working",
+                  "objecting",
+                  "unable"
+                ]
+              },
+              {
+                "name": "report",
+                "type": "string",
+                "description": "Findings, what you did, or why not.",
+                "example": "The last deployment caused the errors."
+              },
+              {
+                "name": "suggestion",
+                "type": "string",
+                "description": "A suggestion for resolution, for the IC to decide on.",
+                "required": false
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "reported",
+              "description": "The expert reported to the IC.",
+              "require": [
+                "report"
+              ],
+              "message": "Say what you found or did, or why not.",
+              "set": {
+                "status": "answer.status",
+                "report": "trim(answer.report)",
+                "suggestion": "has(answer.suggestion) ? trim(answer.suggestion) : \"\""
+              }
+            },
+            {
+              "event": "refused",
+              "description": "The expert did not take the task.",
+              "declined": true,
+              "set": {
+                "status": "\"refused\"",
+                "report": "\"The expert did not take the task.\"",
+                "suggestion": "\"\""
+              }
+            }
+          ],
+          "next": {
+            "reported": "Publish",
+            "refused": "Publish",
+            "noUpdate": "AskAgain"
+          },
+          "also": [
+            "sub-team leader"
+          ],
+          "deadline": {
+            "after": "15m",
+            "event": "noUpdate",
+            "description": "Fifteen minutes passed without an update from the expert.",
+            "set": {
+              "status": "\"unanswered\"",
+              "report": "\"No answer from the expert.\"",
+              "suggestion": "\"\""
+            }
+          }
+        },
+        {
+          "id": "AskAgain",
+          "kind": "form",
+          "role": "subject matter expert",
+          "src": "provide regular updates to the IC",
+          "description": "Give the IC the update they ask for again.",
+          "outcome": "status, report and suggestion hold the update, or that there is none.",
+          "goal": "The IC knows whether to give the task to someone else.",
+          "acceptance": [
+            {
+              "says": "The expert gave the update, or is known to be silent.",
+              "by": "AskAgain"
+            }
+          ],
+          "reads": [
+            "task",
+            "workKind",
+            "cause",
+            "findings",
+            "incident"
+          ],
+          "writes": [
+            "status",
+            "report",
+            "suggestion"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "The IC asks again for an update.\n\nThe IC gives you for \"${params.incident}\" (${params.workKind}, cause: ${params.cause}):\n\n${params.task}\n\nAnalyze any graphs or logs at your disposal. Report within five minutes, also when you are still working: the IC then lets you go on. Object at once. If you are unsure of the cause, that is fine: say you are investigating. Announce all findings and suggestions to the IC; do nothing you were not told to do. If you hold the action unsafe, object before acting. A sub-team's leader reports for the sub-team.\n\nKnown so far:\n${params.findings}",
+            "fields": [
+              {
+                "name": "status",
+                "type": "string",
+                "description": "Done; still working on it; objecting (you hold the action until the IC decides); or unable to do it.",
+                "enum": [
+                  "done",
+                  "working",
+                  "objecting",
+                  "unable"
+                ]
+              },
+              {
+                "name": "report",
+                "type": "string",
+                "description": "Findings, what you did, or why not.",
+                "example": "The last deployment caused the errors."
+              },
+              {
+                "name": "suggestion",
+                "type": "string",
+                "description": "A suggestion for resolution, for the IC to decide on.",
+                "required": false
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "reported",
+              "description": "The expert reported to the IC.",
+              "require": [
+                "report"
+              ],
+              "message": "Say what you found or did, or why not.",
+              "set": {
+                "status": "answer.status",
+                "report": "trim(answer.report)",
+                "suggestion": "has(answer.suggestion) ? trim(answer.suggestion) : \"\""
+              }
+            },
+            {
+              "event": "refused",
+              "description": "The expert did not take the task.",
+              "declined": true,
+              "set": {
+                "status": "\"refused\"",
+                "report": "\"The expert did not take the task.\"",
+                "suggestion": "\"\""
+              }
+            }
+          ],
+          "next": {
+            "reported": "Publish",
+            "refused": "Publish",
+            "stillSilent": "Publish"
+          },
+          "also": [
+            "sub-team leader"
+          ],
+          "deadline": {
+            "after": "5m",
+            "event": "stillSilent",
+            "description": "Five more minutes passed without an update.",
+            "set": {
+              "status": "\"unanswered\"",
+              "report": "\"No answer from the expert.\"",
+              "suggestion": "\"\""
+            }
+          }
+        },
+        {
+          "id": "Publish",
+          "kind": "write",
+          "src": "Announce all findings to the incident commander.",
+          "description": "Hand the report to the IC.",
+          "outcome": "reports/<round>-<task>.md starts with Done or Open, and holds the report and the suggestion.",
+          "reads": [
+            "task",
+            "status",
+            "report",
+            "suggestion",
+            "round"
+          ],
+          "files": [
+            {
+              "path": "reports/${string(params.round)}-${slug(params.task)}.md",
+              "shared": true,
+              "description": "The report of one task: Done or Open (with why), the task, what was found or done, and a suggestion.",
+              "content": "${vars.status == \"done\" ? \"Done\" : \"Open (\" + vars.status + \")\"}: ${params.task}\n${vars.report}${vars.suggestion == \"\" ? \"\" : \"\\nSuggestion: \" + vars.suggestion}\n"
+            }
+          ],
+          "event": "published",
+          "eventDescription": "The handler wrote the report to the shared data.",
+          "next": {
+            "published": "IsDone"
+          }
+        },
+        {
+          "id": "IsDone",
+          "kind": "decision",
+          "src": "following through on the repair actions",
+          "description": "Tell a task done from one still open.",
+          "outcome": "The expert reported the task done on `done`, and anything else on `stillOpen`.",
+          "reads": [
+            "status"
+          ],
+          "branches": [
+            {
+              "event": "done",
+              "description": "The decision read the task as done.",
+              "when": "vars.status == \"done\"",
+              "example": {
+                "status": "done"
+              }
+            },
+            {
+              "event": "stillOpen",
+              "description": "The decision read the task as not done.",
+              "when": "true",
+              "example": {
+                "status": "working"
+              }
+            }
+          ],
+          "next": {
+            "done": "done",
+            "stillOpen": "stillOpen"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "done",
+          "description": "The task is done and reported.",
+          "success": true,
+          "src": "following through on the repair actions"
+        },
+        {
+          "event": "stillOpen",
+          "description": "The task is reported back open: still running, objected to, not possible, or unanswered.",
+          "success": false,
+          "src": "Simply state that you are investigating"
+        }
+      ],
+      "exports": [
+        {
+          "name": "reports/${string(params.round)}-${slug(params.task)}.md",
+          "src": "Announce all findings to the incident commander."
+        }
+      ]
+    },
+    {
+      "name": "StandDown",
+      "description": "Tell one expert or sub-team leader that the IC dropped their task or moved it to follow-up, and learn whether they stopped.",
+      "outcome": "stops/<round>-<task>.md in the shared data says whether the expert confirmed having stopped.",
+      "goal": "The IC knows that nobody carries out a repair the IC no longer wants.",
+      "acceptance": [
+        {
+          "says": "The expert confirmed having stopped, or the task is reported as not confirmed.",
+          "by": "Publish",
+          "src": "do not follow any actions unless told to do so!"
+        }
+      ],
+      "src": "do not follow any actions unless told to do so!",
+      "parameters": [
+        {
+          "name": "task",
+          "schema": {
+            "type": "string"
+          },
+          "description": "The dropped task, \"who: what\".",
+          "src": "do not follow any actions unless told to do so!"
+        },
+        {
+          "name": "incident",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the incident is.",
+          "src": "do not follow any actions unless told to do so!"
+        },
+        {
+          "name": "round",
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The number of the round, which names the report.",
+          "src": "(engine) reports of two rounds are kept apart"
+        },
+        {
+          "name": "change",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "dropped",
+              "followUp"
+            ]
+          },
+          "description": "Whether the task is dropped (called off, or given to another), or moved to follow-up.",
+          "src": "do not follow any actions unless told to do so!"
+        },
+        {
+          "name": "icNote",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the IC said with it; empty when nothing.",
+          "src": "Follow instructions from the Incident Commander."
+        }
+      ],
+      "cells": [
+        {
+          "name": "stopState",
+          "kind": "var",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "stopped",
+              "running",
+              "declined",
+              "unanswered"
+            ]
+          },
+          "description": "Whether the expert confirmed having stopped.",
+          "src": "do not follow any actions unless told to do so!"
+        },
+        {
+          "name": "stopNote",
+          "kind": "var",
+          "schema": {
+            "type": "string"
+          },
+          "description": "What the expert says of the state they left things in.",
+          "src": "do not follow any actions unless told to do so!"
+        }
+      ],
+      "start": "Confirm",
+      "steps": [
+        {
+          "id": "Confirm",
+          "kind": "form",
+          "role": "subject matter expert",
+          "also": [
+            "sub-team leader"
+          ],
+          "src": "do not follow any actions unless told to do so!",
+          "description": "Stop the task the IC dropped or moved to follow-up, and say whether it has stopped.",
+          "outcome": "stopState holds whether the expert stopped, and stopNote the state they left things in.",
+          "goal": "No repair goes on that the IC no longer wants.",
+          "acceptance": [
+            {
+              "says": "The expert confirmed having stopped, or is known not to have.",
+              "by": "Confirm"
+            }
+          ],
+          "reads": [
+            "task",
+            "incident",
+            "change",
+            "icNote"
+          ],
+          "writes": [
+            "stopState",
+            "stopNote"
+          ],
+          "form": {
+            "kind": "questions",
+            "message": "\"${params.incident}\": ${params.change == \"followUp\" ? \"the IC moved this task to follow-up. It is to be done after the incident, not now\" : \"the IC no longer wants you to do this task: it is called off or given to somebody else\"}:\n\n${params.task}\n\n${params.icNote == \"\" ? \"\" : \"The IC says: \" + params.icNote}\n\nStop now, and do nothing more on it. Say whether it has stopped, and in what state you leave things or why it cannot stop.",
+            "fields": [
+              {
+                "name": "stopped",
+                "type": "boolean",
+                "description": "Whether the work has stopped: no when any of it still runs."
+              },
+              {
+                "name": "state",
+                "type": "string",
+                "description": "The state you leave things in, or why it still runs.",
+                "example": "The rollback was not started."
+              }
+            ]
+          },
+          "answers": [
+            {
+              "event": "confirmed",
+              "description": "The expert confirmed having stopped.",
+              "require": [
+                "state"
+              ],
+              "message": "Say in what state you leave things.",
+              "set": {
+                "stopState": "\"stopped\"",
+                "stopNote": "trim(answer.state)"
+              },
+              "when": "answer.stopped == true"
+            },
+            {
+              "event": "stillRuns",
+              "description": "The expert reported that the work still runs.",
+              "when": "answer.stopped == false",
+              "require": [
+                "state"
+              ],
+              "message": "Say why it still runs.",
+              "set": {
+                "stopState": "\"running\"",
+                "stopNote": "trim(answer.state)"
+              }
+            },
+            {
+              "event": "notConfirmed",
+              "declined": true,
+              "description": "The expert did not confirm having stopped.",
+              "set": {
+                "stopState": "\"declined\"",
+                "stopNote": "\"The expert did not confirm.\""
+              }
+            }
+          ],
+          "deadline": {
+            "after": "5m",
+            "event": "noConfirmation",
+            "description": "Five minutes passed without a confirmation.",
+            "set": {
+              "stopState": "\"unanswered\"",
+              "stopNote": "\"No answer from the expert.\""
+            }
+          },
+          "next": {
+            "confirmed": "Publish",
+            "notConfirmed": "Publish",
+            "noConfirmation": "Publish",
+            "stillRuns": "Publish"
+          }
+        },
+        {
+          "id": "Publish",
+          "kind": "write",
+          "src": "do not follow any actions unless told to do so!",
+          "description": "Hand the confirmation to the IC.",
+          "outcome": "stops/<round>-<task>.md starts with Stopped or Not confirmed, and holds the expert's note.",
+          "reads": [
+            "task",
+            "stopState",
+            "stopNote",
+            "round"
+          ],
+          "files": [
+            {
+              "path": "stops/${string(params.round)}-${slug(params.task)}.md",
+              "shared": true,
+              "description": "One dropped task: Stopped or Not confirmed, the task, and the state it was left in.",
+              "content": "${vars.stopState == \"stopped\" ? \"Stopped\" : \"Not confirmed\"}: ${params.task}\n${vars.stopNote}\n"
+            }
+          ],
+          "event": "published",
+          "eventDescription": "The handler wrote the confirmation to the shared data.",
+          "next": {
+            "published": "HasStopped"
+          }
+        },
+        {
+          "id": "HasStopped",
+          "kind": "decision",
+          "src": "do not follow any actions unless told to do so!",
+          "description": "Tell a stopped task from one that may still run.",
+          "outcome": "The expert confirmed having stopped on `stopped`, and did not on `mayStillRun`.",
+          "reads": [
+            "stopState"
+          ],
+          "branches": [
+            {
+              "event": "stopped",
+              "description": "The decision read the stop as confirmed.",
+              "when": "vars.stopState == \"stopped\"",
+              "example": {
+                "stopState": "stopped"
+              }
+            },
+            {
+              "event": "mayStillRun",
+              "description": "The decision read no confirmation.",
+              "when": "true",
+              "example": {
+                "stopState": "declined"
+              }
+            }
+          ],
+          "next": {
+            "stopped": "stopped",
+            "mayStillRun": "mayStillRun"
+          }
+        }
+      ],
+      "ends": [
+        {
+          "event": "stopped",
+          "description": "The expert confirmed having stopped.",
+          "success": true,
+          "src": "do not follow any actions unless told to do so!"
+        },
+        {
+          "event": "mayStillRun",
+          "description": "The expert did not confirm having stopped.",
+          "success": false,
+          "src": "(assumed) an expert may not answer"
+        }
+      ],
+      "exports": [
+        {
+          "name": "stops/${string(params.round)}-${slug(params.task)}.md",
+          "src": "do not follow any actions unless told to do so!"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "i1",
+      "question": "Someone joins the call, finds no IC and pages the primary and backup ICs, but neither answers. What happens next?",
+      "default": "They page again, and keep paging until an IC joins. Until then people may investigate and share findings, but no repair action is taken. The response does not end for lack of an IC.",
+      "src": "Manually page them via Slack, with `!ic page` in Slack. This will page the primary and backup IC's at the same time."
+    },
+    {
+      "id": "i2",
+      "question": "The IC is on the call, but nobody is available yet as deputy, scribe or one of the liaisons. Must investigation wait until every role is filled?",
+      "default": "No. Investigation starts once the IC has announced themselves and named a deputy and a scribe. If someone is missing, the IC gives the role to another person on the call or covers it until one joins. Liaisons may join later.",
+      "src": "Announce on the call and in Slack that you are the incident commander, who you have designated as deputy (usually the backup IC), and scribe."
+    },
+    {
+      "id": "i3",
+      "question": "The IC has to leave or drops off in the middle of the incident. Who commands from then on?",
+      "default": "The deputy becomes IC at once, announces it, and names a new deputy. Work already delegated continues.",
+      "src": "You are there to support the IC in whatever they need."
+    },
+    {
+      "id": "i4",
+      "question": "The IC delegates an investigation or repair to an expert, who then goes silent or says they cannot do it. What happens to the task?",
+      "default": "The IC asks once more for an update. If there is still no answer, or the expert cannot do it, the IC gives the task to another expert, having the internal liaison page one if none is on the call.",
+      "src": "Delegate any tasks to relevant experts at your discretion."
+    },
+    {
+      "id": "i5",
+      "question": "The IC orders a rollback, and the expert who is to do it objects that it is unsafe. Can the expert stop it?",
+      "default": "No. The expert states the objection, and the IC then confirms, changes or drops the action. The IC's decision is final, and nothing is carried out until it is given.",
+      "src": "it is their decision on how to proceed, do not follow any actions unless told to do so!"
+    },
+    {
+      "id": "i6",
+      "question": "A repair has been carried out, but the service has not recovered. Where does the response go, and is there a limit on attempts?",
+      "default": "Back to the IC, who chooses between another repair action and more investigation. There is no limit on attempts: the round repeats until the incident has recovered or is actively recovering.",
+      "src": "Identify investigation & repair actions (roll back, rate-limit services, etc) and delegate actions to relevant service experts."
+    },
+    {
+      "id": "i7",
+      "question": "The deputy never reports a severity escalation. Does the IC still decide whether to announce publicly, and can a decision not to announce be changed later?",
+      "default": "Yes to both. The IC decides once early in the response, whether or not severity rises, and again at each escalation the deputy reports. An unsure IC announces. Once an announcement is made, later decisions concern only updates to it.",
+      "src": "Listen for prompts from your Deputy regarding severity escalations, decide whether we need to announce publicly, and instruct Customer Liaison accordingly."
+    },
+    {
+      "id": "i8",
+      "question": "The incident grows and the IC splits off a sub-team. Who leads it, and can the call end while it is still working?",
+      "default": "The IC names a leader for the sub-team, who reports to the IC; the IC alone still decides on repair actions and on ending. Before ending the call, the IC gets each sub-team's report and closes it or moves its remaining work to follow-up.",
+      "src": "If the response starts to become larger, or the incident increases in complexity, consider [splitting off sub-teams] in order to get a more effective response."
+    },
+    {
+      "id": "i9",
+      "question": "The service is actively recovering but not yet back to normal, and a delegated repair is still running. May the IC declare the incident over?",
+      "default": "Active recovery is enough, on the IC's judgment, but no time-critical repair may still be open. The IC waits for it to finish or calls it off, and everything not time-critical moves to Slack.",
+      "src": "Once the incident has recovered or is actively recovering, you can announce that the incident is over and that the call is ending."
+    },
+    {
+      "id": "i10",
+      "question": "The service has not recovered, but nothing more can usefully be done now, for example while waiting on an outside provider. May the IC end the call?",
+      "default": "No. The call ends only when the incident has recovered or is actively recovering. Until then it stays open, with monitoring and regular updates, and the IC resumes work when something changes.",
+      "src": "This usually indicates there's no more productive work to be done for the incident right now."
+    },
+    {
+      "id": "i11",
+      "question": "The incident was announced publicly and has now recovered, but the customer liaison has not yet posted the closing message. Can the call be over before that is done?",
+      "default": "No. The IC follows up until the liaison confirms the closing message, and only then is the call over. If nothing was announced publicly, no closing message is needed. Clean-up work only has to be identified by then, not done.",
+      "src": "Follow up to ensure the customer liaison wraps up the incident publicly."
+    },
+    {
+      "id": "i12",
+      "question": "The IC has announced that the incident is over, and the problem returns while people are still wrapping up on the call. Is it the same incident?",
+      "default": "Yes, while the call is still open: the IC withdraws the announcement and returns to investigation and repair. Once the call is over, a return of the problem is a new incident with a new response.",
+      "src": "you can announce that the incident is over and that the call is ending"
+    }
+  ],
+  "answers": [
+    {
+      "id": "i1",
+      "question": "Someone joins the call, finds no IC and pages the primary and backup ICs, but neither answers. What happens next?",
+      "answer": "Accept the default, with one addition: they page again and also try any other trained IC, and a qualified person who takes the role announces it and is IC. Until there is an IC, people may investigate and share findings but take no repair action. The response does not end for lack of an IC. Practice, not text: the text says only to page the primary and backup ICs and never to hesitate.",
+      "kind": "assume",
+      "applied": "Phase Muster: PageIc and TakeCommand repeat until somebody takes command; no repair can be delegated before."
+    },
+    {
+      "id": "i2",
+      "question": "The IC is on the call, but nobody is available yet as deputy, scribe or one of the liaisons. Must investigation wait until every role is filled?",
+      "answer": "No, investigation does not wait for every role. The IC announces themselves and names a deputy and scribe, giving a missing role to another person on the call or covering it until someone joins. Liaisons may join later. This is practice; the text lists the announcement first but does not make filled roles a condition for investigating.",
+      "kind": "fact",
+      "applied": "Announce: the IC may name anybody, themselves included; the scribe's and liaisons' forms have deadlines, so none holds the work up."
+    },
+    {
+      "id": "i3",
+      "question": "The IC has to leave or drops off in the middle of the incident. Who commands from then on?",
+      "answer": "The deputy becomes IC, announces it on the call and in Slack, and names a new deputy. Work already delegated continues. Practice, not text: the deputy is usually the backup IC.",
+      "kind": "fact",
+      "applied": "TakeOver, reached from every form of the running response the IC leaves; openWork is kept."
+    },
+    {
+      "id": "i4",
+      "question": "The IC delegates an investigation or repair to an expert, who then goes silent or says they cannot do it. What happens to the task?",
+      "answer": "The IC asks again for an update. If there is still no answer, or the expert cannot do it, the IC gives the task to another expert, having the internal liaison page one if needed. Practice, supported by 'Delegate any tasks to relevant experts at your discretion' and 'Be prepared to page other people as directed by the Incident Commander.'",
+      "kind": "fact",
+      "applied": "Task: AskAgain, then the task comes back open; Command pages (Page) and Delegate gives it to another."
+    },
+    {
+      "id": "i5",
+      "question": "The IC orders a rollback, and the expert who is to do it objects that it is unsafe. Can the expert stop it?",
+      "answer": "No. The expert states the objection, and the IC confirms, changes or drops the action. The text says of resolution suggestions that 'it is their decision on how to proceed, do not follow any actions unless told to do so!', and to 'Follow instructions from the Incident Commander.' Hearing the objection first is practice.",
+      "kind": "fact",
+      "applied": "Task: status objecting brings the task back open; Delegate confirms, changes or removes the line, and StandDown tells whoever loses it to stop."
+    },
+    {
+      "id": "i6",
+      "question": "A repair has been carried out, but the service has not recovered. Where does the response go, and is there a limit on attempts?",
+      "answer": "Back to the IC, who chooses another repair action or more investigation. There is no fixed limit on attempts; this repeats until the incident has recovered or is actively recovering. Practice, consistent with 'Resolve the incident as quickly and as safely as possible'.",
+      "kind": "fact",
+      "applied": "Work and Support lead back to Command, without a bound."
+    },
+    {
+      "id": "i7",
+      "question": "The deputy never reports a severity escalation. Does the IC still decide whether to announce publicly, and can a decision not to announce be changed later?",
+      "answer": "Yes to both. The IC decides early in the response whether or not severity rises, again at each escalation the deputy reports, and may change a decision not to announce at any time. If unsure, announce ('If in doubt, post it out'). Once announced, later decisions concern only updates. The public decision should not depend on an escalation happening.",
+      "kind": "assume",
+      "applied": "Public comes before the first Command, after each severityRose, and on publicAsked; unsure posts."
+    },
+    {
+      "id": "i8",
+      "question": "The incident grows and the IC splits off a sub-team. Who leads it, and can the call end while it is still working?",
+      "answer": "The IC names a leader for each sub-team, who reports to the IC. The IC keeps the decisions on repair actions and on ending the call. Before ending, the IC gets each sub-team's report and closes it or moves its non-time-critical work to follow-up. Practice; the text only says to consider splitting off sub-teams.",
+      "kind": "fact",
+      "applied": "Delegate.subTeams, run as Task by the sub-team leader; Clear settles what is open."
+    },
+    {
+      "id": "i9",
+      "question": "The service is actively recovering but not yet back to normal, and a delegated repair is still running. May the IC declare the incident over?",
+      "answer": "Active recovery is enough, on the IC's judgment, but no time-critical repair may still be open: the IC waits for it or calls it off. Only 'non-time-critical discussion' is moved to Slack, and ending with a critical repair running would go against resolving the incident safely.",
+      "kind": "assume",
+      "applied": "Command.overAsked, then phase Clear: the IC waits, or calls off, and the call goes on to its end only once the stop is confirmed or the IC checked it."
+    },
+    {
+      "id": "i10",
+      "question": "The service has not recovered, but nothing more can usefully be done now, for example while waiting on an outside provider. May the IC end the call?",
+      "answer": "No. The call ends only once the incident has recovered or is actively recovering. Until then it stays open with monitoring and regular updates, and the IC resumes work when something changes. The text permits ending only on recovery, and its purpose is to resolve the incident.",
+      "kind": "assume",
+      "applied": "Command has no way to end without recovery; holdAsked leads to Hold and Support."
+    },
+    {
+      "id": "i11",
+      "question": "The incident was announced publicly and has now recovered, but the customer liaison has not yet posted the closing message. Can the call be over before that is done?",
+      "answer": "Accept the default. If the incident was announced publicly, the IC confirms the liaison has posted the closing message before the call is over; people with nothing left to do may drop off. If nothing was announced, no closing message is needed. Clean-up work only has to be identified, not done. This ensures the follow-up cannot be lost.",
+      "kind": "assume",
+      "applied": "PublicCheck, phase ClosePublic, DeclareOver.cleanup."
+    },
+    {
+      "id": "i12",
+      "question": "The IC has announced that the incident is over, and the problem returns while people are still wrapping up on the call. Is it the same incident?",
+      "answer": "Yes, while the call is still open: the IC withdraws the announcement and returns to investigation and repair, and any public closing message already posted is corrected. After the call is over, a recurrence gets a new response; whether it is recorded as the same incident is left to the post-incident review. Practice, not text.",
+      "kind": "fact",
+      "applied": "FollowUpPublic.returnedBeforeClosing and ConfirmEnd.problemBack; ReturnCheck leads to Public when the closing message is out. A correction that does not go out never holds up the repair."
+    },
+    {
+      "id": "cancel-anytime:MajorIncident.ends.notJoined",
+      "question": "the source allows notJoined at any point, but 22 waiting steps cannot end the run there (MajorIncident/PageIc, MajorIncident/TakeCommand, MajorIncident/Announce, MajorIncident/OpenRoom, MajorIncident/DecidePublic, MajorIncident/PostPublic, …): may it happen while they wait, and what happens to the work in progress?",
+      "answer": "No, it should not happen while those steps wait. Not joining concerns one person at the point of joining; it does not cancel the incident response. Allow notJoined only at the joining step, before that person has taken on any duties, so there is no work in progress to discard. Once the response is under way, someone only observing or dropping off does not end the run: a missing IC is paged, a participant who cannot be on the call has a proxy, and the call ends when the IC announces that the incident is over. The text runs the response 'from the moment somebody joins the call until the call is over', and says that 'Once the incident has recovered or is actively recovering, you can announce that the incident is over and that the call is ending.' Limiting notJoined to the point of entry is practitioner judgement, as the text names no such ending.",
+      "kind": "fact",
+      "applied": "Only Join leads to the end notJoined, and the process has no cancel; an IC who drops off is replaced through TakeOver or Muster, an observer or a proxy goes on from Join, and every later route ends at incidentOver."
+    }
+  ],
+  "departures": [
+    {
+      "what": "The standing duties of the deputy, the scribe and the internal liaison are turns after each round of work or watching, not duties running beside it",
+      "why": "Shortened, not removed: an expert now reports within fifteen minutes, twenty when asked twice, and paging or a renewed public decision comes back through Support, so the severity check and the summary have a turn on each of these ways. A clock running beside the IC's own steps is not expressible: a child cannot hand news to its parent before it ends, and one spawn starts one kind of child for a list. So when several people stay silent to their deadlines two summaries can still lie more than half an hour apart, and an escalation or an objection waits for the end of a round.",
+      "src": "Provide regular status updates in Slack (roughly every 30mins)",
+      "finding": "review:1.bounds.1"
+    },
+    {
+      "what": "A form goes to a role, not to the named person: a new IC answers as incident commander, an expert is named in the task",
+      "why": "The model addresses roles only; the names stand in the messages.",
+      "src": "delegate actions to relevant service experts"
+    },
+    {
+      "what": "StopDropped takes its list from open and unconfirmed tasks without checking again that no two read alike",
+      "why": "They cannot. Delegate refuses two lines with the same slug; openWork is only ever tasks of that checked list, and Delegate takes out of unstopped every task whose slug a new line has. A second check would have nothing to refuse and nobody to ask.",
+      "finding": "items-alike:MajorIncident/StopDropped.spawn.itemKey"
+    },
+    {
+      "what": "StopOpen takes its list from open and unconfirmed tasks without checking again that no two read alike",
+      "why": "They cannot. Delegate refuses two lines with the same slug; openWork is only ever tasks of that checked list, and Delegate takes out of unstopped every task whose slug a new line has. A second check would have nothing to refuse and nobody to ask.",
+      "finding": "items-alike:MajorIncident/StopOpen.spawn.itemKey"
+    }
+  ],
+  "outOfScope": [
+    {
+      "what": "The steps of \"After an Incident\"",
+      "why": "They follow the end of this process; the record is what they start from.",
+      "src": "Once the call is over, you can start to follow the steps from [After an Incident]."
+    },
+    {
+      "what": "Everybody else who joins the call later to observe or comment",
+      "why": "They change no route; the etiquette stands in the message of Join.",
+      "src": "Follow along with the call/chat and add any comments you feel are appropriate"
+    }
+  ],
+  "assumptions": [
+    {
+      "what": "Deadlines: five minutes for a paged IC, a new IC, the room, the severity, the summary and the notes; ten for posts and pages; fifteen for the IC's next move; fifteen for an expert's update and five when asked again or told to stop; thirty for holding the call",
+      "why": "The source gives only the half hour of the executive updates; without deadlines a silent person would hold up the response.",
+      "src": "Provide regular status updates in Slack (roughly every 30mins)"
+    },
+    {
+      "what": "The IC leaving the public decision open counts as being unsure, so it is announced",
+      "why": "The text says what doubt leads to.",
+      "src": "If in doubt, post it out"
+    }
+  ]
+}

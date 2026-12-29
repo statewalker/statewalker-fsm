@@ -1,0 +1,57 @@
+{
+  "round": 2,
+  "part": "results",
+  "fix": [
+    {
+      "severity": "medium",
+      "simple": true,
+      "where": "Task/AskAgain",
+      "text": "The changed message tells the expert to \"Report within fifteen minutes\", but the ask expires after five (`after: 5m`). An expert who reports at minute eight, as told, is no longer taken: the report is lost, the task comes back as unanswered and the IC may give it to someone else while the first expert is still on it.",
+      "source": "",
+      "fix": "Have AskAgain's message say five minutes, or give the state the deadline the message names."
+    },
+    {
+      "severity": "medium",
+      "simple": true,
+      "where": "MajorIncident/Command",
+      "text": "The new text says \"the closing message is out and wrong\" whenever `publicState` is closed. If the IC drops off at ConfirmEnd after the closing message was posted, the deputy takes over and reaches Command with no return of the problem, is told to have a correct message corrected, and choosing `public` then refuses `notNow`, so a false correction goes out.",
+      "source": "",
+      "fix": "Say the message is wrong only when the problem has returned (\"if the problem is back, have it corrected\"), and let `notNow` pass when it has not."
+    },
+    {
+      "severity": "medium",
+      "simple": true,
+      "where": "MajorIncident/RunTasksChildFailed",
+      "text": "When one Task child fails, Collect is skipped and RunTasksChildFailed reads none of the reports the other experts already published. Their findings and completed repairs reach neither the IC, the scribe nor the record, and all tasks are listed as open, so the IC may order a finished repair again.",
+      "source": "Announce all findings to the incident commander.",
+      "fix": "Have RunTasksChildFailed append the reports that exist in shared data to `findings` and count only tasks without a Done report as open."
+    }
+  ],
+  "open": [
+    {
+      "severity": "medium",
+      "simple": false,
+      "where": "MajorIncident/PublicCheck",
+      "text": "After a return of the problem, a correction of the closing message that is declined or late may now be passed over with `notNow`. At the end PublicCheck reads only `publicState == \"closed\"`, so no decision reads `postProblem`: the call ends as done, the public was never told of the return, and the record shows the old closing message as the last one without saying the correction failed.",
+      "source": "any public closing message already posted is corrected",
+      "fix": "When the state is closed and `postProblem` is not empty, route the end through posting the correction or an updated closing message, and name a correction that never went out in the record."
+    },
+    {
+      "severity": "medium",
+      "simple": false,
+      "where": "MajorIncident/Delegate",
+      "text": "A dropped or called-off task whose expert did not confirm stopping is put back into `openWork`, and Delegate prefills it like live work, saying \"keep a line to go on with it\". An IC who leaves the prefilled list and adds a task (also after choosing `wait` in Clear) spawns a Task that tells the expert to carry out the very action the IC had dropped; removing the line instead is the only way not to.",
+      "source": "do not follow any actions unless told to do so!",
+      "fix": "Keep unconfirmed stops apart from the open work (or mark them), leave them out of the prefilled tasks, and keep them open for Clear."
+    },
+    {
+      "severity": "low",
+      "simple": false,
+      "where": "MajorIncident/SettleOpen",
+      "text": "Work the IC moved to follow-up whose expert does not confirm stopping comes back to SettleOpen. If the IC then answers `nobodyWorks`, it is recorded only as \"Stopped, as the IC checked\", so the follow-up the IC had decided on is missing from what is left to do.",
+      "source": "You should also add `TODO` notes to the Slack room that indicate follow-ups slated for later.",
+      "fix": "Keep the earlier `followUp` decision for those tasks, so that the record still lists them under \"Follow up\" along with the IC's check."
+    }
+  ],
+  "unfounded": []
+}
