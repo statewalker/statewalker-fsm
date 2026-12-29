@@ -2,6 +2,7 @@
 // path takes pass at once, so a wait of three days is tested in seconds. The library itself keeps its timers.
 //   waits      every pure wait (a leaf only its timer moves on); the paths where no form's deadline passes
 //   deadlines  the forms' deadlines too; only the paths where one passes (logs/compile.json `short.expiry`)
+//   <path>     the timers of that one path of `short.timed` (`Process/Step`), and that path alone
 import {
   cpSync,
   existsSync,
@@ -81,11 +82,12 @@ export function timerFaults(timers: Timers, charts: Record<string, Json>): strin
 
 function main() {
   const [work, copy, mode] = process.argv.slice(2);
-  if (!copy || !["waits", "deadlines"].includes(mode)) {
-    console.log("usage: short.ts <work> <copy> waits|deadlines");
+  const { short, timers } = JSON.parse(readFileSync(join(work, "logs/compile.json"), "utf8"));
+  const timed: Record<string, string[]> = short.timed ?? {};
+  if (!copy || !["waits", "deadlines", ...Object.keys(timed)].includes(mode)) {
+    console.log("usage: short.ts <work> <copy> waits|deadlines|<path>");
     process.exit(2);
   }
-  const { short, timers } = JSON.parse(readFileSync(join(work, "logs/compile.json"), "utf8"));
   const charts: Record<string, Json> = {};
   rmSync(copy, { recursive: true, force: true });
   mkdirSync(join(copy, "paths"), { recursive: true });
@@ -96,15 +98,23 @@ function main() {
     if (!p.isDirectory()) continue;
     const file = join(copy, "processes", p.name, "process.fsm.json");
     charts[p.name] = JSON.parse(readFileSync(file, "utf8"));
-    const chart = shortened(charts[p.name], mode === "deadlines", short.only);
+    const mine = timed[mode]
+      ?.filter((x) => x.startsWith(`${p.name}/`))
+      .map((x) => x.slice(p.name.length + 1));
+    const chart = shortened(
+      charts[p.name],
+      mode === "deadlines" || !!mine,
+      mine ? [...mine, ...(short.only ?? [])] : short.only,
+    );
     writeFileSync(file, `${JSON.stringify(chart, null, 2)}\n`);
   }
   const faults = timerFaults(timers ?? {}, charts);
   if (faults.length) console.log(faults.join("\n"));
   const skipped: string[] = [];
-  for (const f of readdirSync(join(work, "paths"))) {
-    const expires = short.expiry.includes(f.replace(/\.json$/, ""));
-    if (expires === (mode === "deadlines")) cpSync(join(work, "paths", f), join(copy, "paths", f));
+  for (const f of existsSync(join(work, "paths")) ? readdirSync(join(work, "paths")) : []) {
+    const name = f.replace(/\.json$/, "");
+    const at = name in timed ? name : short.expiry.includes(name) ? "deadlines" : "waits";
+    if (at === mode) cpSync(join(work, "paths", f), join(copy, "paths", f));
     else skipped.push(`path \`${f.replace(/\.json$/, "")}\``);
   }
   // the mapping names only the paths this copy has

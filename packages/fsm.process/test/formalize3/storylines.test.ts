@@ -135,6 +135,56 @@ describe("storylines side by side", () => {
     expect(asked.problems.join("\n")).toContain("Coach's when reads the entry of tasks together");
   });
 
+  it("counts a limit from the first asking, however often it asks again", () => {
+    const { model } = load((m) => {
+      const offers = step(m, "Coach", "Offer").answers.find((a: Any) => !a.declined);
+      offers.when = "answer.price > 1";
+    });
+    const offer = step(model, "Coach", "Offer");
+    expect(offer.deadline.at).toBe("offerUntil");
+    expect(offer.deadline.after).toBeUndefined();
+    const before = step(model, "Coach", "BeforeOffer");
+    expect(before.next).toEqual({ beforeOffer: "Offer" });
+    expect(before.branches[0].set.offerUntil).toBe("int(state.enteredAt) + 259200000");
+    expect(process(model, "Coach").start).toBe("BeforeOffer");
+    // where every answer is taken nothing is asked again, and the timer of the state will do
+    expect(step(model, "Family", "Consent").deadline.after).toBe("5d");
+  });
+
+  it("finds a question asked round and round, and a plain no that is no answer", () => {
+    expect(said(() => {})).not.toContain("LIMIT");
+    const offer = (m: Any) => step(m, "Coach", "Offer");
+    const round = (m: Any) => {
+      offer(m).next.hasNone = "Offer";
+    };
+    expect(said(round)).toContain("Coach/Offer: hasNone leads straight back");
+    const consent = (when: Any, require?: string[]) => (m: Any) => {
+      const s = step(m, "Family", "Consent");
+      s.form.fields.push({
+        name: "why",
+        type: "string",
+        description: "Why not.",
+        example: "Ill",
+        required: false,
+      });
+      const no = s.answers.find((a: Any) => a.event === "refused" && !a.declined);
+      no.when = when;
+      if (require) no.require = require;
+    };
+    const plain = "Family/Consent: a plain no (comes: false";
+    expect(said(consent('!answer.comes && has(answer.why) && answer.why != ""'))).toContain(plain);
+    expect(said(consent({ comes: false }, ["why"]))).not.toContain(plain);
+    expect(said(consent("!(answer.comes && params.day != params.place)"))).not.toContain(plain);
+  });
+
+  it("lets the one who leads write back, and says what has a form of its own", () => {
+    const told = leaf(chart("DeskTeacher"), "Told");
+    const ask = JSON.stringify(told.asks);
+    expect(told.asks.told.schema.properties.to.enum).toEqual(["coach company", "parent"]);
+    expect(ask).toContain("a form of its own, while it is open");
+    expect(JSON.stringify(leaf(chart("DeskTeacher"), "Note"))).toContain("teacher writes: ");
+  });
+
   it("finds a fact nobody writes and one nobody reads", () => {
     const extra = (writtenBy: string[]) => (m: Any) =>
       m.facts.push({ ...m.facts[3], name: "lost", tells: undefined, writtenBy });

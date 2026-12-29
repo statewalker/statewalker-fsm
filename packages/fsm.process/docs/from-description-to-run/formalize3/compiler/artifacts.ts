@@ -382,6 +382,8 @@ export type GenPath = {
   rows: Record<string, Record<string, Row[]>>;
   plan: PlanStep[];
   speculative?: boolean;
+  /** `Process/Step` whose timers pass on it, of a library with storylines: it runs in a test copy of its own. */
+  timers?: string[];
   /** Kept only when the paths of these names are dropped. */
   insteadOf?: string[];
   /** `Process/Step:event`, every step of the run's instances: the replay fills it. */

@@ -7,7 +7,8 @@
 //   alongside     children the phase's own handler starts: they live as long as the phase, not one step
 //   a telling     an entry of the list fact `notices`; one `Desk` for each role told shows it, and takes a reply
 //   a door        a form that stays open, in a small process of its own; what is said there becomes a fact
-import { templateToCel } from "./chart.ts";
+import { parseDuration } from "../../../../src/definitions/timers.ts";
+import { exhaustive, templateToCel } from "./chart.ts";
 import {
   bare,
   type Cell,
@@ -33,6 +34,7 @@ import {
   stepOf,
   type Tell,
 } from "./model.ts";
+import { splitTop } from "./routes.ts";
 
 /** The children one visit may start (the engine's own limit, which a host may raise). */
 const MOST = 16;
@@ -104,6 +106,48 @@ function outside(x: string, change: (part: string) => string): string {
 
 /** A CEL expression without its quoted texts. */
 const unquoted = (x: string) => x.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""');
+
+/** What an expression over `answer.*` comes to when only these fields are given: undefined where it hangs on more. */
+function plainly(x: string, given: Record<string, unknown>): boolean | undefined {
+  const t = x.trim();
+  const inner = t.startsWith("(") && t.endsWith(")") ? t.slice(1, -1) : undefined;
+  if (inner !== undefined && balanced(inner)) return plainly(inner, given);
+  if (splitTop(t, "?").length > 1) return undefined;
+  for (const [sep, settles] of [
+    ["||", true],
+    ["&&", false],
+  ] as const) {
+    const parts = splitTop(t, sep);
+    if (parts.length < 2) continue;
+    const all = parts.map((y) => plainly(y, given));
+    if (all.includes(settles)) return settles;
+    return all.includes(undefined) ? undefined : !settles;
+  }
+  if (t.startsWith("!")) {
+    const y = t.slice(1).trim();
+    // only a plain term or a group: `!a == b` is not taken apart
+    if (!/^[\w.]+$|^has\([\w.]+\)$/.test(y) && !(y.startsWith("(") && balanced(y.slice(1, -1))))
+      return undefined;
+    const v = plainly(y, given);
+    return v === undefined ? undefined : !v;
+  }
+  if (t === "true" || t === "false") return t === "true";
+  const has = /^has\(answer\.(\w+)\)$/.exec(t);
+  if (has) return has[1] in given;
+  const is = /^answer\.(\w+)(?:\s*(==|!=)\s*(true|false))?$/.exec(t);
+  if (is && typeof given[is[1]] === "boolean")
+    return is[2] ? (given[is[1]] === (is[3] === "true")) === (is[2] === "==") : !!given[is[1]];
+  return undefined;
+}
+/** Whether every bracket closes inside, so that a pair around it belongs together. */
+function balanced(x: string): boolean {
+  let depth = 0;
+  for (const c of unquoted(x)) {
+    if (c === "(") depth++;
+    if (c === ")" && --depth < 0) return false;
+  }
+  return depth === 0;
+}
 
 /** `has(x.f)` takes no computed x: where a fact or an entry is one, the field is looked up as a key. */
 const asKeys = (x: string) =>
@@ -1043,6 +1087,82 @@ export function ${ph.id}(ctx: StateContext) {
     }
   }
 
+  // ---- a limit runs from the first asking ----
+  // An answer that is not taken, or that leads back to its form, enters the state anew, and a timer of the state would
+  // start anew with it: the moment is worked out once, before the form is first asked.
+  for (const p of m.processes)
+    for (const s of [...p.steps]) {
+      if (s.kind !== "form" || s.own || !s.deadline?.after) continue;
+      const yes = (s.answers ?? []).filter((x) => !x.declined && !x.require?.length);
+      const both = (s.form?.fields ?? []).some(
+        (f) =>
+          f.type === "boolean" &&
+          f.required !== false &&
+          [true, false].every((v) =>
+            yes.some(
+              (x) =>
+                x.when &&
+                typeof x.when === "object" &&
+                Object.keys(x.when).join() === f.name &&
+                Object.values(x.when).flat().includes(v),
+            ),
+          ),
+      );
+      if ((both || exhaustive(s)) && !Object.values(s.next).includes(s.id)) continue;
+      const ms = parseDuration(s.deadline.after);
+      if (ms === undefined) continue;
+      const id = freshId(p, `Before${s.id}`);
+      const until = `${camel(s.id)}Until`;
+      const event = camel(id);
+      // why the form is opened, said by the step before it, is handed on
+      const reason = p.steps.some(
+        (x) =>
+          x !== s &&
+          [
+            ...(x.answers ?? []),
+            ...(x.branches ?? []),
+            ...(x.outcomes ?? []),
+            ...(x.heard ?? []),
+          ].some((y) => y.reason && x.next[y.event] && entryStep(p, x.next[y.event]) === s.id),
+      );
+      cell(p, {
+        name: until,
+        kind: "var",
+        own: true,
+        schema: { type: "integer" },
+        description: `When the time to answer ${s.id} is over.`,
+      });
+      for (const x of p.steps) {
+        if (x === s) continue;
+        for (const [ev, to] of Object.entries(x.next)) if (to === s.id) x.next[ev] = id;
+      }
+      for (const x of p.stops ?? []) if (x.next === s.id) x.next = id;
+      const start = p.start ?? p.steps[0].id;
+      p.start = start === s.id ? id : start;
+      const up = (p.phases ?? []).find((x) => x.steps.includes(s.id));
+      if (up) up.steps.splice(up.steps.indexOf(s.id), 0, id);
+      p.steps.push({
+        id,
+        kind: "decision",
+        own: true,
+        description: `Work out until when ${s.id} may be answered: ${s.deadline.after} from now, however often it is asked.`,
+        outcome: `${until}: the time to answer ${s.id} is known.`,
+        src: "(engine)",
+        branches: [
+          {
+            event,
+            description: `The time to answer runs: ${s.deadline.after}.`,
+            when: "true",
+            set: { [until]: `int(state.enteredAt) + ${ms}` },
+            ...(reason ? { reason: "state.reason" } : {}),
+          },
+        ],
+        next: { [event]: s.id },
+      } as Step);
+      const { after: _, ...rest } = s.deadline;
+      s.deadline = { ...rest, at: until };
+    }
+
   // ---- the desks: one for each role told ----
   const desks = [...told].sort().filter((r) => roleOf(r)?.kind === "person");
   if (desks.some((r) => r !== lead?.id) && lead && !desks.includes(lead.id)) desks.push(lead.id);
@@ -1055,6 +1175,16 @@ export function ${ph.id}(ctx: StateContext) {
     const upto = (c: string) => `(has(vars.${c}) ? int(vars.${c}) : 0)`;
     const unread = `${notices}.filter(x, ${mine} && x.n > ${upto("readTo")})`;
     const name = `Desk${pascal(role)}`;
+    // whom the one who leads may write to: everybody else who is told something
+    const others = isLead ? desks.filter((r) => r !== role) : [];
+    const several = others.filter((r) => seatsOf(r) > 1);
+    const speaks = !isLead || others.length > 0;
+    const known = (x: string) => `${notices}.exists(x, x.role == answer.to && x.who == ${x})`;
+    // words on a notice decide nothing: what this role may do unasked has a form of its own
+    const own = (m.doors ?? []).filter((d) => d.role === role).map((d) => d.about.trim());
+    const hint = own.length
+      ? `\n\nWhat you write here is only passed on as words. For these there is a form of its own, while it is open:\n- ${own.join("\n- ")}`
+      : "";
     const p: Process = {
       name,
       generated: true,
@@ -1097,6 +1227,15 @@ export function ${ph.id}(ctx: StateContext) {
           schema: { type: "string" },
           description: "What they answered.",
         },
+        ...(others.length ? ["to", ...(several.length ? ["who"] : [])] : []).map(
+          (x): Cell => ({
+            name: x,
+            kind: "var",
+            own: true,
+            schema: { type: "string" },
+            description: x === "to" ? "The role they wrote to." : "Which person of that role.",
+          }),
+        ),
       ],
       steps: [
         {
@@ -1126,9 +1265,38 @@ export function ${ph.id}(ctx: StateContext) {
           src: "(engine)",
           form: {
             kind: "questions",
-            message: `${many ? `For \${${unread}[0].who}: y` : "Y"}ou are told:\n- \${join(${unread}.filter(x, x.n > ${upto("shownBefore")}).map(x, x.text), "\\n- ")}\${${unread}.exists(x, x.n <= ${upto("shownBefore")}) ? "\\n\\nTold before, and not yet read:\\n- " + join(${unread}.filter(x, x.n <= ${upto("shownBefore")}).map(x, x.text), "\\n- ") : ""}${isLead ? "" : "\n\nNothing has to be decided here. Write what you want to say to it, if anything."}`,
+            message: `${many ? `For \${${unread}[0].who}: y` : "Y"}ou are told:\n- \${join(${unread}.filter(x, x.n > ${upto("shownBefore")}).map(x, x.text), "\\n- ")}\${${unread}.exists(x, x.n <= ${upto("shownBefore")}) ? "\\n\\nTold before, and not yet read:\\n- " + join(${unread}.filter(x, x.n <= ${upto("shownBefore")}).map(x, x.text), "\\n- ") : ""}${speaks ? `\n\nNothing has to be decided here. Write what you want to say to it, if anything${isLead ? ", and to whom" : ""}.` : ""}${hint}`,
             fields: isLead
-              ? [{ name: "read", type: "boolean", description: "Read.", required: false }]
+              ? [
+                  { name: "read", type: "boolean", description: "Read.", required: false },
+                  ...(others.length
+                    ? [
+                        {
+                          name: "reply",
+                          type: "string",
+                          description: "What you want to say, if anything.",
+                          required: false,
+                        },
+                        {
+                          name: "to",
+                          type: "string",
+                          enum: others,
+                          description: "Whom you say it to.",
+                          required: false,
+                        },
+                      ]
+                    : []),
+                  ...(several.length
+                    ? [
+                        {
+                          name: "who",
+                          type: "string",
+                          description: `Which ${several.join(" or ")}, by the name in the notices.`,
+                          required: false,
+                        },
+                      ]
+                    : []),
+                ]
               : [
                   {
                     name: "reply",
@@ -1142,7 +1310,22 @@ export function ${ph.id}(ctx: StateContext) {
             {
               event: "read",
               description: "It is read.",
-              set: { readTo: "vars.shownTo", reply: isLead ? '""' : "answer.reply" },
+              ...(others.length
+                ? {
+                    when: `!has(answer.reply) || trim(answer.reply) == "" || (has(answer.to) && ${
+                      several.length
+                        ? `(!(answer.to in [${several.map(q).join(", ")}]) || (has(answer.who) && ${known("answer.who")}))`
+                        : "true"
+                    })`,
+                    message: `Say to whom your words go (\`to\`)${several.length ? `, and to which ${several.join(" or ")} (\`who\`), by the name in the notices` : ""}.`,
+                  }
+                : {}),
+              set: {
+                readTo: "vars.shownTo",
+                reply: speaks ? "answer.reply" : '""',
+                ...(others.length ? { to: "answer.to" } : {}),
+                ...(several.length ? { who: "answer.who" } : {}),
+              },
             },
             {
               event: "putAside",
@@ -1224,6 +1407,17 @@ export function ${ph.id}(ctx: StateContext) {
             ]
           : []),
       );
+    for (const r of others)
+      es.push({
+        fact: facts.get("notices")!,
+        seats: seatsOf(r),
+        when: `${said} && has(vars.to) && vars.to == ${q(r)}`,
+        value: {
+          role: q(r),
+          who: seatsOf(r) > 1 ? '(has(vars.who) ? vars.who : "")' : '""',
+          text: `${q(`${role} writes: `)} + (has(vars.reply) ? vars.reply : "")`,
+        },
+      });
     writes(p, stepOf(p, "Note")!, es, "noted", undefined);
     return p;
   };
@@ -1507,6 +1701,51 @@ export function wovenFindings(m: Model): string[] {
         out.push(
           `LIMIT   ${p.name}/${s.id}: ${s.role} may never answer: give the form a \`deadline\` and what happens then, or say in \`noLimit\` why the run may wait for ever`,
         );
+  for (const p of mine)
+    for (const s of p.steps) {
+      if (s.kind !== "form" || s.own) continue;
+      // asked again at once, as often as they say the same
+      const waits = (id: string, seen = new Set<string>()): boolean => {
+        const to = entryStep(p, id);
+        if (to === s.id) return false;
+        const x = to && !seen.has(to) ? stepOf(p, to) : undefined;
+        if (!x) return true;
+        if (!["decision", "write"].includes(x.kind) && x.spawn?.process !== "Share") return true;
+        seen.add(x.id);
+        return Object.values(x.next).every((y) => waits(y, seen));
+      };
+      const round = new Set<string>();
+      for (const a of s.answers ?? []) {
+        const to = s.next[a.event];
+        if (!to || waits(to) || round.has(a.event)) continue;
+        // what they say is kept: the next asking is another one
+        if (Object.values(a.set ?? {}).some((v) => /\banswer\./.test(v))) continue;
+        if ((p.loops ?? []).some((l) => l.step === s.id && l.event === a.event)) continue;
+        round.add(a.event);
+        out.push(
+          `LIMIT   ${p.name}/${s.id}: ${a.event} leads straight back to the same question, so ${s.role} is asked again at once, for ever: let time pass first (a \`wait\` until the day they name, or for a while)${a.declined ? "" : ", or leave the answer out: a question that is not answered stays open"}`,
+        );
+      }
+      // a plain no
+      for (const f of s.form?.kind === "questions" ? (s.form.fields ?? []) : []) {
+        if (f.type !== "boolean" || f.required === false) continue;
+        const given = { [f.name]: false } as Record<string, unknown>;
+        for (const y of s.form!.fields!)
+          if (y.required !== false && y !== f) given[y.name] = undefined;
+        const taken = (s.answers ?? []).some((a) => {
+          if (a.declined) return false;
+          if (!a.when) return true;
+          if (typeof a.when === "string") return plainly(a.when, given) !== false;
+          return Object.entries(a.when).every(
+            ([k, v]) => k !== f.name || (Array.isArray(v) ? v : [v]).includes(false),
+          );
+        });
+        if (!taken)
+          out.push(
+            `LIMIT   ${p.name}/${s.id}: a plain no (${f.name}: false, and nothing else) is no answer here, and ${s.role} is asked again and again: give it an event of its own, where the decline or the deadline leads, or name what must be said with it in \`require\``,
+          );
+      }
+    }
   // everybody the source names, and what each has to do
   const places = new Set([
     ...m.processes.flatMap((p) => [

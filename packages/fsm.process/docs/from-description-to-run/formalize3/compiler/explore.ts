@@ -2,7 +2,7 @@
 // others do meanwhile, so the library itself is run, in memory, on the real engine: at each rest one thing happens (a
 // person answers one open form, somebody uses an open door, the clock goes on), chosen for what no walk has done yet.
 // A walk that needed no clock is kept as an ordinary path (paths/<name>.json): its answers in their order, its agents'
-// rows by instance. What the walks could not do, and where a run stood still, is said to the writer.
+// rows by instance; an end that needs time is shown by a walk in which time passed. What the walks could not do, and where a run stood still, is said to the writer.
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -23,7 +23,7 @@ const STEPS = 120;
 /** So many events with nobody answering and no time passing: the library goes round by itself. */
 const SPIN = 400;
 /** The most time the walks may take, in ms: a check must stay quick. */
-const TIME = 45_000;
+const TIME = 60_000;
 
 export type Explored = {
   paths: GenPath[];
@@ -71,6 +71,8 @@ type Walk = {
   acts: Act[];
   end?: string;
   clock: boolean;
+  /** `Process/Step` of each timer that passed (the desks' own left out): the test copy lets these pass at once. */
+  passed: Set<string>;
   answers: Json[];
   went: string[];
   rows: Record<string, Record<string, Row[]>>;
@@ -164,7 +166,15 @@ export async function explore(
   const walk = async (seed: number, plain: boolean, goal?: Goal): Promise<Walk> => {
     const random = dice(seed);
     const calm = seed % 2 === 0;
-    const w: Walk = { seed, acts: [], clock: false, answers: [], went: [], rows: {} };
+    const w: Walk = {
+      seed,
+      acts: [],
+      clock: false,
+      passed: new Set(),
+      answers: [],
+      went: [],
+      rows: {},
+    };
     const clock = E.manualClock(Date.parse("2030-01-07T08:00:00Z"));
     const store = E.filesRunStore(new E.MemFilesApi());
     const history = E.createHistory(store, { vcs: E.webrunVcs({ reflog: false }) });
@@ -280,8 +290,20 @@ export async function explore(
             : [];
         });
     const refused = new Map<string, number>();
+    /** Where what the clock set off begins, once it went on. */
+    let rang: number | undefined;
     for (let n = 0; n < STEPS && !finished && !failed && !w.error; n++) {
       await rest();
+      if (rang !== undefined) {
+        for (const x of w.went.slice(rang)) {
+          const [, name, id, event] = /^(\w+)\/(\w+):(\w+)$/.exec(x) ?? [];
+          const p = byName.get(name);
+          const s = p && !p.generated ? stepOf(p, id) : undefined;
+          if (s && [s.deadline?.event, s.wait?.event].includes(event))
+            w.passed.add(`${name}/${id}`);
+        }
+        rang = undefined;
+      }
       if (finished || failed || w.error) break;
       const open = forms();
       const ways: Way[] = open.flatMap((o) => {
@@ -291,7 +313,14 @@ export async function explore(
               open: o,
               event: a.event,
               how: a.declined ? ("decline" as const) : ("answer" as const),
-              value: a.declined ? undefined : answerValue(o.step, a.event, 1),
+              value: a.declined
+                ? undefined
+                : // the one who leads just reads: words of theirs would need somebody to go to
+                  o.process.generated &&
+                    !o.door &&
+                    o.step.form?.fields?.some((f) => f.name === "to")
+                  ? { read: true }
+                  : answerValue(o.step, a.event, 1),
             }));
         return mine.map((x) => ({ ...x, at: `${o.process.name}/${o.step.id}:${x.event}` }));
       });
@@ -382,6 +411,7 @@ export async function explore(
         w.acts.push("clock");
         since = w.went.length;
         clock.set(alarm);
+        rang = since;
         continue;
       }
       const o = pick.open;
@@ -507,6 +537,15 @@ export async function explore(
     if (!best || !news(best)) break;
     take(best);
   }
+  // an end no walk came to without time passing: the walk that needed the fewest timers and answers shows it, in a test
+  // copy where just these timers pass at once (short.ts)
+  for (const e of root.ends) {
+    if (kept.some((w) => w.end === e.event)) continue;
+    const best = walks
+      .filter((w) => w.end === e.event && !w.error && w.clock)
+      .sort((a, b) => a.passed.size - b.passed.size || a.answers.length - b.answers.length)[0];
+    if (best) take(best);
+  }
   // what was read at a desk moves nobody: the test copy closes the run without waiting for it (short.ts)
   const talks = (m.conditions ?? []).some((c) =>
     /\b(said|notices|read)\b/.test(c.fact ?? c.when ?? ""),
@@ -539,6 +578,7 @@ export async function explore(
       went: w.went,
       plan: [],
       speculative: true,
+      ...(w.clock ? { timers: [...w.passed].sort() } : {}),
     };
   });
   notes.push(

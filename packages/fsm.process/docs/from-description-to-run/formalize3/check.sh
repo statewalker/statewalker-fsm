@@ -47,6 +47,13 @@ if has expiry; then
   { echo "(the paths a deadline ends, the timers shortened:)"; grep -E "^(PASS|FAIL|NOT ENDED|REFUSED|VALIDATE FAILED|BUILD FAILED|    )" "$work/logs/check-run-deadlines.txt" || echo "BUILD FAILED: no path ran (logs/check-run-deadlines.txt)"; } >> "$target/logs/check/summary.txt"
   cp -n "$late"/logs/check/* "$target/logs/check/" 2>/dev/null
 fi
+# a path on which time passes in a library with storylines: a copy of its own, in which just its timers pass at once
+for name in $(node -e 'console.log(Object.keys(require(process.argv[1]).short?.timed??{}).join("\n"))' "$work/logs/compile.json"); do
+  timed=$work/.home/short-$name; node "$here/compiler/short.ts" "$work" "$timed" "$name" || exit 1
+  CHECK_LAYERS=0 "$skill" "$timed" > "$work/logs/check-run-$name.txt" 2>&1
+  { echo "(\`$name\`, with the timers it waits for shortened:)"; grep -E "^(PASS|FAIL|NOT ENDED|REFUSED|VALIDATE FAILED|BUILD FAILED|    )" "$work/logs/check-run-$name.txt" || echo "BUILD FAILED: no path ran (logs/check-run-$name.txt)"; } >> "$target/logs/check/summary.txt"
+  cp -n "$timed"/logs/check/* "$target/logs/check/" 2>/dev/null
+done
 [ "$target" = "$work" ] || { rm -rf "$work/logs/check"; cp -r "$target/logs/check" "$work/logs/check"; }
 # a speculative generated path that does not pass is dropped (paths/ keeps the others), with its line in logs/speculative.txt
 : > "$work/logs/speculative.txt"

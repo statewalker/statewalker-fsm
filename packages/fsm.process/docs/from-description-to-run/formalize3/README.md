@@ -88,12 +88,16 @@ For a process whose parts live at the same time and concern each other while the
 | `share` | a step that starts the generated process `Share`, which writes the fact; with `firstWins` it finds out who was first |
 | `conditions`, `reacts` | one question, compiled into the event table of every state that waits where it matters. No `subscribe`, no central log: a state that comes later sees the same fact and catches up |
 | `alongside` | the phase's handler starts the children, once, when it begins; for the entries of a list, children sleep until theirs appears |
-| `tells`, `tell` | a line in the list of notices; one generated `Desk…` per role shows it to them, and what they answer reaches the one who started the run |
+| `tells`, `tell` | a line in the list of notices; one generated `Desk…` per role shows it to them, what they answer reaches the one who started the run, whose own words go to the role (and person) they name; it says which doors that role has, since words on a notice decide nothing |
 | `doors` | a generated process `Door…` with a form that is never asked (`declinable: false`) and stays open |
 | `many`, `who` | the form says for whom it is; each of them has a desk of their own |
 | `duties` | the table of duties in `MAPPING.md`; one without a step is a finding |
 
-Findings of its own: `FACT` (nobody writes it, nobody reads it), `HEAR` (a state that waits has no event for what concerns its process), `TOLD` (somebody is neither told nor named as not told), `LIMIT` (a form to somebody else without a deadline or a reason), `DUTY` (somebody or something of the source without a step), `STUCK`, `RUN` and `BUILD` (what the runs on the engine found), `COVER` (an event no run sent).
+Findings of its own: `FACT` (nobody writes it, nobody reads it), `HEAR` (a state that waits has no event for what concerns its process), `TOLD` (somebody is neither told nor named as not told), `LIMIT` (a form to somebody else without a deadline or a reason; an answer that leads straight back to its own question; a plain no that is no answer), `DUTY` (somebody or something of the source without a step), `STUCK`, `RUN` and `BUILD` (what the runs on the engine found), `COVER` (an event no run sent).
+
+A form's `deadline: { after }` runs from the first asking. The engine enters the state anew when it asks again, and a timer of the state would start anew with it, so a step before the form works out the moment once (`Before…`), and the form's timer waits for that. This holds for models with storylines only: the others compile as before.
+
+The paths of such a library are walks of the engine. An end no walk reached without time passing gets a path on which it passes, tested in a copy where just the timers it needs pass at once. `RESULT.md` names these paths, and every end that no path shows.
 
 Limits: 16 children alongside one phase and 16 desks and doors in one run, which is the engine's own limit for one state. An entry of a list wakes a child that was started before, so `atMost` bounds how many there can be. The address of a person of a role is a line in the form, as the engine knows roles only.
 

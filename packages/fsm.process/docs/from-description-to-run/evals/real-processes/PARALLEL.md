@@ -75,7 +75,7 @@ No play reached the building work, so nothing about damage, access or payment wa
 
 ## What went wrong in the plays
 
-1. **Run 2, c1: a refusal was not understood.** The neighbour wrote "I will not appoint anybody" and ticked no. The form counted that as incomplete and asked again, 59 times. The promised limit of 10 days never came: it seems to start afresh at each new asking. I saw that in the log; I have not traced it in the engine.
+1. **Run 2, c1: a refusal was not understood.** The neighbour wrote "I will not appoint anybody" and ticked no. The form counted that as incomplete and asked again, 59 times. The promised limit of 10 days never came: it starts afresh at each new asking (proved later, see below).
 2. **Run 1, c1: the owner was asked every hour whether the work starts now**, after saying it starts on 14 June. The guide says a typed date is to be waited for; the writer did not do it here, and no check found it.
 3. **Both: what people say on a notice is easily lost.** A person who is told something gets a form with it. The players answered there, and the answer went nowhere useful or the form had closed. In run 2 the owner gave up the work that way. This is a weakness of the structure as I built it: the leader's notices take no reply at all.
 4. **Run 1: the owner's name was blank** in the messages about a dispute. This was a fault of my compiler: a child started by an entry of a list read its parent's values as its own. Mended after both runs, with a test; the runs above have the fault.
@@ -103,14 +103,16 @@ Neither run has a test path to its main good end. My path finder throws away eac
 - What I had seen before the runs: the README of this folder with the list of faults, the play script, the end of the cost table. Not the key, nor the old model. The seven faults were in my task, so the general rules I wrote for the guide were written by somebody who knew them. No word about walls or surveyors is in the material the agents got.
 - The mend of the blank name came after the runs: 197 tests of the Formalizer pass, both models that start children from lists compile. The 131 older models were compared before the runs, not again after this mend; it touches only children started by an entry of a list, which they do not have.
 
-## What I would mend before the eight scenarios
+## Mended after the runs, before the eight scenarios
 
-Not done, because it would change what was measured:
+The user asked for these four. The two runs above do not have them, and **no new run was made: what they do to a result is not measured.** No model call was needed.
 
-1. A limit runs from the first asking, not from the last.
-2. A form that asks again and again without a wait, or that refuses a plain "no", is a finding.
-3. Paths that need time are kept, and a good end without a path is a finding.
-4. A reply on a notice reaches somebody, for the leader too.
+1. **A limit runs from the first asking.** The fault was real: the engine enters the state anew when it asks again, and the timer starts anew with it. On a small process with a limit of 3 days and an answer refused every day, the old compiler still asked on day 5; the new one passes the limit at day 3.0. The step before the form now works out the moment once.
+2. **Asking round and round is a finding.** An answer that leads straight back to its own question, and a plain "no" that is no answer. On the two models above the checks find the two faults that stopped the plays (the hourly question of run 1, the refusal of run 2), and more of the same kind: 6 findings in run 1, 4 in run 2.
+3. **The good end has a test path.** Both models above now get one, and it passes on the real engine, in a copy where just the timers it needs pass at once. The report names every end no path shows.
+4. **Words on a notice.** The one who leads can now write back, to a role and person they name. Each notice says that words are only passed on, and names what has a form of its own (such as giving up). Still open: a notice that is replaced by a newer one while somebody writes closes, and a late answer to it is refused.
+
+Checks: 200 Formalizer tests pass; of the 131 older models 124 come out identical and 7 are refused as before. The limit is mended for models with storylines only: older models keep the old behaviour, so that they stay as they are. The walks of a check may now take 60 seconds, not 45.
 
 ## Money
 

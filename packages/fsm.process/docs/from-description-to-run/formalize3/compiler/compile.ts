@@ -801,6 +801,8 @@ export async function compile(
         waits: root.steps.some((s) => s.own && s.wait),
         only: root.steps.filter((s) => s.own && s.wait).map((s) => s.id),
         expiry: [],
+        // the paths on which time passes, and whose timers: each in a copy of its own
+        timed: Object.fromEntries(gen.paths.flatMap((g) => (g.timers ? [[g.name, g.timers]] : []))),
       }
     : {
         waits: steps.some((s) => s.kind === "wait"),
@@ -916,6 +918,30 @@ function report(m: Model, work: string) {
       "To run them again, compile and check the model as a whole (`formalize3/check.sh model.json <work>`), or make a copy by hand: `node formalize3/compiler/short.ts <work> <copy> waits` (or `deadlines`), then the skill's `check.sh <copy>`.",
       "",
     );
+  }
+  // a library with storylines: which ends a test path shows, and which none does
+  if (m.facts?.length || c.short?.timed) {
+    const gone = read("logs/speculative.txt");
+    const kept = (c.routes ?? []).filter((r: Json) => !gone.includes(`${r.name}: `));
+    const timed = kept.filter((r: Json) => c.short?.timed?.[r.name]);
+    if (timed.length)
+      L.push(
+        `**Paths on which time passes.** ${timed
+          .map(
+            (r: Json) =>
+              `\`${r.name}\` waits for ${c.short.timed[r.name].map((x: string) => `\`${x}\``).join(", ")}`,
+          )
+          .join(
+            "; ",
+          )}. Each ran in a copy in which just these timers pass at once (\`node formalize3/compiler/short.ts <work> <copy> <path>\`); run on the library as it is, it prints \`NOT ENDED\`.`,
+        "",
+      );
+    const bare = m.processes[0].ends.filter((e) => !kept.some((r: Json) => r.end === e.event));
+    if (bare.length)
+      L.push(
+        `**Ends no test path shows:** ${bare.map((e) => `\`${e.event}\``).join(", ")}. What passes above says nothing of them.`,
+        "",
+      );
   }
   const data = [read("logs/data.txt").trim(), read("logs/phases.txt").trim()]
     .filter(Boolean)
