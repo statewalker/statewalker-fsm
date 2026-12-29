@@ -21,5 +21,8 @@ export function readParallel(folder) {
     fill(chart);
     files[f] = JSON.stringify(chart);
   }
+  // The engine of `main` does not know the field `exports` (which shared files a process may write).
+  if (process.env.NO_EXPORTS)
+    for (const f of Object.keys(files).filter((f) => f.endsWith("process.json"))) files[f] = JSON.stringify({ ...JSON.parse(files[f]), exports: undefined });
   return files;
 }

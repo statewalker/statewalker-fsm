@@ -60,6 +60,7 @@ function folder(proc, dir, { changed, program }) {
   writeFileSync(join(dir, "KIT.md"), `${common}\n${readFileSync(join(here, "GUIDE.md"), "utf8")}`);
   cpSync(join(P, "examples"), join(dir, "examples"), { recursive: true });
   copyFileSync(join(import.meta.dirname, "facts.ts"), join(dir, "facts.ts"));
+  cpSync(join(here, "example"), join(dir, "example"), { recursive: true });
   if (program) for (const x of ["library", "shared"]) cpSync(join(program, x), join(dir, x), { recursive: true });
   else for (const x of ["library", "shared"]) mkdirSync(join(dir, x));
   writeFileSync(join(dir, "try.mjs"), `import { spawnSync } from "node:child_process";

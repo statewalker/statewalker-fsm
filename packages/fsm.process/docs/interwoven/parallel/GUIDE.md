@@ -11,17 +11,7 @@ library/<Name>/triggers/<name>.ts        one export per leaf state, named after 
 library/<Name>/handlers/main/<name>.ts   one export per state that does something on entry, named after the state
 ```
 
-A child that waits for somebody to be late, on time, done, or gone, and tells them (`shared/conditions.ts`, then the trigger, then the handler):
-
-```ts
-export const guestCame: Condition = {
-  watch: ["shared:/said-guests.json", "var:guest"],                 // everything it reads, or the read fails
-  holds: (d) => !!facts(d, "said-guests")[d.get("var:guest")]?.came, // false, true, or { variables to set }
-};
-export const Waiting = first(["came", guestCame], ["tooLate", { watch: ["clock", "var:until"], holds: (d) => d.reached(d.get("var:until")) }]);
-export const TellCook = first(["told", answered("mail")]);
-export const TellCook = (ctx) => void call(ctx, "mail", "mail.send", { to: "cook" }, `came:${ctx.variables.guest}`);
-```
+The folder `example/` holds a small whole library in this form, a restaurant with bookings: read it before you write.
 
 **`facts.ts`** (read it): `facts(d, file)` a shared file as a map from id to what is known; `first([event, condition], …)` a trigger, the first condition that holds wins; `inOrder(…)` the same for numbered facts, the oldest one not dealt with first; `change(ctx, file, id, old => new)` one change of one fact: it is asked again when somebody else wrote in between, so of two decisions the first wins if you look at `old`; `call(ctx, name, operation, input, key)` an outside operation, done once for its key, tried again by the host until it is answered; `answered(name, answer => …)` and `allAnswered(…names)` conditions on such answers; `listen(ctx, note, children)` the parent's ear.
 
@@ -34,6 +24,8 @@ export const TellCook = (ctx) => void call(ctx, "mail", "mail.send", { to: "cook
 6. When a state is left, its calls that are not answered yet are given up, and children started in it are ended. A child ends by a transition to "".
 7. Time: `d.reached(t)` in a trigger that watches `"clock"`, `d.now()` the time of the engine. Never `Date.now()`.
 8. Variables: parameters and what triggers set. `ctx.variables.x` in handlers, `d.get("var:x")` in triggers. A handler reads shared files with `JSON.parse((await ctx.shared.read("orders.json")).content)`; triggers use `facts`.
-9. In TypeScript the types are not checked; `import` only from `../lib/…` (triggers) and `../../lib/…` (handlers), in `shared/` from `./facts.ts` and other shared files.
+9. A failed child sends its parent `childFailed`: the parent's leaf takes it, as in the example.
+10. Choose first which things have a life of their own and become children, and for each fact who writes it. Then each chart by itself, then every fact against every state.
+11. In TypeScript the types are not checked; `import` only from `../lib/…` (triggers) and `../../lib/…` (handlers), in `shared/` from `./facts.ts` and other shared files.
 
 `node try.mjs` builds the library, prints what is wrong with it, and plays a scenario.
