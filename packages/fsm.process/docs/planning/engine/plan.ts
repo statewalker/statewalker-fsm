@@ -211,8 +211,8 @@ export function planLibrary(plan: Plan): Record<string, string> {
         ],
         outputs: {
           variables: [
-            { name: "code", schema: { type: "integer" } },
-            { name: "said", schema: text },
+            { name: "code", schema: { type: "integer" }, required: false },
+            { name: "said", schema: text, required: false },
           ],
         },
       });
