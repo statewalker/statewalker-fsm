@@ -1,0 +1,73 @@
+{
+  "round": 1,
+  "part": "words",
+  "fix": [
+    {
+      "severity": "critical",
+      "simple": true,
+      "where": "Followup/Collect",
+      "text": "`collected` and `collectedInLayers` require `size(outputs.setAside) > 0`, so the normal answer 'nothing set aside' is refused, and the prompt's listed check does not mention this. When every named issue is workable, Collect fails its three rounds and the run ends `workStopped` with no lane started, unless the agent invents a set-aside issue.",
+      "source": "Done when every issue sits in exactly one ordered lane, or is set aside with a stated reason.",
+      "fix": "Drop the `size(outputs.setAside) > 0` condition from `collected` and `collectedInLayers`, keeping `has(outputs.setAside)`."
+    },
+    {
+      "severity": "critical",
+      "simple": true,
+      "where": "PullRequest/Judge",
+      "text": "Every Judge event requires `size(outputs.filedNow) > 0` and `size(outputs.findings) > 0`, so a clean review, or one with no out-of-scope problem to file, cannot be answered. After three refusals `judgeStopped` leaves a sound pull request open as Waiting on human and blocks the lane's branch, unless the agent invents findings or issues.",
+      "source": "**Problems outside an issue's scope**, found by a lane or a reviewer, become new issues in the project's own tracker, after a duplicate check.",
+      "fix": "Allow an empty `filedNow` on all four events and empty `findings` on `mergeNow`."
+    },
+    {
+      "severity": "critical",
+      "simple": true,
+      "where": "Lane/Work",
+      "text": "`handedBack` and `stuck` require `size(outputs.found) > 0`, so a lane that filed no new issue, the usual case, can report neither a green pull request nor why it is stuck. After three refusals `workStopped` parks the issue without its pull request or stuckNote and sets `blocked`, so the lane asks for another branch name.",
+      "source": "A lane hands back with a repository, a pull request, a head SHA and a ticket, once CI on that head is green.",
+      "fix": "Remove `size(outputs.found) > 0` from both events, keeping `has(outputs.found)`."
+    },
+    {
+      "severity": "high",
+      "simple": false,
+      "where": "Lane/BranchName",
+      "text": "The branch-name question expires after an invented 4 hours, even while other lanes or releases are still running. BranchNameLate then parks all remaining issues, and a name the human gives later, before the hand-off, is never used.",
+      "source": "Ask the human for another branch name before starting the rest of that lane",
+      "fix": "Keep the question open until everything else is finished (answers.md: only then do the issues end Waiting on human, and an answer before the hand-off continues the item)."
+    },
+    {
+      "severity": "medium",
+      "simple": true,
+      "where": "Lane/AssessStopped",
+      "text": "AssessStopped does not read `openPr`: it parks the issue with an empty `pr` and sets `blocked` to true even when no pull request is open. An open one is then missing from the comment and the report. With none open, the human is told 'an open pull request blocks the branch' and, without an answer, the remaining issues are parked. WorkStopped also drops a known `openPr` from `pr`.",
+      "source": "A pull request left open blocks the branch.",
+      "fix": "Put `vars.openPr` in `pr` in both stopped states, and in AssessStopped set `blocked` to `vars.openPr != \"\"`."
+    },
+    {
+      "severity": "medium",
+      "simple": true,
+      "where": "PullRequest/Judge",
+      "text": "After a critical fix or a changed refresh, Judge rewrites verdict.md from a review.md that covers only the diff, and nothing tells it to keep the earlier rows. The record LaneMerge or SessionMerge posts can then omit the critical finding and what was fixed.",
+      "source": "for each fix, the exact record row and the `<!-- gate: ... -->` line",
+      "fix": "Tell Judge to carry all earlier record rows and their fixes into the new verdict.md."
+    }
+  ],
+  "open": [
+    {
+      "severity": "medium",
+      "simple": false,
+      "where": "Lane/BranchName",
+      "text": "Only the current branch is remembered, and the answer is refused only when it equals it. After branch A is blocked, the human names B, and B is blocked too, answering A is accepted, and Work restarts and force-pushes A over its still-open pull request.",
+      "source": "never restart the branch over an open pull request.",
+      "fix": "Keep the list of blocked branches, carried into the resumed pass, and refuse any name in it."
+    },
+    {
+      "severity": "low",
+      "simple": false,
+      "where": "Lane/NextIssue",
+      "text": "When the human declines the branch name (or it expires) while issues are held for a lower release, the resumed pass starts with `blocked` true and nothing records the refusal. The same question is asked again for the same repository and branch, holding the layer for up to another 4 hours.",
+      "source": "",
+      "fix": "Carry the refusal in the lane result and, on the resumed pass, park the held issues without asking again, or say in the new question that they are newly freed issues."
+    }
+  ],
+  "unfounded": []
+}

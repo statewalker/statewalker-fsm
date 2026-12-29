@@ -1,0 +1,81 @@
+{
+  "scenario": "s8-onboarding",
+  "iteration": "n2",
+  "scores": {
+    "C1": 2,
+    "C2": 1,
+    "C3": 2,
+    "C4": 2,
+    "C5": 2,
+    "C6": 3,
+    "C7": 3,
+    "C8": 3
+  },
+  "total": 18,
+  "C9": "n/a (no agent states)",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "topic": "scenario coverage",
+      "text": "4 of the 10 minimum paths are missing: escalation with a new date, escalation cancel, no buddy named, and a returned request that is then completed (fill-in-submitted-sets-returned withdraws the offer instead). RESULT.md: 'Onboarding/Decided:dateMoved: no path takes this decision branch'; 20 path notes say 'dropped: not realizable by the generated data (Teams: TeamPart has no end outside the join)'. The library itself handles all four (evaluator probes x-move, x-cancel, x-nobuddy, x-returned pass).",
+      "fix": "formalize3/compiler/children.ts:254: a child's deadline is tried only when it is the path's target, so a join's `missing` event whose only cause is a child's deadline (`late`) is never reached. Allow deadline moves when the goal is an end outside the join (`ends: outside`) and no answer reaches one, at a high cost."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "topic": "paths",
+      "text": "BuddyNamed:unnamed has no path because the generator always fills the optional form field with its example ('BuddyNamed sends named, not unnamed'), though a sibling path already leaves FillIn's fields blank to reach `returned`.",
+      "fix": "formalize3/compiler/routes.ts (~l.415-430, the variants of an answer): vary to blank every field with `required: false` that a later decision reads, not only fields with an `enum`; and let the `returned` path go on to a complete answer and the success end."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "topic": "library defect",
+      "text": "Escalation loses a confirmation. After IT confirmed inside LateParts, the Head of People chose to move and then declined to give a date (`dateKept`): HeadDecision/Working re-enters and root.4.2.1/Order/order asks IT to order the laptop again, although shared/confirmed/IT.md exists. LateParts/Finish.skipIf reads only params.assetTag/deskNumber/contractRecord, fixed when HeadDecision was spawned; the laptop model and contract settled meanwhile are lost the same way. It contradicts expert answer i3 ('Confirmations already given stand') and the model's own departure ('keeping what they confirmed or settled'). Neither the reviewers nor any path saw it.",
+      "fix": "formalize3/writer/GUIDE.md, **spawn**: a spawn that a loop comes back to takes what is done from `shared[...]` in `skipIf` and `parameters`, never from the process's own parameters. formalize3/compiler/completeness.ts: report a re-enterable spawn whose `skipIf` reads only `params.*` while its child writes a shared file."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "topic": "model limit",
+      "text": "The Head of People's one decision is split over three processes (HeadDecision, LateParts, TeamPart) and two asks both named and sent as withdrawals (withdrawWorking = cancel, withdrawFinish = move), because 'An ask beside running work carries no fields' (departure 3). The new date is asked after the teams' forms have closed, while withdrawNewDate still says 'The teams keep working until you decide'.",
+      "fix": "formalize3/model.schema.json (`spawn` step) and compiler/chart.ts: allow a real `form` with `answers` beside a spawn (the engine already takes `asks` and `spawn` in one state); GUIDE.md: use it for a decision taken while work runs."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "topic": "primitives",
+      "text": "IT, Facilities and Payroll are one child type, TeamPart, that switches on `owner` (TeamPart/Whose). The expectations ask for three different children; Desk carries laptop and contract cells it never uses.",
+      "fix": "formalize3/model.schema.json `spawn`: a list of { process, parameters } for a fixed group of different children (now one `process` per spawn); GUIDE.md: different work means different child processes."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "topic": "primitives",
+      "text": "No agent state: the welcome email is a People Ops form (WriteEmail) plus a template (Compose), and MAPPING.md and the departures do not say why. The scenario calls it a natural agent state. The reading is defensible ('People Ops writes the welcome email').",
+      "fix": "formalize3/writer/GUIDE.md, **agent**: text composed from data the run already holds is an agent draft for a person to review, or the model gives the reason as an assumption."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "topic": "report",
+      "text": "Renamed events leave stale references and hide an unproven criterion. TeamPart/Register's outcome names `contractRegistered`, Rating's names `ratedWell`, and acceptance names Onboarding/FollowUp.followUpHeld: no event has these names in the chart. LateParts's criterion has provenBy 'none', how 'Finish sends no allFinished', yet RESULT.md says 'Acceptance criteria nothing proves: None'.",
+      "fix": "formalize3/compiler/chart.ts: apply the event-to-end rename to outcomes, criteria and `provenBy`. compiler/acceptance.ts:proofOf: resolve the model's own join event, and unprovenOf: list `unknown` as well as `none`."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "topic": "false positive",
+      "text": "check.sh stops before any path with 'RULE IMPURE TeamPart/Laptop/PlanRetry: a rule reads the clock' for `state.enteredAt`. That value is stored in the trigger record (packages/fsm.process/src/core/trigger-records.ts), so a replay reads the same time.",
+      "fix": ".claude/skills/fsm-process-from-description/scripts/cases.mjs: do not count `state.enteredAt` as a clock read, or make it a warning that does not stop the paths."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "topic": "phase",
+      "text": "validate --strict: 'warning D5 Onboarding Onboarding/Sending: shares 1 cells inside and 4 cross it'. The writer contested it as holding a loop.",
+      "fix": "formalize3/writer/GUIDE.md: merge a phase that mostly passes its parent's cells on with its neighbour (Sending with Welcome)."
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "scenario": "s1-purchase-request",
+  "iteration": "n2",
+  "scores": {
+    "C1": 3,
+    "C2": 3,
+    "C3": 3,
+    "C4": 3,
+    "C5": 2,
+    "C6": 3,
+    "C7": 3,
+    "C8": 3
+  },
+  "total": 23,
+  "C9": "n/a (no agent states)",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The writer's guide fixes where a declined form goes: 'an approver declining rejects (the reject's end)'. The first model followed it, so an approver leaving their own request to someone else, as the form told them to, killed it. That contradicts the owner's i2 ('Silence never approves, rejects or closes a request') and cost the only fix round (logs/review-1-bounds.json, high). Order still carries the rule: turning the form down ends an approved request as rejected (process.fsm.json:906), after both approvals on a large one (rerun: evaluator's path p-order-decline-large).",
+      "fix": "formalize3/writer/GUIDE.md (line 41, 'Every form has one answer with declined: true'): a decline is not a verdict. When the owner says silence decides nothing, or the form has an explicit reject, send the decline back to the same step; use the source's non-success end only when the source or the owner says a decline ends the work."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Three readers' findings that Order's decline ends an approved request with no reason were ranked medium, so they never reached the writer, although a Fix round was already running and the fix is one transition. The fault shipped as 'worth an issue'.",
+      "fix": "formalize3/compiler/review.ts:156 (sorted) and processes/ReviewPart/prompts/Sort.md: when a round goes to the writer anyway, send the medium findings too, or those two or more readers report on the same state."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Generated sample texts are the same for every form ('Comment 1' from the manager and from finance), so checks on them prove little. Fault put into a copy: finance's note removed from the Order message; 15 of 15 paths still pass, because finance-approved-sets looks for 'Comment 1' and the manager's note supplies it.",
+      "fix": "formalize3/compiler/routes.ts (sample, line 82, base text at line 106): put the step or role in the sample ('Finance comment 1'), so that a forms check names one source."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "The edit rounds change only `what` and `amount`, and nothing checks the pre-filled fields. Two more faults pass 15 of 15: Answer no longer saving an edited `why`, and Answer without its `defaults`. No generated path edits an amount across the 1000 euro limit either; the evaluator's own path (900 edited to 1100) goes to finance correctly.",
+      "fix": "formalize3/compiler/routes.ts: in a loop through a form with `defaults`, change every defaulted field in the first edit and check the defaults shown; add one path whose edit takes the other branch of a later decision that reads the edited cell."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Order's outcome says 'rejection says why it was not ordered', but on a decline it holds 'The requester, by turning the order down', which is no reason. Request's outcome ('what, why and amount hold the request') is false on its own `rejected` event.",
+      "fix": "formalize3/compiler/completeness.ts: check a leaf's outcome against every event it sends, the declined one included; or have GUIDE.md ask for outcomes true on every event."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "RESULT.md lists as 'Open, each worth an issue' two findings the Fix round had already resolved (the decline of Review and Finance), because the report joins the open findings of every round.",
+      "fix": "formalize3/compiler/review.ts:208 (reviewReport): mark an open finding whose state the writer changed later as 'state changed since, not read again', or have the last round close it."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "The model can address a form to a role only, so 'their manager', and the owner's rule that nobody approves their own request, are sentences in the messages. The departure is declared. The engine can name actors through ctx.form's `to` (src/definitions/requests.ts:335), but the model has no field for it.",
+      "fix": "formalize3/model.schema.json and compiler/chart.ts: an optional addressee on a form (named actors held in a cell, or 'not the person who answered <step>'), compiled to a handler that calls ctx.form with `to`."
+    }
+  ]
+}

@@ -1,0 +1,105 @@
+{
+  "round": 1,
+  "part": "results",
+  "fix": [
+    {
+      "severity": "critical",
+      "simple": true,
+      "where": "Followup/Collect",
+      "text": "`collected` and `collectedInLayers` require `size(outputs.setAside) > 0`, so a set in which every issue is open, unclaimed and unique is refused. After three rounds the run ends `workStopped`, unless the agent invents a set-aside entry that then appears in the report.",
+      "source": "Done when every issue sits in exactly one ordered lane, or is set aside with a stated reason.",
+      "fix": "Keep `has(outputs.setAside)` and drop the size condition on both events."
+    },
+    {
+      "severity": "critical",
+      "simple": true,
+      "where": "Lane/Issue/Work",
+      "text": "`handedBack` and `stuck` require `size(outputs.found) > 0`, so a lane that filed no new issue is refused. The issue is parked as \"Work stopped\" with the branch blocked and its green pull request never gated, or the lane names a filed issue that does not exist and the hand-off lists it.",
+      "source": "**Problems outside an issue's scope**, found by a lane or a reviewer, become new issues in the project's own tracker, after a duplicate check.",
+      "fix": "Accept an empty `found` on both events."
+    },
+    {
+      "severity": "critical",
+      "simple": true,
+      "where": "PullRequest/Gate/Judge",
+      "text": "All four events require non-empty `findings` and `filedNow`. A clean review, or any review with nothing outside scope, is refused until `JudgeStopped` leaves the pull request waiting on the human (version pull requests too), or the session invents findings or filed issues that go into the record and report.",
+      "source": "When the decision is merge, the lane posts the record, merges with `expectedHeadSha`, closes the issue and starts its next issue.",
+      "fix": "Accept an empty `filedNow` on all four events and empty `findings` on `mergeNow`."
+    },
+    {
+      "severity": "high",
+      "simple": false,
+      "where": "PullRequest/Gate",
+      "text": "`home` is never passed to Lane or PullRequest. The reviewer is told to follow REVIEWER-BRIEF.md, and the session to judge by docs/process/merging.md, but neither is told where they are (the checkout is the changed repository), so the gate runs without the brief, rubric or record format.",
+      "source": "Launch **one fresh reviewer** in the background with [REVIEWER-BRIEF.md](REVIEWER-BRIEF.md).",
+      "fix": "Pass `home` through Lane and Release into PullRequest, and list it as an input of Review and Judge."
+    },
+    {
+      "severity": "medium",
+      "simple": true,
+      "where": "Lane/Issue/WorkStopped",
+      "text": "WorkStopped and AssessStopped park the issue with `pr: \"\"` even when `openPr` names a pull request left open (from a stuck visit), so the comment and table say there is none. They also set `blocked` when nothing is open, and BranchName then tells the human that an open pull request blocks the branch.",
+      "source": "If no pull request is open, the lane goes on to its next issue; if one is open, the blocked-branch rule applies.",
+      "fix": "Carry `vars.openPr` into `pr`, and have the step say to check for an open pull request; set `blocked` only when one is open or cannot be ruled out, and word BranchName's step accordingly."
+    },
+    {
+      "severity": "low",
+      "simple": true,
+      "where": "Followup/HandOff/Status",
+      "text": "\"Gate findings fixed before merging\" lists `fixed` from every pull request, including those that ended `waiting` or `cleared`. The report then presents fixes on unmerged pull requests as merged work.",
+      "source": "the gate findings that were fixed before merging;",
+      "fix": "List under that heading only pulls with status `merged`, or label the others as not merged."
+    },
+    {
+      "severity": "low",
+      "simple": true,
+      "where": "PullRequest/PostWaitingStopped",
+      "text": "When PostWaiting gives no result, and likewise in SettleFailedLanesStopped and SettleFailedReleasesStopped, the step does not say that the Waiting on human comment may be missing. The report reads as if the issue or pull request carries it.",
+      "source": "or left open with `Waiting on human` on its issue",
+      "fix": "Append \"(no comment could be posted)\" to the step, as ParkStopped and TellHumanStopped do."
+    },
+    {
+      "severity": "low",
+      "simple": true,
+      "where": "PullRequest/Gate/Judge",
+      "text": "A later review pass covers only the fix diff, and Judge is not told to keep the earlier rows when it rewrites verdict.md. The record posted at merge can then lack the critical finding and fix from the earlier pass.",
+      "source": "with the earlier records attached",
+      "fix": "Tell Judge to keep every earlier record row in verdict.md and add the new ones."
+    }
+  ],
+  "open": [
+    {
+      "severity": "medium",
+      "simple": false,
+      "where": "PullRequest/Merge",
+      "text": "When LaneMerge gives no result after actually merging (likewise GateChildFailed after a merge), nothing reads GitHub. The issue is recorded as waiting with its pull request \"open\", it does not count for `anyMerged`, and if it was the repository's only merge the release is reported as nothing to release.",
+      "source": "Yes. Once no more of its issues can move, what has merged is released through the version pull request",
+      "fix": "On these stopped routes, check on GitHub whether the pull request merged, and record a merged one as merged."
+    },
+    {
+      "severity": "medium",
+      "simple": false,
+      "where": "PullRequest/Gate/Fix",
+      "text": "Fix is told to file CI flakes in the project's tracker but has no output for the issues filed, and Refresh has neither. An issue filed there is missing from the report, the Progress comment and the handoff note.",
+      "source": "every issue filed along the way;",
+      "fix": "Give Fix and Refresh a list of issues filed and add it to the pull request's `filed`."
+    },
+    {
+      "severity": "medium",
+      "simple": false,
+      "where": "Followup/HandOff/HasRoot",
+      "text": "With a list of references (`listOnly`) the run goes straight to Report and never considers a handoff note. What the issues cannot hold, such as a branch name or set-aside items, is then left in no committed note.",
+      "source": "Write a handoff note in its subject's `handoffs/` folder only when the issues can't hold what is left",
+      "fix": "Run DraftNote and commit the note on the `listOnly` route too, skipping only the root-ticket comments and label."
+    },
+    {
+      "severity": "low",
+      "simple": false,
+      "where": "PullRequest/Merge/Landing",
+      "text": "On `held` (a version pull request with a brand-new package) the run ends `cleared` without posting verdict.md anywhere. Whoever merges it after the first publish finds no gate record.",
+      "source": "Run the gate on it like any other pull request.",
+      "fix": "Post the record on the pull request before ending `cleared`."
+    }
+  ],
+  "unfounded": []
+}

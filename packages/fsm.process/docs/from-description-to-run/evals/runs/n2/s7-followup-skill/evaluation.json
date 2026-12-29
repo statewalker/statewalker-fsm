@@ -1,0 +1,72 @@
+{
+  "scenario": "s7-followup-skill",
+  "iteration": "n2",
+  "scores": {
+    "C1": 3,
+    "C2": 2,
+    "C3": 2,
+    "C4": 2,
+    "C5": 2,
+    "C6": 3,
+    "C7": 3,
+    "C8": 1
+  },
+  "total": 18,
+  "C9": "fail",
+  "findings": [
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "When one lane fails, the running lanes beside it are cancelled and their results lost. Reproduced: one of two lanes made to fail; inspect shows `root.1: - (cancelled, Lane)`, `root.1.2: - (cancelled, PullRequest)`, `root.2: - (failed, Lane)`. The owner had answered \"Let the other lanes run to completion\". The model's departures leave this to \"the engine's join\", which does not do it, and nothing warned the writer.",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/compiler/chart.ts (the join's rules) and model.schema.json (spawn): compile a child's failure to a domain end of the child that the join counts, as reference/children.md rule 7 says. Until then, have compiler/completeness.ts (the `child-failure` question) and writer/GUIDE.md (the **spawn** paragraph) say that `childFailed` cancels the other children."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The generated paths miss combinations of ordinary cases, though 83 paths exist. None has a root ticket and something waiting, so `AnyWaiting:someWaiting`, `Flag` and the source's `ready-for-human` label never run. None has two lanes that both work an issue, and none has a failing child. By hand the first two work; the third shows the fault above. logs/data.txt says so itself: \"no generated path sends someWaiting (a path made for it stops ...)\".",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/compiler/routes.ts and compiler/artifacts.ts: when a branch cannot be reached with the default example, search with the other values an earlier step may return (a real rootTicket, two lanes in one layer), and make a child fail through a stand-in. Drop near-twin paths (`-elsewhere` / `-waiting-on-human`) to pay for them."
+    },
+    {
+      "target": "skill",
+      "severity": "high",
+      "text": "The fake GitHub does not follow the branch a real agent chooses, which is the main cause of the C9 failure. It ties pull request #51 to `followup/session`; the real `Prepare` named `claude/followup-planning-40`, so `gh pr view 51` returned `headRefOid: \"\"`. The real reviewer rated that high (\"GitHub does not confirm that #51 is at the reviewed head\"), `Fix` could not repair it from the code and sent `cannotFix`, and the issue ended waiting on the human. The fake has no `gh pr edit` or `gh api`, and answers `gh run list` only when the repository is named in the call; `pr create` returns #51 for every pull request of the repository.",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/compiler/completeness.ts: a finding when a fake's pull request shows a fixed branch while the branch name is an agent's choice. packages/fsm.process/docs/from-description-to-run/formalize3/compiler/artifacts.ts (the fake CLI) and writer/GUIDE.md (the `fake` paragraph): let `pr create` keep its `--head` and give each call its own number, and let `pr view` show that branch and its head."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "`Lane/BranchName` refuses only the current branch (`trim(forms.branchName.value.branch) != vars.branch`). After A and then B are blocked, the human can answer A, and Work restarts A over its open pull request, which the source forbids. The review found it, and the run still ended `formalized`.",
+      "fix": "In model.json: keep the list of the lane's blocked branches, carry it into the resumed pass, and refuse any name in it. In packages/fsm.process/docs/from-description-to-run/formalize3/processes/Formalize3 (Weigh): send medium findings that break a \"never\" of the source back to the writer in the last round too."
+    },
+    {
+      "target": "skill",
+      "severity": "medium",
+      "text": "Stand-in data that does not fit its branch weakens the checks: `release-publish-not-served-elsewhere` pins \"Publish the first version of @acme/token by hand\", the text for a first publish, and both issues of a lane come back as `acme/core#51`.",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/compiler/artifacts.ts: give each outcome its own sample text, and each item of a list its own pull request, so that a wrong cause or a mixed-up pull request fails a path."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "With a list of references the run skips `DraftNote`, so no handoff note is written even when the issues cannot hold what is left.",
+      "fix": "In model.json: route `HasRoot:listOnly` through DraftNote, skipping only the root ticket's comment, link and label."
+    },
+    {
+      "target": "skill",
+      "severity": "low",
+      "text": "About 40 decision events are described by their mechanism (\"The decision read ...\"), and `PostNote.notePosted` joins two facts.",
+      "fix": "packages/fsm.process/docs/from-description-to-run/formalize3/writer/GUIDE.md and compiler/completeness.ts: a finding for a branch description that starts with \"The decision read\"; name the fact (\"Nothing waits on the human.\")."
+    },
+    {
+      "target": "engine",
+      "severity": "medium",
+      "text": "A path that ends on a form's 15 minute deadline can never pass the stock check.sh: it is reported as `NOT ENDED ... the path has no answer left for it`, which reads like a fault in the path. Only Formalize3's own short.ts shows that it passes.",
+      "fix": ".claude/skills/fsm-process-from-description/scripts/check.sh: when the open form's state has a timer longer than CHECK_LIMIT, say \"waits on its 15m deadline\", or run it with shortened timers as short.ts does."
+    },
+    {
+      "target": "scenario",
+      "severity": "low",
+      "text": "expectations.md asks that a child failing is routed, but not what should happen to the other lanes, so a session that cancels them could pass.",
+      "fix": "scenarios/s7-followup-skill/expectations.md: add that one lane failing does not stop the others."
+    }
+  ]
+}

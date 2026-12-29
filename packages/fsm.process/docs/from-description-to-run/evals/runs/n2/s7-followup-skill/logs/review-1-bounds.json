@@ -1,0 +1,73 @@
+{
+  "round": 1,
+  "part": "bounds",
+  "fix": [
+    {
+      "severity": "critical",
+      "simple": true,
+      "where": "Followup/Collect",
+      "text": "`collected` and `collectedInLayers` require `size(outputs.setAside) > 0`. When every named issue is open, unclaimed and not a duplicate, which is the usual case, a truthful answer is refused until the rounds run out. The run then ends `workStopped` with no lane started, unless the agent invents a set-aside issue.",
+      "source": "Done when every issue sits in exactly one ordered lane, or is set aside with a stated reason.",
+      "fix": "Drop `size(outputs.setAside) > 0` from both conditions and keep `has(outputs.setAside)`, so an empty list is accepted."
+    },
+    {
+      "severity": "critical",
+      "simple": true,
+      "where": "Lane/Issue/Work",
+      "text": "`handedBack` and `stuck` require `size(outputs.found) > 0`, so a lane must have filed at least one out-of-scope issue for every issue it works. A normal fix with green CI and nothing filed is refused, goes to WorkStopped, and the issue is parked as Waiting on human with the branch marked blocked, unless the agent invents or files a needless issue.",
+      "source": "**Problems outside an issue's scope**, found by a lane or a reviewer, become new issues in the project's own tracker, after a duplicate check.",
+      "fix": "Drop `size(outputs.found) > 0` from both events, so an empty list is accepted."
+    },
+    {
+      "severity": "critical",
+      "simple": true,
+      "where": "PullRequest/Gate/Judge",
+      "text": "All four verdicts require `size(outputs.filedNow) > 0` and `size(outputs.findings) > 0`. A review with nothing outside the pull request's scope, or with no finding at all, cannot be given `mergeNow`, so Judge exhausts its rounds and the clean pull request is left open Waiting on human. That also blocks its lane's branch, or holds up the release.",
+      "source": "When the decision is merge, the lane posts the record, merges with `expectedHeadSha`, closes the issue and starts its next issue.",
+      "fix": "Accept an empty `filedNow` in all four events, and an empty `findings` for `mergeNow`."
+    },
+    {
+      "severity": "low",
+      "simple": true,
+      "where": "PullRequest/Gate/Fix and PullRequest/Merge/Refresh",
+      "text": "Fix and Refresh run in the shared container beside other lanes and reviewers but get neither the lane brief nor the rules on own ports and on stopping only their own processes. Refresh also has no flake rules, so it may kill a neighbour's process by name, collide on a port, or push an empty commit to re-trigger CI.",
+      "source": "stop only processes you started yourself, never by name;",
+      "fix": "Add the port and process rules to Fix.md and Refresh.md, and the flake rules to Refresh.md."
+    },
+    {
+      "severity": "low",
+      "simple": true,
+      "where": "Followup/Collect and Followup/Release/NextLayer",
+      "text": "`laneOrder` keeps the order the agent returned, no check requires it to be sorted by layer, and NextLayer takes the layer of the first unreleased entry rather than the lowest. If Collect lists a higher-layer repository first, it is released before the lower one, and its `missingLower` is read before the lower release exists.",
+      "source": "so lower layers merge and release first",
+      "fix": "Have NextLayer pick the minimum layer among unreleased repositories, or have Collect's check require the lanes in ascending layer order."
+    }
+  ],
+  "open": [
+    {
+      "severity": "medium",
+      "simple": false,
+      "where": "Lane/BranchName",
+      "text": "The question expires after 4 hours, whatever the other lanes are doing. If they are still working, BranchNameLate parks all remaining issues early, and a name the human gives afterwards, still before the hand-off, can no longer be used.",
+      "source": "If there is still no name when everything else is finished, the three issues end Waiting on human, with the branch name as the step needed, and the run goes to hand-off.",
+      "fix": "Keep the question open until all other work of the run is finished, and only then park the remaining issues, instead of using a fixed 4h deadline."
+    },
+    {
+      "severity": "medium",
+      "simple": false,
+      "where": "Followup/HandOff/HasRoot",
+      "text": "When the human gave a list, `listOnly` goes straight to Report, and DraftNote exists only inside Ticket. No handoff note is then written or committed, even when the issues cannot hold what is left.",
+      "source": "Write a handoff note in its subject's `handoffs/` folder only when the issues can't hold what is left",
+      "fix": "Run DraftNote and commit its note on the list-only route too, skipping only the root ticket's checkpoint, link and flag."
+    },
+    {
+      "severity": "low",
+      "simple": false,
+      "where": "Lane/BranchName",
+      "text": "`branchNamed` only rejects the current branch name. After a second blocking in one lane, the human can give the first blocked branch again, and Work then restarts it from origin/main and force-pushes over its still open pull request.",
+      "source": "never restart the branch over an open pull request",
+      "fix": "Keep the list of blocked branch names of the lane and refuse any of them."
+    }
+  ],
+  "unfounded": []
+}
