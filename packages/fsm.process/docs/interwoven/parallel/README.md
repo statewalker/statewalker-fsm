@@ -4,11 +4,23 @@ Can our engine (`packages/fsm.process`) run interwoven processes as one parent r
 
 Words. **Run**: one started process of the engine. **Child**: a process that another process of the same run started. **Shared fact**: a value in a run's shared data. **Trigger**: a small function that watches data and says which event follows. **Host**: the program around the engine. **Strict**: scored by the key as it stands; *both readings*: also right where the text can be read in two ways.
 
+**All scores below were made with two of the engine's settings changed, unless it says otherwise: unloading off (`hotSet: false`) and the limits on children raised.**
+
 ## The answer
 
-**Yes, by the rule written down before the first score (`MEASURES.md`), with one condition: unloading must be switched off (`hotSet: false`).** With the engine's default setting and a slow store, a fault in the engine loses orders. It is on `main` too. Two lines seem to mend it (see "The engine fault").
+By the rule written down before the first score (`MEASURES.md`), given for each setting:
 
-- The checkout is right in 199 of 199 generated cases, the general assembly in 200 of 200, on the real engine.
+| settings of the engine | answer | checkout, assembly right (strict) | a slow store |
+| --- | --- | --- | --- |
+| **its own defaults** | **no** | 199 of 199, **2 of 200** | loses orders |
+| limits raised, unloading on | **no, do not use it** (by the letter of the rule: mixed) | 199 of 199, 200 of 200 | **loses orders** in 11 to 14 of 14 rounds |
+| **limits raised, `hotSet: false`** | **yes** | 199 of 199, 200 of 200 | nothing lost in 80 rounds |
+
+- The 2 of 200 is no fault but a limit: by default 16 children run at once, the others wait for a place. In this form most children wait for something, so the places stay taken. The checkout's cases are too small to reach it.
+- The lost orders are a fault in the engine, on `main` too. Two lines seem to mend it (part 3).
+
+With the third setting:
+
 - No scenes, no journal, no messages. The host is the same for both processes, 93 lines of code, and knows no word of either.
 - In no try did two processes end in disagreement: not in races, not after hard stops, not with children that came late.
 - "Two days before the meeting" and "every day while closing" can be said in a trigger. The earlier report was wrong to call this impossible.
@@ -103,7 +115,7 @@ The engine unloads children that wait (`hotSet`, on by default). **If a child is
 1. **Guess when an event is dealt with.** The engine has no word for it. The host asks twice whether the history has settled and counts calls and writes under way.
 2. **Try calls again.** Recorded jobs have no second try. The host waits 10, 20, 40 seconds.
 3. **Throw away a run whose start was cut short.** After a stop at write 2 to 20 of a start, the run can neither be opened nor started again: "has no commits", and "run id is taken" (`checks/cut-start.mjs`, on `main` too). The host takes a new id.
-4. **Raise two limits.** By default only 16 children run at once.
+4. **Raise two limits.** By default only 16 children run at once; the assembly then gets 2 of 200.
 5. **Switch unloading off** (part 3).
 
 ## 5. What the engine still lacks
