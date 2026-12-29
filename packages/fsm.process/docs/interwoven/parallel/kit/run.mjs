@@ -62,7 +62,7 @@ if (process.argv[1] === import.meta.filename) {
           const got = [];
           c.on("message", (r) => got.push(r));
           c.on("exit", (code) => {
-            if (code) return fail(new Error(`part ${a} ended with ${code}`));
+            if (code !== 0) return fail(new Error(`part ${a} ended with ${code}`)); // null: killed
             got.push({ part: a, done: true });
             rows.push(...got);
             appendFileSync(log, got.map((r) => `${JSON.stringify(r)}\n`).join(""));

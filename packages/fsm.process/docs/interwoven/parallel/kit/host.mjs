@@ -57,27 +57,29 @@ export const runtime = (bundles, root, files = new MemFilesApi()) => async (env)
       quiet = busy === retries.length ? quiet + 1 : 0; // the calls left only wait for their next try
     }
   }
+  /** Started, or opened again after a stop (which may stop once more: so it is part of the next piece of work). */
+  async function up() {
+    if (life && !life.over) return;
+    const again = !!life;
+    open();
+    run = again ? await history.resume("run") : await engine.start({ process: hash, actor, runId: "run" });
+  }
   return {
     async handle(event) {
-      if (!run) {
-        open();
-        run = await engine.start({ process: hash, actor, runId: "run" });
-      }
+      await up();
       clock.set(env.now());
       await run.sendEvent({ type: "event", payload: event }, { actor });
       await rest();
     },
     async tick() {
+      await up();
       clock.set(env.now());
       for (const r of retries.splice(0)) r.at <= env.now() ? r.go() : retries.push(r);
       await rest();
     },
-    wake: () => Math.min(clock?.alarm ?? Infinity, ...(retries ?? []).map((r) => r.at)),
+    wake: () => (life?.over ? env.now() : Math.min(clock?.alarm ?? Infinity, ...(retries ?? []).map((r) => r.at))),
     async restart() {
       life.over = true;
-      open();
-      run = await history.resume("run");
-      await rest();
     },
     dump: () => run?.snapshot().map((i) => `${i.instance} ${i.process} ${i.status} ${i.machine.path.join("/")} ${JSON.stringify(i.variables)}`),
     get run() { return run; },
