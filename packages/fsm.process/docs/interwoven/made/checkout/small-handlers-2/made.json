@@ -1,0 +1,13 @@
+{
+ "usd": 0.34,
+ "sec": 651,
+ "lines": 464,
+ "steps": {
+  "write": {
+   "usd": 0.33981403,
+   "sec": 651,
+   "turns": 22,
+   "says": "`handlers.mjs` is written. I ran only the two given examples, and both match the spec. After that the shell was denied, so I could not run my own scenarios. I wrote them as files, but they have not been run.\n\n**Verified by running `node try.mjs`:**\n- `examples/1.json`: basket, registration, link click, payment, order, courier booked, collected, delivered. No problems reported.\n- `examples/2.json`: registration before the basket, sign-in, a rejected payment followed by a second request, cancel with a slow confirmation that is refunded with `money-back`, and the `payments.request` stop fault. No problems reported.\n\n**Written, not run:** `examples/3.json` to `12.json`. They cover duplicate and out-of-order events, goods short and then changed, three rejections, late money after giving up, the 4-day stop, closing the account, basket expiry, a shared basket, returns after 14 days, an undeliverable parcel, cancel after collection, and busy/lost/stop faults. I fixed one mistake in `3.json` where a courier event arrived before the booking.\n\n**How it works:** each event records what it says, then a \"drive\" step reads the stored basket state and does the next due step. Every outside call has a key, and each call goes before the write that depends on it. So a stop or a repeated event picks up where it left off. Timers only ask for a basket to be driven again.\n\n**Judgment calls you may want to change:**\n- **Repeated registration:** every `customer.registered` for an unconfirmed address sends a new link, as the spec says. A duplicate report of the same registration therefore sends two mails.\n- **Goods short:** a new hold attempt is made only if the basket changed since the short. Pressing \"Order\" again on an unchanged basket does nothing, so the same `goods-short` mail is not repeated.\n- **Basket expiry:** applies only to open baskets. Once goods are held, the payment timers decide, so the 4-day give-up still runs.\n- **Amount:** `price × qty` per line.\n- **Out-of-order basket changes:** the last one received wins. The events carry no order, so nothing better is possible.\n- **Dropped order:** final for the basket. Late money can still revive it through the rehold path.\n- **Account closing:** waits for held, paid (booked, not yet delivered), shipped, and delivered-within-14-days orders.\n- **Sign-in and ordering with an address:** treated as proof the address is confirmed.\n- **Refund refused:** throws, so the host retries with a new key.\n\nTo finish verification, allow Bash again and run `node try.mjs examples/N.json --dump` for N = 3 to 12."
+  }
+ }
+}

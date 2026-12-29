@@ -1,0 +1,121 @@
+[
+ {
+  "by": "roles",
+  "grave": true,
+  "source": "We make the document `result` and tell the hall `result`.",
+  "course": "A vote closes with a quorum. `documents.make` is called with the key `result:<motion>`, then `hall.tell` with the very same key. A second call with a known key does nothing and returns the first answer, so the hall is never told the result. This happens for every decided motion, passed or rejected.",
+  "place": "scenes.mjs, CloseVote: the two calls keyed `result:${t.id}`"
+ },
+ {
+  "by": "roles",
+  "grave": true,
+  "source": "When the minutes are signed they get `your-task`. … If the chair has not signed 14 days after the last time we asked, we ask once more (`sign-minutes`), and so on.",
+  "course": "A motion passes at the first meeting and another is left undecided. The chair has not signed the first minutes when the second meeting closes, 14 days later or more. ChairCloses replaces the single `minutes` storyline with the second meeting's minutes and results. The first minutes are never asked for again or sent. When the chair signs, only the second meeting's results are looked at, so the first meeting's task stays `waiting` for ever. The responsible person never gets `your-task` and is never chased.",
+  "place": "play.json, storyline `minutes` (one for both meetings); scenes.mjs, ChairCloses (overwrites the `minutes` keeps) and SignMinutes (loops over `m.results` only)"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "We must have it 48 hours before the meeting; a later one is refused. … The giver gets `proxy-accepted` or `proxy-refused`.",
+  "course": "A proxy arrives just before the 48-hour limit. `proxy-accepted` is sent, but the answer is lost or the machine stops before the scene is kept. The scene is replayed after the limit, decides \"too late\", and sends `proxy-refused` under a different key. The giver gets both messages and the proxy is not recorded, although they were told it was accepted.",
+  "place": "scenes.mjs, ProxyGiven: `now() > next - 48 * HOUR` is re-evaluated on replay, after the acceptance may already have gone out"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "After the invitation the maker may still change the text of a motion as long as the members have it 14 days before: until 15 days before the meeting. We then make the document `agenda` anew and send `agenda-changed` to all members.",
+  "course": "A change arrives just before the limit. The new agenda is made and `agenda-changed` reaches some members, then `mail.send` is busy. The retry runs after the limit and takes the refusal branch. The maker gets `change-too-late`, the remaining members get nothing, and the new text and agenda are not kept, although some members were told the agenda changed.",
+  "place": "scenes.mjs, MotionChanged: `now() <= on.gathering.date - 15 * DAY` is re-evaluated on replay, part way through `sendAll`"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "Nobody gets the same message twice for the same reason.",
+  "course": "A gives a proxy to B, who already holds two: A gets `proxy-refused`. The same `proxy.given` is reported again after the 48-hour limit, or after the meeting has opened. The reason is now \"too late\", which makes a new key, so A gets a second `proxy-refused` for the same proxy.",
+  "place": "scenes.mjs, ProxyGiven: the send reason `${to}:${why}:${serial}`"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "Later changes are refused with `change-too-late`.",
+  "course": "A motion is passed or rejected at the first meeting (or has passed by the time the second is over). Its maker then sends a new text. The `noMotion` outcome takes it and nothing is sent, so the maker never gets `change-too-late`.",
+  "place": "play.json, MotionChanged outcome `noMotion` (covers `passed`, `rejected`); scenes.mjs, MotionChanged: `if (may.includes(\"noMotion\")) return`"
+ },
+ {
+  "by": "storylines",
+  "grave": true,
+  "source": "\"When the minutes are signed they get `your-task`.\" / \"If the chair has not signed 14 days after the last time we asked, we ask once more\" / \"Once signed, they are fixed, and we send `minutes` to all members.\"",
+  "course": "The first meeting passes motion t1 and leaves t2 undecided. The chair has not signed the first minutes when the second meeting, about 14 days later, is closed. ChairCloses overwrites the single minutes storyline with meeting 2 (version, results, document, askAt). The first minutes are never asked for again or sent. SignMinutes walks only meeting 2's `results`, so t1's task stays `waiting` for ever: no `your-task`, no 60-day clock, no `task-overdue`. Since `minutes.signed` can only mean the later minutes, their signing has to take over what is still pending from the first, at least the waiting tasks.",
+  "place": "scenes.mjs ChairCloses (keeps.minutes) and SignMinutes (loop over m.results); play.json storyline `minutes` (one instance, `draft` from unsigned)"
+ },
+ {
+  "by": "storylines",
+  "grave": true,
+  "source": "\"A proxy can be taken back until the meeting opens.\" / \"proxies that were given stay good unless taken back … [the second meeting:] Everything else is the same\"",
+  "course": "m1 has given m2 a proxy. While the first meeting is open (state open/first, two weeks before the second opens), m1 takes it back. The outcome is `tooLate` and nothing is kept. At the close the proxy stays standing (or wakes). At the second meeting m2 counts and casts m1's vote although m1 took it back.",
+  "place": "play.json scene ProxyTakenBack, outcome `tooLate` (gathering `open` includes open/first); scenes.mjs ProxyTakenBack"
+ },
+ {
+  "by": "storylines",
+  "grave": true,
+  "source": "\"the giver gets `proxy-void` and may give a new one, if there is still time\" / \"new ones may come until 48 hours before it\" (the second meeting)",
+  "course": "During the first meeting m2, who holds m1's proxy, leaves the company. m1 gets `proxy-void` and at once gives a new proxy to m3, about 14 days before the second meeting. The gathering is open/first, so `accepted` does not fit and m1 gets `proxy-refused` (\"too late\"). If the motions are adjourned, m1 has no proxy at the second meeting although there was ample time.",
+  "place": "play.json scene ProxyGiven, outcome `accepted` (when gathering lacks open/first); scenes.mjs ProxyGiven (`why` = \"too late\")"
+ },
+ {
+  "by": "storylines",
+  "grave": true,
+  "source": "\"Everything else is the same: … the motions may be withdrawn and taken over until it opens.\"",
+  "course": "While the first meeting is open, the maker of an undecided motion t1 (no quorum, or not yet voted) withdraws it, well before the second meeting opens. The outcome is `tooLate` and the withdrawal is dropped. At the close t1 is still `standing`, is listed in `second-invitation`, and can be voted and passed at the second meeting. No `motion-withdrawn` is ever sent and no supporter gets to decide whether to take it over.",
+  "place": "play.json scene MotionWithdrawn, outcome `tooLate` (gathering `open`); scenes.mjs MotionWithdrawn"
+ },
+ {
+  "by": "storylines",
+  "grave": false,
+  "source": "\"A motion whose maker leaves us is treated as withdrawn at that moment\" / \"the motions may be withdrawn and taken over until [the second meeting] opens\"",
+  "course": "The maker of undecided motion t1 leaves while the first meeting is open. `diesInMeeting` moves t1 straight to `dead`. A supporter cannot take it over before the second meeting opens, and it is missing from `second-invitation`.",
+  "place": "play.json scene MakerLeaves, outcome `diesInMeeting` (gathering `open` includes open/first)"
+ },
+ {
+  "by": "limits",
+  "grave": true,
+  "source": "\"proxies that were given stay good unless taken back\"; \"A proxy can be taken back until the meeting opens.\"",
+  "course": "A has given B a proxy. While the first meeting is open, A sends proxy.takenBack. The outcome is tooLate and nothing is kept. The meeting closes with a motion undecided. The second meeting has not opened, but A's proxy still stands: B casts A's vote there and A counts towards attendance, although A took it back in time for that meeting.",
+  "place": "play.json ProxyTakenBack outcome tooLate (gathering \"open\" includes open/first); scenes.mjs ProxyTakenBack"
+ },
+ {
+  "by": "limits",
+  "grave": true,
+  "source": "\"the motions may be withdrawn and taken over until it opens\" (second meeting); \"motions are left that were not decided (and not withdrawn)\"",
+  "course": "While the first meeting is open, the maker withdraws a motion that is then not decided there (no quorum, or never put to the vote). The outcome is tooLate and the withdrawal is forgotten. At the close the motion is still standing, goes into second-invitation and can be passed at the second meeting. No motion-withdrawn is sent and no supporter is offered the takeover, although the withdrawal came before the second meeting opened.",
+  "place": "play.json MotionWithdrawn outcome tooLate (gathering \"open\"); scenes.mjs MotionWithdrawn; ChairCloses `left`"
+ },
+ {
+  "by": "limits",
+  "grave": false,
+  "source": "\"new ones may come until 48 hours before it\"",
+  "course": "While the first meeting is open (for example A sees there is no quorum and will miss the second meeting), A gives B a proxy, about 14 days before the second meeting. It is answered with proxy-refused (\"too late\"), so it does not stand for the second meeting.",
+  "place": "play.json ProxyGiven outcome accepted (no open/first); scenes.mjs ProxyGiven `why`"
+ },
+ {
+  "by": "limits",
+  "grave": false,
+  "source": "\"The giver gets `proxy-accepted` or `proxy-refused`.\"; \"Nobody gets the same message twice for the same reason.\"",
+  "course": "A gives B a proxy 24 hours before the first meeting and gets proxy-refused (too late). The meeting is adjourned. 24 hours before the second meeting A gives B a proxy again. It is refused, but the key `proxy-refused:A:B:too late:0` is the same as before (a refusal does not raise the serial), so A is told nothing about this second, different lateness. The same silence follows any later new refusal to the same holder for the same text of reason.",
+  "place": "scenes.mjs ProxyGiven, the send of proxy-refused with reason `${to}:${why}:${serial}`"
+ },
+ {
+  "by": "limits",
+  "grave": false,
+  "source": "\"At the opening: we tell the hall `no-quorum`, and the vote does not take place.\"; \"The chair may try again later the same day\"",
+  "course": "The chair opens a vote without quorum and the hall is told. Later the chair tries again and the same members are present (nobody new, or some went out and came back). The attempt number was not saved and the count and names are unchanged, so the key repeats. The vote does not take place and the hall is told nothing.",
+  "place": "scenes.mjs OpenVote, key `no-quorum:open:...` (outcome noQuorum keeps no attempt)"
+ },
+ {
+  "by": "limits",
+  "grave": false,
+  "source": "\"A vote is refused, and we tell the hall `ballot-refused`, if the one who casts it is not in the room, ... or if no vote on this motion is open.\"",
+  "course": "During try 1, m2 casts while out of the room and the hall is told ballot-refused. The vote closes without quorum. m2 sends the same ballot again while no vote is open. It is refused for a new reason, but the attempt number, caster, member and choice are the same, so the key repeats and the hall is not told.",
+  "place": "scenes.mjs CastBallot `refuse` key"
+ }
+]

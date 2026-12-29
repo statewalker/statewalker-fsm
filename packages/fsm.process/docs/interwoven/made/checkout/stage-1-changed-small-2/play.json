@@ -1,0 +1,381 @@
+{
+  "process": "Halm & Weir: selling a lamp",
+  "goal": "A customer who wants lamps gets them and pays once; who does not get them keeps or gets back their money, and no goods stay held for nothing.",
+  "roles": [
+    { "id": "customer", "kind": "person", "goal": "To get the lamps, or to get out cleanly.", "behaviour": "Fills baskets without saying who they are, presses Order, registers, clicks links from any device, signs in, pays, cancels until collection, returns within 14 days, asks to close the account. Never expected to press Order again only because they had to register or sign in first." },
+    { "id": "shop", "kind": "system", "goal": "Sell lamps without owing anybody goods or money.", "behaviour": "Ottilie's rules: holds goods before asking for money, asks up to three times within four days, gives up, revives or refunds late money. Never sends a lamp without money, takes money twice, refunds twice, repeats a mail about the same thing, or mails after account-closed." },
+    { "id": "website", "kind": "system", "goal": "Report what customers do.", "behaviour": "Looks after passwords, lets nobody sign in unconfirmed, hands out a new basket once one is closed or thrown away. May report late, twice or out of order." },
+    { "id": "payments", "kind": "system", "goal": "Collect the money.", "behaviour": "Talks to the customer itself and sends authorised, confirmed or rejected, perhaps twice, days late, out of order. Confirmed is always true and final. Refuses to stop a confirmed request. A confirmation may still come after a stop it accepted." },
+    { "id": "warehouse", "kind": "system", "goal": "Keep and hand out goods.", "behaviour": "Holds all of a basket or says what is short; frees holds; reports goods that came back." },
+    { "id": "courier", "kind": "system", "goal": "Carry parcels.", "behaviour": "Reports collected, delivered or undeliverable, perhaps twice, late or out of order. Refuses to be called back once it has collected. Brings an undeliverable parcel back by itself." }
+  ],
+  "storylines": {
+    "account": {
+      "about": "One person, known by their mail address.",
+      "key": "the mail address",
+      "states": {
+        "unconfirmed": "registered; the address is not proven",
+        "confirmed": "the address is proven",
+        "confirmed/here": "an ordinary customer",
+        "confirmed/leaving": "asked to close; waits until nothing of theirs is open",
+        "closed": "erased; may register again like anybody new"
+      },
+      "rests": ["unconfirmed", "confirmed/here", "closed"],
+      "keeps": { "name": "string", "token": "string: the only live link", "linkUntil": "number: ms, until when the link confirms", "heard": "list: a fingerprint and time of each registration of the last day, to tell a repeat; kept through closing, holds no name","toldAt": "number: ms, when already-registered was last mailed", "closures": "number: times this address was closed" },
+      "moves": {
+        "register": { "from": ["-", "unconfirmed", "closed"], "to": "unconfirmed" },
+        "renew": { "from": ["unconfirmed"], "to": "unconfirmed" },
+        "confirm": { "from": ["unconfirmed"], "to": "confirmed/here" },
+        "prove": { "from": ["-", "unconfirmed"], "to": "confirmed/here" },
+        "askClose": { "from": ["-", "unconfirmed", "confirmed/here"], "to": "confirmed/leaving" },
+        "stay": { "from": ["confirmed/leaving"], "to": "confirmed/here" },
+        "close": { "from": ["confirmed/leaving"], "to": "closed" }
+      },
+      "clocks": [{ "in": ["confirmed/leaving"], "after": "1 day", "every": "1 day", "cue": "account.review" }]
+    },
+    "basket": {
+      "about": "One basket of the website, and whose it is.",
+      "key": "the basket's id",
+      "states": {
+        "open": "can be changed; thrown away three days after the last change or Order",
+        "closed": "its goods were held; later changes do not count",
+        "thrown": "thrown away; nothing about it is of interest"
+      },
+      "rests": ["closed", "thrown"],
+      "keeps": { "items": "list of {sku, qty, price}: empty until a change is heard", "owner": "string or null: the first address that registered (unconfirmed) or signed in with it", "touchedAt": "number: ms, last change or Order" },
+      "moves": {
+        "touch": { "from": ["-", "open"], "to": "open" },
+        "meet": { "from": ["-"], "to": "open" },
+        "close": { "from": ["open"], "to": "closed" },
+        "throw": { "from": ["open"], "to": "thrown" }
+      },
+      "clocks": [{ "in": ["open"], "at": "touchedAt", "plus": "3 days", "every": "1 day", "cue": "basket.expired" }]
+    },
+    "order": {
+      "about": "The customer's wish to buy one basket, until it is bought, cancelled or given up.",
+      "key": "the basket's id",
+      "states": {
+        "none": "the wish was forgotten; as if never pressed",
+        "wished": "Order was pressed; we wait to know whose basket it is (or to hear what is in it)",
+        "short": "the customer was told goods are short; may press again",
+        "paying": "goods held, one payment request open",
+        "paid": "money in and the order written; the courier waits until the address is confirmed",
+        "bought": "money in, order written, courier booked",
+        "cancelled": "the customer cancelled; any money goes back",
+        "dropped": "we gave up; late money may still revive it"
+      },
+      "rests": ["none", "short", "cancelled", "dropped", "bought"],
+      "keeps": { "email": "string: the owner", "items": "what was held", "amount": "number", "hold": "string", "order": "string: the order book's id", "payment": "string: the request now open", "requests": "number: requests made, at most 3", "tries": "number: times the warehouse was asked to hold","giveUpAt": "number: ms, four days after the first request", "orphaned": "boolean: the account that ordered was closed since", "paidAt": "number: ms, when the money was heard confirmed" },
+      "moves": {
+        "wish": { "from": ["-", "none", "wished", "short"], "to": "wished" },
+        "short": { "from": ["wished"], "to": "short" },
+        "hold": { "from": ["wished"], "to": "paying" },
+        "forget": { "from": ["wished", "short"], "to": "none" },
+        "pay": { "from": ["paying", "dropped"], "to": "paid" },
+        "buy": { "from": ["paid"], "to": "bought" },
+        "drop": { "from": ["paying"], "to": "dropped" },
+        "cancel": { "from": ["paying", "paid", "bought"], "to": "cancelled" }
+      },
+      "clocks": [{ "in": ["paying"], "at": "giveUpAt", "every": "1 day", "cue": "order.unpaid" }, { "in": ["paid"], "at": "paidAt", "plus": "3 days", "every": "1 day", "cue": "order.addressLate" }]
+    },
+    "payment": {
+      "about": "One request for money at the payment company.",
+      "key": "the payment's id",
+      "states": {
+        "open": "asked, no final word",
+        "rejected": "rejected (a confirmation still wins)",
+        "stopped": "we stopped it (a confirmation still wins)",
+        "paid": "its money is the order's",
+        "returned": "its money went back"
+      },
+      "rests": ["rejected", "stopped", "paid", "returned"],
+      "keeps": { "basket": "string", "amount": "number" },
+      "moves": {
+        "ask": { "from": ["-"], "to": "open" },
+        "reject": { "from": ["open"], "to": "rejected" },
+        "stop": { "from": ["open"], "to": "stopped" },
+        "take": { "from": ["open", "rejected", "stopped"], "to": "paid" },
+        "giveBack": { "from": ["open", "rejected", "stopped", "paid"], "to": "returned" }
+      }
+    },
+    "parcel": {
+      "about": "One parcel with the courier, from booking until no return is possible.",
+      "key": "the basket's id (the courier's own id is kept)",
+      "states": {
+        "booked": "the courier is to collect it",
+        "collected": "on its way",
+        "delivered": "with the customer, who may send it back for 14 days",
+        "kept": "the 14 days are over",
+        "recalled": "called back before collection",
+        "undelivered": "could not be delivered; money went back",
+        "returned": "goods came back in time; money went back",
+        "refused": "goods came back too late; the customer was told"
+      },
+      "rests": ["kept", "recalled", "undelivered", "returned", "refused"],
+      "keeps": { "courier": "string: the courier's parcel id", "deliveredAt": "number: ms, when we heard of the delivery" },
+      "moves": {
+        "book": { "from": ["-"], "to": "booked" },
+        "collect": { "from": ["booked"], "to": "collected" },
+        "deliver": { "from": ["booked", "collected"], "to": "delivered" },
+        "fail": { "from": ["booked", "collected"], "to": "undelivered" },
+        "recall": { "from": ["booked"], "to": "recalled" },
+        "takeBack": { "from": ["booked", "collected", "delivered"], "to": "returned" },
+        "settle": { "from": ["delivered"], "to": "kept" },
+        "refuseReturn": { "from": ["kept"], "to": "refused" }
+      },
+      "clocks": [{ "in": ["delivered"], "at": "deliveredAt", "plus": "14 days", "every": "1 day", "cue": "parcel.windowOver" }]
+    }
+  },
+  "scenes": {
+    "BasketChanged": {
+      "cue": "basket.changed", "on": ["basket", "order"], "roles": ["customer", "website"],
+      "says": "A basket's contents are reported.",
+      "goal": "We know what is in every basket that can still be ordered.",
+      "acceptance": [{ "says": "An open basket has the reported items; a closed or thrown one is unchanged." }, { "says": "A report identical to what we have does not prolong the three days." }],
+      "outcomes": [
+        { "event": "noted", "says": "The contents are kept; a waiting Order is tried.", "when": { "basket": ["-", "open"] }, "moves": ["basket.touch"], "cues": ["order.go"] },
+        { "event": "tooLate", "says": "The basket is closed or thrown away: the change does not count.", "when": { "basket": ["closed", "thrown"] } }
+      ]
+    },
+    "OrderPressed": {
+      "cue": "basket.order", "on": ["basket", "order"], "roles": ["customer", "website", "shop"],
+      "says": "Order is pressed on a basket, by a signed-in person or by nobody known.",
+      "goal": "The wish is remembered until it can go on.",
+      "acceptance": [{ "says": "A signed-in presser is confirmed, owns the basket if nobody did, and is no longer leaving." }, { "says": "Pressing twice is as pressing once; on a closed or thrown basket nothing happens, and nobody stops leaving." }],
+      "outcomes": [
+        { "event": "wished", "says": "The wish stands and the three days start anew.", "when": { "basket": ["-", "open"], "order": ["-", "none", "wished", "short"] }, "moves": ["basket.touch", "order.wish"], "crowd": ["account.prove", "account.stay"], "cues": ["order.go"] },
+        { "event": "ignored", "says": "The basket is closed (already ordered) or thrown away.", "when": { "basket": ["closed", "thrown"] } }
+      ]
+    },
+    "OrderGoes": {
+      "cue": "order.go", "on": ["basket", "order", "account"], "roles": ["shop", "warehouse", "payments"],
+      "says": "A wish is looked at: may it go on now?",
+      "goal": "As soon as the owner is known, goods are held and then money is asked for. The address need not be confirmed yet: the mails go to it all the same.",
+      "acceptance": [{ "says": "Money is asked only for goods that are held, and the basket is then closed." }, { "says": "When short, goods-short names what is missing (once for the same basket contents) and no money is asked." }],
+      "outcomes": [
+        { "event": "asked", "says": "Goods are held, the basket is closed, the first request is made, giveUpAt is four days on.", "if": "the basket has items and the warehouse can hold them", "when": { "basket": "open", "order": "wished", "account": ["unconfirmed", "confirmed"] }, "moves": ["basket.close", "order.hold"], "crowd": ["payment.ask"] },
+        { "event": "short", "says": "The customer is told what is short.", "if": "the basket has items and the warehouse answers short", "when": { "basket": "open", "order": "wished", "account": ["unconfirmed", "confirmed"] }, "moves": ["order.short"] },
+        { "event": "empty", "says": "We have not heard of anything in the basket: wait for its contents.", "if": "the basket has no items", "when": { "basket": "open", "order": "wished", "account": ["unconfirmed", "confirmed"] } },
+        { "event": "unknownWho", "says": "No owner yet: the wish waits.", "when": { "basket": "open", "order": "wished", "account": ["-", "closed"] } },
+        { "event": "noWish", "says": "Nothing waits to go on.", "when": { "order": ["-", "none", "short", "paying", "paid", "bought", "cancelled", "dropped"] } }
+      ]
+    },
+    "BasketExpired": {
+      "cue": "basket.expired", "on": ["basket", "order"], "roles": ["shop"],
+      "says": "Three days have passed since the basket was last changed or ordered.",
+      "goal": "Old baskets and the wishes on them are forgotten.",
+      "acceptance": [{ "says": "The basket is thrown away and no wish waits on it; no mail." }],
+      "outcomes": [
+        { "event": "thrownWithWish", "says": "The waiting wish goes with the basket.", "when": { "basket": "open", "order": ["wished", "short"] }, "moves": ["basket.throw", "order.forget"] },
+        { "event": "thrown", "says": "The basket is thrown away.", "when": { "basket": "open", "order": ["-", "none"] }, "moves": ["basket.throw"] }
+      ]
+    },
+    "Registered": {
+      "cue": "customer.registered", "on": ["account"], "roles": ["customer", "website", "shop"],
+      "says": "Somebody registers, perhaps with a basket in hand.",
+      "goal": "A new address gets one live link; a confirmed one is only told.",
+      "acceptance": [{ "says": "Unconfirmed: a new link good for 24 hours is mailed, older links are dead, and an open basket in hand without owner is theirs." }, { "says": "Confirmed: only already-registered is mailed; nothing changes." }],
+      "outcomes": [
+        { "event": "linkSent", "says": "A new token is kept, to be mailed.", "if": "it is not a repeat", "when": { "account": ["-", "unconfirmed", "closed"] }, "moves": ["account.register"], "crowd": ["basket.meet"], "cues": ["account.linkMade", "order.go"] },
+        { "event": "heardBefore", "says": "The same registration reported again: nothing is mailed and nobody is registered anew.", "if": "same name and basket as one heard lately: within a minute while unconfirmed, within a day once confirmed or closed", "when": { "account": ["unconfirmed", "confirmed", "closed"] } },
+        { "event": "already", "says": "already-registered is mailed (at most once a day).", "if": "it is not a repeat", "when": { "account": "confirmed" } }
+      ]
+    },
+    "LinkClicked": {
+      "cue": "customer.linkClicked", "on": ["account"], "roles": ["customer", "shop"],
+      "says": "A confirm-address link is clicked, on any device.",
+      "goal": "The address is proven and waiting orders go on.",
+      "acceptance": [{ "says": "A live link within 24 hours confirms, and every waiting wish of theirs on any basket is tried, whatever device clicked." }, { "says": "A live link after 24 hours brings a new one; a dead or used link does nothing." }],
+      "outcomes": [
+        { "event": "confirmed", "says": "The address is confirmed.", "if": "the token is the live one and linkUntil is not passed", "when": { "account": "unconfirmed" }, "moves": ["account.confirm"], "cues": ["order.go", "order.bookCourier"] },
+        { "event": "renewed", "says": "A new token, good for another 24 hours, is to be mailed.", "if": "the token is the live one and linkUntil is passed", "when": { "account": "unconfirmed" }, "moves": ["account.renew"], "cues": ["account.linkMade"] },
+        { "event": "dead", "says": "An old, used or unknown link: nothing.", "if": "the token is not the live one, or the address is no longer unconfirmed", "when": { "account": ["-", "unconfirmed", "confirmed", "closed"] } }
+      ]
+    },
+    "SendLink": {
+      "cue": "account.linkMade", "on": ["account"], "roles": ["shop"],
+      "says": "A kept token is mailed. It is kept first, so that a replay mails the same one.",
+      "goal": "The live link reaches the person.",
+      "acceptance": [{ "says": "confirm-address with the live token is mailed once." }],
+      "outcomes": [
+        { "event": "sent", "says": "Mailed. The cue is played right after the token is kept, so the account is still unconfirmed.", "when": { "account": "unconfirmed" } }
+      ]
+    },
+    "SignedIn": {
+      "cue": "customer.signedIn", "on": ["account"], "roles": ["customer", "website"],
+      "says": "Somebody signs in, perhaps with a basket in hand.",
+      "goal": "Their baskets are theirs and waiting orders go on.",
+      "acceptance": [{ "says": "An open basket in hand without owner is theirs, and wishes on their baskets are tried." }, { "says": "Signing in alone does not stop a wish to leave." }],
+      "outcomes": [
+        { "event": "proven", "says": "The sign-in proves the address, even if we have not heard the click.", "when": { "account": ["-", "unconfirmed"] }, "moves": ["account.prove"], "crowd": ["basket.meet"], "cues": ["order.go", "order.bookCourier"] },
+        { "event": "known", "says": "A confirmed customer signs in.", "when": { "account": "confirmed" }, "crowd": ["basket.meet"], "cues": ["order.go", "order.bookCourier"] },
+        { "event": "stale", "says": "A late report from before the account was closed: nothing.", "when": { "account": "closed" } }
+      ]
+    },
+    "CloseAsked": {
+      "cue": "customer.closeAccount", "on": ["account"], "roles": ["customer"],
+      "says": "A customer asks to close their account.",
+      "goal": "The wish to leave is remembered and acted on as soon as it may be.",
+      "acceptance": [{ "says": "The account is leaving and is reviewed at once; asking again changes nothing." }],
+      "outcomes": [
+        { "event": "leaving", "says": "They are leaving.", "when": { "account": ["-", "unconfirmed", "confirmed/here"] }, "moves": ["account.askClose"], "cues": ["account.review"] },
+        { "event": "heardBefore", "says": "Already leaving or closed: nothing.", "when": { "account": ["confirmed/leaving", "closed"] } }
+      ]
+    },
+    "AccountReview": {
+      "cue": "account.review", "on": ["account", "order", "parcel"], "roles": ["shop"],
+      "says": "Something of a person's may be over: may the account close now? On stage is an open order of theirs if there is one (paying or paid, or with a parcel booked, collected or delivered), else any.",
+      "goal": "A leaving account closes as soon as the last open thing is over, and not before.",
+      "acceptance": [{ "says": "When closed: the account is erased, account-closed is the last mail, waiting wishes are forgotten, baskets are unlinked and old orders marked orphaned." }],
+      "outcomes": [
+        { "event": "closedNothingBought", "says": "Nothing is open: erased and told.", "when": { "account": "confirmed/leaving", "order": ["-", "none", "wished", "short", "cancelled", "dropped"] }, "moves": ["account.close"], "crowd": ["order.forget"] },
+        { "event": "closedAllDone", "says": "The last parcel is finished: erased and told.", "when": { "account": "confirmed/leaving", "order": "bought", "parcel": ["kept", "recalled", "undelivered", "returned", "refused"] }, "moves": ["account.close"], "crowd": ["order.forget"] },
+        { "event": "awaitsMoney", "says": "An order waits for money or for its address.", "when": { "account": "confirmed/leaving", "order": ["paying", "paid"] } },
+        { "event": "awaitsParcel", "says": "A parcel is on its way or may still come back.", "when": { "account": "confirmed/leaving", "order": "bought", "parcel": ["booked", "collected", "delivered"] } },
+        { "event": "notLeaving", "says": "Nobody asked to leave, or it is done.", "when": { "account": ["-", "unconfirmed", "confirmed/here", "closed"] } }
+      ]
+    },
+    "PaymentNotice": {
+      "cue": "payment.notice", "on": ["payment", "order", "parcel", "account"], "roles": ["payments", "shop", "warehouse", "courier"],
+      "says": "The payment company's word on one request is heard.",
+      "goal": "Confirmed money always ends in an order or goes back; a rejection is answered once.",
+      "acceptance": [
+        { "says": "One basket is written, confirmed and booked once; any further money for it goes back with money-back." },
+        { "says": "After an order is bought no request for it is left open: each is stopped, or, if already confirmed, refunded with money-back." },
+        { "says": "At most three requests; after the third rejection the goods are free and order-dropped is sent, not payment-rejected." },
+        { "says": "For an order whose account was closed, money goes back without any mail." }
+      ],
+      "outcomes": [
+        { "event": "authorised", "says": "Means nothing yet.", "if": "says authorised" },
+        { "event": "notOurs", "says": "A request we never made: nothing.", "if": "says confirmed or rejected", "when": { "payment": "-" } },
+        { "event": "oldNews", "says": "Its money is already dealt with.", "if": "says confirmed or rejected", "when": { "payment": ["paid", "returned"] } },
+        { "event": "lateRejection", "says": "A rejection of a request already rejected or stopped.", "if": "says rejected", "when": { "payment": ["rejected", "stopped"] } },
+        { "event": "rejectedAfterEnd", "says": "A rejection for an order that no longer waits.", "if": "says rejected", "when": { "payment": "open", "order": ["paid", "bought", "cancelled", "dropped"] }, "moves": ["payment.reject"] },
+        { "event": "askedAgain", "says": "payment-rejected is sent and a new request made.", "if": "says rejected and fewer than three requests were made", "when": { "payment": "open", "order": "paying" }, "moves": ["payment.reject"], "crowd": ["payment.ask"] },
+        { "event": "gaveUp", "says": "Third rejection: goods free, order-dropped.", "if": "says rejected and it was the third request", "when": { "payment": "open", "order": "paying" }, "moves": ["payment.reject", "order.drop"], "cues": ["account.review"] },
+        { "event": "taken", "says": "Money in: the order is written and order-confirmed sent; the courier is booked by CourierBooking, at once if the address is confirmed, else when it is. Another open request is stopped.", "if": "says confirmed", "when": { "payment": ["open", "rejected", "stopped"], "order": "paying" }, "moves": ["payment.take", "order.pay"], "crowd": ["payment.stop", "payment.giveBack"], "cues": ["order.bookCourier"] },
+        { "event": "revived", "says": "Money after we gave up, and the goods can be held again: the order goes on.", "if": "says confirmed, the order is not orphaned and the warehouse holds the goods","when": { "payment": ["open", "rejected", "stopped"], "order": "dropped", "account": ["unconfirmed", "confirmed"] }, "moves": ["payment.take", "order.pay"], "crowd": ["payment.stop", "payment.giveBack"], "cues": ["order.bookCourier"] },
+        { "event": "cannotRevive", "says": "Money after we gave up, goods short: money back.", "if": "says confirmed, the order is not orphaned and the warehouse answers short","when": { "payment": ["open", "rejected", "stopped"], "order": "dropped", "account": ["unconfirmed", "confirmed"] }, "moves": ["payment.giveBack"] },
+        { "event": "moneyBack", "says": "Money for a cancelled order, a bought one, a paid one waiting for its address, or a second payment: refunded with money-back.", "if": "says confirmed and the order is not orphaned", "when": { "payment": ["open", "rejected", "stopped"], "order": ["cancelled", "bought", "paid"], "account": ["unconfirmed", "confirmed"] }, "moves": ["payment.giveBack"] },
+        { "event": "silentRefund", "says": "Money for an order of a closed account, or of an orphaned order whose person has not confirmed a new address: refunded, no mail, no order.", "if": "says confirmed; the order is orphaned and the account is not confirmed", "when": { "payment": ["open", "rejected", "stopped"], "order": ["cancelled", "bought", "paid", "dropped"], "account": ["closed", "unconfirmed"] }, "moves": ["payment.giveBack"] },
+        { "event": "silentRefundNewAccount", "says": "The same, when the person has registered anew: refunded, no mail, no order.", "if": "says confirmed and the order is orphaned", "when": { "payment": ["open", "rejected", "stopped"], "order": ["cancelled", "bought", "paid", "dropped"], "account": "confirmed" }, "moves": ["payment.giveBack"] }
+      ]
+    },
+    "CourierBooking": {
+      "cue": "order.bookCourier", "on": ["order", "parcel", "account"], "roles": ["shop", "courier"],
+      "says": "Money is in for an order: its courier is booked once the address is confirmed.",
+      "goal": "No parcel leaves for an address that is not confirmed; a confirmed one is booked at once.",
+      "acceptance": [{ "says": "A paid order whose address is confirmed has its courier booked, once; while the address is not confirmed, no parcel is booked." }],
+      "outcomes": [
+        { "event": "booked", "says": "The courier is booked and the order is bought.", "when": { "order": "paid", "account": "confirmed" }, "moves": ["order.buy", "parcel.book"], "cues": ["account.review"] },
+        { "event": "nothingToBook", "says": "The address is not confirmed yet: no courier.", "else": true }
+      ]
+    },
+    "AddressLate": {
+      "cue": "order.addressLate", "on": ["order", "account"], "roles": ["shop", "payments", "warehouse", "customer"],
+      "says": "Three days after the money was heard, the address of a paid order is still not confirmed.",
+      "goal": "An order whose address never came is called off, and its money goes back.",
+      "acceptance": [{ "says": "The money goes back, the goods are free, cancelled is sent once, and no parcel is booked." }],
+      "outcomes": [
+        { "event": "calledOff", "says": "Money back, goods free, cancelled.", "when": { "order": "paid", "account": "unconfirmed" }, "moves": ["order.cancel"], "crowd": ["payment.giveBack"] },
+        { "event": "nothingDue", "says": "Nothing is due: the order is not waiting for an address that is not confirmed.", "else": true }
+      ]
+    },
+    "Unpaid": {
+      "cue": "order.unpaid", "on": ["order", "parcel"], "roles": ["shop", "payments", "warehouse", "courier"],
+      "says": "Four days after the first request there is no money.",
+      "goal": "Stop waiting without losing money that is already confirmed.",
+      "acceptance": [{ "says": "Either the open request is stopped, the goods are free and order-dropped is sent, or the company says it is confirmed and the order goes on." }],
+      "outcomes": [
+        { "event": "gaveUp", "says": "Request stopped, goods free, order-dropped.", "if": "the company stops the request", "when": { "order": "paying" }, "moves": ["order.drop"], "crowd": ["payment.stop"], "cues": ["account.review"] },
+        { "event": "paidAfterAll", "says": "It cannot be stopped, so it is confirmed: written, confirmed; the courier is booked once the address is.", "if": "the company answers already-confirmed", "when": { "order": "paying" }, "moves": ["order.pay"], "crowd": ["payment.take"], "cues": ["order.bookCourier"] }
+      ]
+    },
+    "Cancelled": {
+      "cue": "customer.cancelled", "on": ["order", "parcel"], "roles": ["customer", "shop", "payments", "warehouse", "courier"],
+      "says": "The customer cancels what they ordered with a basket.",
+      "goal": "Out cleanly while the courier has not collected.",
+      "acceptance": [
+        { "says": "When cancelled with money in: courier called back, money back, goods free, cancelled sent and no money-back." },
+        { "says": "Cancelling twice is as once; too-late is sent at most once." }
+      ],
+      "outcomes": [
+        { "event": "forgotten", "says": "Only a wish: forgotten, no mail.", "when": { "order": ["wished", "short"] }, "moves": ["order.forget"] },
+        { "event": "stopped", "says": "Request stopped, goods free, cancelled.", "if": "the company stops the request", "when": { "order": "paying" }, "moves": ["order.cancel"], "crowd": ["payment.stop"], "cues": ["account.review"] },
+        { "event": "stoppedButPaid", "says": "Already confirmed: money back, goods free, cancelled.", "if": "the company answers already-confirmed", "when": { "order": "paying" }, "moves": ["order.cancel"], "crowd": ["payment.take", "payment.giveBack"], "cues": ["account.review"] },
+        { "event": "cancelledUnbooked", "says": "Paid, the courier not booked yet: money back, goods free, cancelled.", "when": { "order": "paid" }, "moves": ["order.cancel"], "crowd": ["payment.giveBack"], "cues": ["account.review"] },
+        { "event": "calledBack", "says": "Courier called back, money back, goods free, cancelled.", "if": "the courier accepts the recall", "when": { "order": "bought", "parcel": "booked" }, "moves": ["order.cancel", "parcel.recall"], "crowd": ["payment.giveBack"], "cues": ["account.review"] },
+        { "event": "courierHasIt", "says": "The courier refuses: too-late. Its notice will tell us the rest.", "if": "the courier answers collected", "when": { "order": "bought", "parcel": "booked" } },
+        { "event": "tooLate", "says": "The parcel was collected: too-late.", "when": { "order": "bought", "parcel": ["collected", "delivered", "kept", "refused"] } },
+        { "event": "moneyAlreadyBack", "says": "It came back and the money went back: nothing.", "when": { "order": "bought", "parcel": ["undelivered", "returned"] } },
+        { "event": "nothingToCancel", "says": "Nothing ordered, already cancelled or dropped: nothing.", "when": { "order": ["-", "none", "cancelled", "dropped"] } }
+      ]
+    },
+    "CourierNotice": {
+      "cue": "courier.notice", "on": ["parcel", "order"], "roles": ["courier", "shop", "warehouse", "payments"],
+      "says": "The courier's word on a parcel is heard.",
+      "goal": "The parcel's state only moves forward, and an undeliverable one is refunded at once.",
+      "acceptance": [
+        { "says": "on-its-way is sent once, and never after we heard of delivery or failure." },
+        { "says": "Undeliverable: money back with money-back, at once, once." }
+      ],
+      "outcomes": [
+        { "event": "notOurs", "says": "A parcel we never booked: nothing.", "when": { "parcel": "-" } },
+        { "event": "onItsWay", "says": "on-its-way is sent.", "if": "says collected", "when": { "parcel": "booked" }, "moves": ["parcel.collect"] },
+        { "event": "delivered", "says": "The 14 days begin.", "if": "says delivered", "when": { "parcel": ["booked", "collected"] }, "moves": ["parcel.deliver"] },
+        { "event": "couldNot", "says": "Money back, money-back, goods not held.", "if": "says undeliverable", "when": { "parcel": ["booked", "collected"] }, "moves": ["parcel.fail"], "crowd": ["payment.giveBack"], "cues": ["account.review"] },
+        { "event": "oldNews", "says": "Heard before.", "if": "says collected", "when": { "parcel": "collected" } },
+        { "event": "afterTheEnd", "says": "A notice about a parcel that is past it: nothing.", "when": { "parcel": ["delivered", "kept", "recalled", "undelivered", "returned", "refused"] } }
+      ]
+    },
+    "GoodsBack": {
+      "cue": "warehouse.returned", "on": ["parcel", "order", "account"], "roles": ["customer", "warehouse", "shop", "payments"],
+      "says": "Goods of an order reach the warehouse again.",
+      "goal": "In time: money back. Too late: told once.",
+      "acceptance": [{ "says": "Money goes back at most once; return-refused is sent at most once, and not after account-closed." }],
+      "outcomes": [
+        { "event": "refunded", "says": "In time (or before we heard of delivery): money back, money-back.", "when": { "parcel": ["booked", "collected", "delivered"] }, "moves": ["parcel.takeBack"], "crowd": ["payment.giveBack"], "cues": ["account.review"] },
+        { "event": "refused", "says": "Later than 14 days: return-refused.", "if": "the order is not orphaned", "when": { "parcel": "kept", "account": "confirmed" }, "moves": ["parcel.refuseReturn"] },
+        { "event": "refusedSilently", "says": "Later than 14 days, account since closed: no mail.", "when": { "parcel": "kept", "account": ["closed", "unconfirmed"] }, "moves": ["parcel.refuseReturn"] },
+        { "event": "refusedOrphan", "says": "The same after they registered anew: no mail.", "if": "the order is orphaned", "when": { "parcel": "kept", "account": "confirmed" }, "moves": ["parcel.refuseReturn"] },
+        { "event": "nothingToDo", "says": "Already settled, or no parcel of ours.", "when": { "parcel": ["-", "recalled", "undelivered", "returned", "refused"] } }
+      ]
+    },
+    "ReturnWindowOver": {
+      "cue": "parcel.windowOver", "on": ["parcel"], "roles": ["shop"],
+      "says": "14 days have passed since we heard of the delivery.",
+      "goal": "The sale is final.",
+      "acceptance": [{ "says": "The parcel is kept, and the owner's account is reviewed." }],
+      "outcomes": [
+        { "event": "final", "says": "No return is possible any more.", "when": { "parcel": "delivered" }, "moves": ["parcel.settle"], "cues": ["account.review"] }
+      ]
+    }
+  },
+  "never": [
+    { "says": "money is awaited for a basket that can still be changed", "states": { "order": "paying", "basket": "open" } },
+    { "says": "a lamp is with the courier or the customer for a cancelled order", "states": { "order": "cancelled", "parcel": ["booked", "collected", "delivered"] } },
+    { "says": "a lamp leaves without money", "states": { "order": ["-", "none", "wished", "short", "paying", "dropped"], "parcel": ["booked", "collected", "delivered"] } },
+    { "says": "an account is closed while an order waits for money", "states": { "account": "closed", "order": "paying" } },
+    { "says": "an account is closed while a parcel is open", "states": { "account": "closed", "parcel": ["booked", "collected", "delivered"] } },
+    { "says": "a bought order has no courier", "states": { "order": "bought", "parcel": "-" } },
+    { "says": "a parcel is sent to an address that is not confirmed", "states": { "account": "unconfirmed", "parcel": ["booked", "collected", "delivered"] } }
+  ],
+  "questions": [
+    { "question": "Basket reports carry no time or number. What if an older change arrives after a newer one?", "default": "The last one heard counts. A report identical to what we have changes nothing and does not prolong the three days." },
+    { "question": "Order is heard before we heard anything of the basket's contents. What then?", "default": "Keep the wish and go on when the contents arrive; drop it after three days." },
+    { "question": "What is the sum of a basket?", "default": "Quantity times price over the items as they were when held. An empty basket is not ordered." },
+    { "question": "A registration reported twice would send a second link and kill the first. How is a repeat told from registering again?", "default": "Same address, name and basket is a repeat within a minute while unconfirmed, and within a day once confirmed or closed. So somebody who really registers again the same way within that day gets no mail. A copy later than that counts as new. already-registered goes out at most once a day." },
+    { "question": "A registration with a basket is first heard when the address is already confirmed. Was it made before (the basket is theirs) or after (nothing changes)?", "default": "Nothing changes: it cannot be told apart, and claiming it would let anybody who knows an address put a basket on that account. The person signs in with it, or presses Order signed in." },
+    { "question": "A cancel is heard before the Order it belongs to, or an old Order is reported again after a cancel of a mere wish. Should it count?", "default": "A cancel with nothing ordered does nothing; a later Order heard counts as a new press." },
+    { "question": "Goods are short and Order is heard again for the unchanged basket. Another goods-short mail?", "default": "The warehouse is asked again, but the same contents and missing list are mailed only once." },
+    { "question": "A signed-in report, or a signed-in Order, arrives for an account that is already closed.", "default": "It is from before the closing: the account stays closed and nothing is assigned." },
+    { "question": "An old closeAccount is reported again after they pressed Order and stayed.", "default": "It cannot be told apart and counts as a new request." },
+    { "question": "One person presses Order on a basket that belongs to another.", "default": "The order is the owner's, with the owner's address; the presser only stops leaving." },
+    { "question": "Money arrives, or goods come back late, after the account was closed, though account-closed is the last mail.", "default": "Money is refunded silently and the order is not revived; a late return gets no mail." },
+    { "question": "From when do the 14 days run, as the courier's notice carries no time?", "default": "From when we first hear it was delivered." },
+    { "question": "The courier never reports on a booked or collected parcel.", "default": "We wait; nothing is done by itself, and a leaving account stays open meanwhile." },
+    { "question": "The warehouse reports that goods came back but not which. What if only part of the order was returned?", "default": "A return is always of the whole order: all money goes back." },
+    { "question": "A system is down longer than the host keeps retrying (10 tries, about 85 minutes): what of the event being handled?", "default": "Clocks ring again daily, so deadlines and account closing catch up. An event the host gave up on is lost and needs a person." },
+    { "question": "A cancel comes after we gave up, and money arrives later.", "default": "Cancelling a dropped order does nothing, so the late money revives it as usual." }
+  ]
+}
