@@ -108,9 +108,20 @@ if (process.argv[1]?.endsWith("key.mjs"))
     process.argv.slice(2).map(async (id) => {
       const dir = `${ROOT}/scenarios/${id}`;
       if (existsSync(`${dir}/key.json`)) return console.log(`${id}: has a key`);
-      const k = await ask({ label: `key ${id}`, tier: "big", effort: "high", schema, prompt: prompt(read(dir, "source.md")) });
+      const k = await ask({
+        label: `key ${id}`,
+        tier: "big",
+        effort: "high",
+        schema,
+        prompt: prompt(read(dir, "source.md")),
+      });
       write(`${dir}/key.json`, k);
       write(`${dir}/expectations.md`, expectations(k));
-      console.log(id, Object.entries(k).map(([n, l]) => `${n} ${l.length}`).join(", "));
+      console.log(
+        id,
+        Object.entries(k)
+          .map(([n, l]) => `${n} ${l.length}`)
+          .join(", "),
+      );
     }),
   );

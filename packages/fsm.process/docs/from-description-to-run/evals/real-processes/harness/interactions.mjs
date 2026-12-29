@@ -5,7 +5,9 @@
 //   tells    [{from, to, carries, at}]      `to` is shown what `from` gave
 //   follows  [{from, to, at}]               `to` is asked once `from` has acted, and shown nothing of it
 //   unread   [{file, at}]                   a text code wrote that no person or agent is shown
-//   together [[role, …]]                    roles asked at the same time (a spawn's children)
+//   together [{at, roles}]                  roles asked at the same time (a spawn's children)
+//   endless  [{at, role}]                   a form another than the starter must answer, with no deadline: silence stops it
+//   kept     [{cell, from, at}]             what a role answered and no other role is ever shown
 // With --log (a run of play.ts): the exact sequence diagram of that run, as Mermaid.
 import { readFileSync } from "node:fs";
 
@@ -18,9 +20,21 @@ if (flag === "--log") {
   const log = JSON.parse(readFileSync(logFile, "utf8"));
   const id = (s) => s.replace(/[^A-Za-z0-9]+/g, "_");
   const say = (s) =>
-    s.replace(/\[form:[\s\S]*$/, "").replace(/\s+/g, " ").replace(/[;#]/g, ",").slice(0, 110);
-  const who = [...new Set(log.flatMap((e) => [e.person ?? e.to, e.from]).filter((x) => x && x !== "assistant"))];
-  const out = ["sequenceDiagram", "  participant P as Process", ...who.map((w) => `  participant ${id(w)} as ${w}`)];
+    s
+      .replace(/\[form:[\s\S]*$/, "")
+      .replace(/\s+/g, " ")
+      .replace(/[;#]/g, ",")
+      .slice(0, 110);
+  const who = [
+    ...new Set(
+      log.flatMap((e) => [e.person ?? e.to, e.from]).filter((x) => x && x !== "assistant"),
+    ),
+  ];
+  const out = [
+    "sequenceDiagram",
+    "  participant P as Process",
+    ...who.map((w) => `  participant ${id(w)} as ${w}`),
+  ];
   let day = "";
   for (const e of log) {
     const at = new Date(e.at).toISOString().slice(0, 16).replace("T", " ");
@@ -52,8 +66,10 @@ function named(p, x) {
   const s = typeof x === "string" ? x : JSON.stringify(x ?? "");
   const got = new Set([...s.matchAll(/(?:vars|params|inputs)\.(\w+)/g)].map((q) => q[1]));
   for (const q of s.matchAll(/files\[\\?["']([^"'\\]+)/g)) got.add(q[1]);
-  for (const q of s.matchAll(/shared\[\s*\\?["']([^"'\\]+)/g)) got.add(`shared:${q[1].split("/")[0]}`);
-  for (const q of s.matchAll(/\\?["']([^"'\\]+\/[^"'\\]*)\\?["'] in shared/g)) got.add(`shared:${q[1].split("/")[0]}`);
+  for (const q of s.matchAll(/shared\[\s*\\?["']([^"'\\]+)/g))
+    got.add(`shared:${q[1].split("/")[0]}`);
+  for (const q of s.matchAll(/\\?["']([^"'\\]+\/[^"'\\]*)\\?["'] in shared/g))
+    got.add(`shared:${q[1].split("/")[0]}`);
   for (const c of p.cells ?? []) if (c.kind === "file" && s === c.name) got.add(c.name);
   return got;
 }
@@ -109,7 +125,8 @@ for (let round = 0; changed && round < 60; round++) {
         params[c] ??= {};
         const items = look(p, here, named(p, s.spawn.forEach));
         for (const [k, x] of Object.entries(s.spawn.parameters ?? {}))
-          changed = add(params[c], k, /\bitem\b/.test(x) ? items : look(p, here, named(p, x))) || changed;
+          changed =
+            add(params[c], k, /\bitem\b/.test(x) ? items : look(p, here, named(p, x))) || changed;
       }
       for (const to of Object.values(s.next ?? {})) {
         const t = enter(p, to);
@@ -121,7 +138,8 @@ for (let round = 0; changed && round < 60; round++) {
   }
 }
 const shows = (p, s) => {
-  if (s.kind === "agent") return new Set([...(s.reads ?? []).map((r) => r.replace(/\?$/, "")), ...named(p, s.brief)]);
+  if (s.kind === "agent")
+    return new Set([...(s.reads ?? []).map((r) => r.replace(/\?$/, "")), ...named(p, s.brief)]);
   const f = s.form ?? {};
   const got = named(p, [f.message, f.defaults, f.options, f.fields]);
   if (f.display) got.add(f.display);
@@ -172,16 +190,28 @@ for (const p of m.processes)
       for (const from of look(p, at[p.name][s.id] ?? {}, [c]))
         if (from !== s.role) {
           told.add(from);
-          const t = (tells[`${from} → ${s.role}`] ??= { from, to: s.role, carries: new Set(), at: new Set() });
+          const way = `${from} → ${s.role}`;
+          tells[way] ??= {
+            from,
+            to: s.role,
+            carries: new Set(),
+            at: new Set(),
+          };
+          const t = tells[way];
           t.carries.add(c);
           t.at.add(`${p.name}/${s.id}`);
         }
     for (const from of before(p, s.id))
-      if (from !== s.role && !told.has(from))
-        (follows[`${from} → ${s.role}`] ??= { from, to: s.role, at: new Set() }).at.add(`${p.name}/${s.id}`);
+      if (from !== s.role && !told.has(from)) {
+        const way = `${from} → ${s.role}`;
+        follows[way] ??= { from, to: s.role, at: new Set() };
+        follows[way].at.add(`${p.name}/${s.id}`);
+      }
   }
 const flat = (o) =>
-  Object.values(o).map((x) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, v instanceof Set ? [...v] : v])));
+  Object.values(o).map((x) =>
+    Object.fromEntries(Object.entries(x).map(([k, v]) => [k, v instanceof Set ? [...v] : v])),
+  );
 const texts = m.processes.map((p) => JSON.stringify(p));
 const unread = m.processes.flatMap((p) =>
   p.steps
@@ -189,7 +219,13 @@ const unread = m.processes.flatMap((p) =>
     .flatMap((s) => (s.files ?? []).map((f) => ({ f, s })))
     .filter(({ f }) =>
       f.shared
-        ? !texts.some((t) => new RegExp(`shared\\[\\s*\\\\?["']${f.path.split("/")[0].replace(/\W/g, "\\$&")}`).test(t) || t.includes(`${f.path.split("/")[0]}/`) && /in shared/.test(t))
+        ? !texts.some(
+            (t) =>
+              new RegExp(
+                `shared\\[\\s*\\\\?["']${f.path.split("/")[0].replace(/\W/g, "\\$&")}`,
+              ).test(t) ||
+              (t.includes(`${f.path.split("/")[0]}/`) && /in shared/.test(t)),
+          )
         : !shown[p.name]?.has(f.path),
     )
     .map(({ f, s }) => ({ file: f.path, at: `${p.name}/${s.id}` })),
@@ -197,18 +233,58 @@ const unread = m.processes.flatMap((p) =>
 const together = m.processes.flatMap((p) =>
   p.steps
     .filter((s) => s.spawn)
-    .map((s) => ({ at: `${p.name}/${s.id}`, forEach: s.spawn.forEach.slice(0, 80), roles: [...actorsOf(byName[s.spawn.process])] })),
+    .map((s) => ({
+      at: `${p.name}/${s.id}`,
+      forEach: s.spawn.forEach.slice(0, 80),
+      roles: [...actorsOf(byName[s.spawn.process])],
+    })),
 );
 const steps = m.processes.flatMap((p) => p.steps);
+const endless = m.processes.flatMap((p) =>
+  p.steps
+    .filter((s) => s.kind === "form" && s.role !== START && !s.deadline)
+    .map((s) => ({ at: `${p.name}/${s.id}`, role: s.role })),
+);
+// texts people answered; followed by name through the cells of the whole model, so a value handed on renamed counts as kept
+const carried = new Set(Object.values(tells).flatMap((t) => [...t.carries]));
+const kept = m.processes.flatMap((p) =>
+  p.steps
+    .filter((s) => s.kind === "form")
+    .flatMap((s) =>
+      [
+        ...new Set(
+          (s.answers ?? []).flatMap((a) =>
+            Object.entries(a.set ?? {})
+              .filter(([, x]) => /answer\./.test(x))
+              .map(([c]) => c),
+          ),
+        ),
+      ]
+        .filter(
+          (c) =>
+            !carried.has(c) &&
+            !m.processes.some((q) =>
+              q.steps.some((x) => (x.files ?? []).some((f) => named(q, f.content).has(c))),
+            ),
+        )
+        .map((cell) => ({ cell, from: s.role, at: `${p.name}/${s.id}` })),
+    ),
+);
 console.log(
   JSON.stringify(
     {
-      roles: m.roles.map((r) => ({ id: r.id, kind: r.kind, acts: steps.filter((s) => s.role === r.id && ["form", "agent"].includes(s.kind)).length })),
+      roles: m.roles.map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        acts: steps.filter((s) => s.role === r.id && ["form", "agent"].includes(s.kind)).length,
+      })),
       processes: m.processes.map((p) => ({ name: p.name, roles: [...actorsOf(p)] })),
       tells: flat(tells),
       follows: flat(follows),
       together,
       unread,
+      endless,
+      kept,
       people: Object.keys(kindOf).filter((r) => kindOf[r] === "person").length,
     },
     null,

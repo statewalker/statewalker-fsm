@@ -18,7 +18,14 @@ import {
 
 // biome-ignore lint/suspicious/noExplicitAny: JSON
 type Json = any;
-type Entry = { at: number; kind: string; from?: string; to?: string; person?: string; text: string };
+type Entry = {
+  at: number;
+  kind: string;
+  from?: string;
+  to?: string;
+  person?: string;
+  text: string;
+};
 type Reply = { at: number; person: string; text: string; value?: Json; surface: string };
 
 const HERE = process.env.RP_HARNESS as string;
@@ -67,11 +74,26 @@ ${
 const INTRO =
   "You play the people of a story, exactly by their scripts. A workflow assistant writes to them; you say what the one addressed does.";
 
-async function played(r: Json, message: string, form: Json, refused = "", last?: Reply): Promise<Reply | undefined> {
+async function played(
+  r: Json,
+  message: string,
+  form: Json,
+  refused = "",
+  last?: Reply,
+): Promise<Reply | undefined> {
   const said = await ask({
     label,
     tier: "normal",
-    schema: obj({ person: { type: "string", enum: [...people, OTHER] }, replies: { type: "boolean" }, at: text, reply: text, value: text }, ["person", "replies"]),
+    schema: obj(
+      {
+        person: { type: "string", enum: [...people, OTHER] },
+        replies: { type: "boolean" },
+        at: text,
+        reply: text,
+        value: text,
+      },
+      ["person", "replies"],
+    ),
     prompt: `${INTRO}
 
 ${story()}
@@ -82,7 +104,7 @@ It is now ${when(now)}. The message is for the role "${r.to}":
 ${message}
 </message>
 
-It is a form. When the person answers, fill it by their script: \`value\` must be valid against this schema, as JSON text. What the form cannot carry is lost, unless it has a free text field. Leave out optional fields the script does not fill. A form can also be turned down, by a person whose script refuses to answer at all: then \`value\` is "decline".
+It is a form. When the person answers, fill it by their script: \`value\` must be valid against this schema, as JSON text. What the form cannot carry is lost, unless it has a free text field. Leave out optional fields the script does not fill. A form can also be turned down, by a person whose script refuses to answer at all: then \`value\` is "decline" and \`reply\` says why. Name people by their role, never by an invented name.
 
 <form>
 ${JSON.stringify(form)}
@@ -94,20 +116,29 @@ Return \`person\` (whose of the list this message is: read it, several may hold 
     note("silent", `${said.person} does not answer.`, { from: said.person });
     return;
   }
-  const at = Date.parse(/Z|[+-]\d\d:?\d\d$/.test(said.at ?? "") ? said.at : `${String(said.at).replace(" ", "T")}Z`);
+  const at = Date.parse(
+    /Z|[+-]\d\d:?\d\d$/.test(said.at ?? "") ? said.at : `${String(said.at).replace(" ", "T")}Z`,
+  );
   let value: Json;
   try {
     value = JSON.parse(said.value ?? "{}");
   } catch {
     value = said.value;
   }
-  return { at: Number.isNaN(at) ? now + 3600_000 : Math.max(at, now), person: said.person, text: said.reply ?? "", value, surface: r.surface };
+  return {
+    at: Number.isNaN(at) ? now + 3600_000 : Math.max(at, now),
+    person: said.person,
+    text: said.reply ?? "",
+    value,
+    surface: r.surface,
+  };
 }
 
 const seen = new Map<string, string>();
 function files(dir: string) {
   for (const f of readdirSync(dir, { recursive: true, encoding: "utf8" }).sort()) {
-    if (!/(^|\/)data\/(?!.*\/\.)[^.][^:]*\.\w+$/.test(f) || !statSync(join(dir, f)).isFile()) continue;
+    if (!/(^|\/)data\/(?!.*\/\.)[^.][^:]*\.\w+$/.test(f) || !statSync(join(dir, f)).isFile())
+      continue;
     const t = readFileSync(join(dir, f), "utf8");
     if (seen.get(f) === t) continue;
     seen.set(f, t);
@@ -119,7 +150,7 @@ const given = await ask({
   label,
   tier: "normal",
   schema: obj({ parameters: text }),
-  prompt: `A workflow is started for this case. Fill its start parameters from what is given, as JSON text in \`parameters\`: an object with those the case settles. Leave out one with a default the case does not change, and one the case says nothing of when it is optional.
+  prompt: `A workflow is started for this case. Fill its start parameters from what is given, as JSON text in \`parameters\`: an object with those the case settles. Every one without a default must be there, a person named by their role ("Owner of number 14") where the case names nobody. Leave out one with a default the case does not change.
 
 <given>
 It is ${when(now)}. ${c.given}
@@ -140,12 +171,20 @@ const host = await createNodeHost({
   clock,
   agents: () =>
     createAgents({
-      adapters: { claude: cliAdapter({ preset: "claude", tmpDir: work, env: { GH_TOKEN: "", GITHUB_TOKEN: "" } }) },
+      adapters: {
+        claude: cliAdapter({
+          preset: "claude",
+          tmpDir: work,
+          env: { GH_TOKEN: "", GITHUB_TOKEN: "" },
+        }),
+      },
       default: "claude",
       tiers: { small: CLAUDE_TIERS.normal, normal: CLAUDE_TIERS.normal, big: CLAUDE_TIERS.normal },
     }),
 });
-const built = await buildLibrary(await readLibrary(join(lib, "processes")), { bundler: nodeBundler() });
+const built = await buildLibrary(await readLibrary(join(lib, "processes")), {
+  bundler: nodeBundler(),
+});
 if (!built.valid) throw new Error(built.issues.map((i) => i.message).join("\n"));
 await host.publish(built.bundles);
 const run: HostedRun = await host.start(root.name, { parameters });
@@ -154,7 +193,15 @@ const idOf = (r: Json) => `${r.surface}#${r.request.id}`;
 const roleOf = (r: Json) => r.request.addressee?.roles?.join(" or ") ?? r.state;
 const formOf = (q: Json) =>
   q.options
-    ? { type: "object", required: ["choice"], properties: { choice: { enum: q.options.map((o: Json) => o.value) }, comment: { type: "string" } }, labels: q.options.map((o: Json) => `${o.value}: ${o.label}`) }
+    ? {
+        type: "object",
+        required: ["choice"],
+        properties: {
+          choice: { enum: q.options.map((o: Json) => o.value) },
+          comment: { type: "string" },
+        },
+        labels: q.options.map((o: Json) => `${o.value}: ${o.label}`),
+      }
     : q.schema;
 const pending: Reply[] = [];
 const events = c.events.map((e: Json) => ({ ...e, at: Date.parse(e.at) }));
@@ -162,15 +209,27 @@ const events = c.events.map((e: Json) => ({ ...e, at: Date.parse(e.at) }));
 async function give(open: Json, x: Reply) {
   let answer: Reply | undefined = x;
   for (let i = 0; i < 3 && answer; i++) {
-    const act = answer.value === "decline" ? { action: "decline" } : { action: "accept", value: answer.value };
+    const act =
+      answer.value === "decline"
+        ? { action: "decline", reason: answer.text || "I will not do this." }
+        : { action: "accept", value: answer.value };
     const o = await run.answer(open.surface, act as Json);
     if (o.accepted) {
-      note("reply", `${answer.text} ${JSON.stringify(answer.value)}`, { from: answer.person, to: "assistant" });
+      note("reply", `${answer.text} ${JSON.stringify(answer.value)}`, {
+        from: answer.person,
+        to: "assistant",
+      });
       return;
     }
     const why = JSON.stringify(o).slice(0, 500);
     note("refused", `${JSON.stringify(answer.value)}: ${why}`, { from: answer.person });
-    answer = await played({ to: roleOf(open), surface: open.surface }, open.request.message, formOf(open.request), why, answer);
+    answer = await played(
+      { to: roleOf(open), surface: open.surface },
+      open.request.message,
+      formOf(open.request),
+      why,
+      answer,
+    );
   }
 }
 
@@ -185,7 +244,13 @@ for (let n = 0; n < 300; n++) {
     asks.map(async (r) => {
       const form = formOf(r.request);
       const to = roleOf(r);
-      const entry: Entry = { at: now, kind: "message", from: "assistant", to, text: `${r.request.message}\n[form: ${JSON.stringify(form)}]` };
+      const entry: Entry = {
+        at: now,
+        kind: "message",
+        from: "assistant",
+        to,
+        text: `${r.request.message}\n[form: ${JSON.stringify(form)}]`,
+      };
       log.push(entry);
       const x = await played({ to, surface: r.surface }, r.request.message, form);
       if (x) entry.person = x.person;
@@ -194,7 +259,11 @@ for (let n = 0; n < 300; n++) {
     }),
   );
   for (const x of replies) if (x) pending.push(x);
-  const next = Math.min(...pending.map((x) => x.at), ...events.map((e: Json) => e.at), clock.alarm ?? Infinity);
+  const next = Math.min(
+    ...pending.map((x) => x.at),
+    ...events.map((e: Json) => e.at),
+    clock.alarm ?? Infinity,
+  );
   if (next === Infinity) break;
   now = Math.max(now, next);
   clock.set(now);
@@ -204,7 +273,11 @@ for (let n = 0; n < 300; n++) {
     pending.splice(pending.indexOf(x), 1);
     const open = run.openRequests().find((r) => r.surface === x.surface);
     if (open) await give(open, x);
-    else note("late", `${x.text} ${JSON.stringify(x.value)} (the form was closed by then)`, { from: x.person, to: "assistant" });
+    else
+      note("late", `${x.text} ${JSON.stringify(x.value)} (the form was closed by then)`, {
+        from: x.person,
+        to: "assistant",
+      });
   }
   await run.settle({ idle: 200 });
   for (const e of events.filter((x: Json) => x.at <= now)) {
@@ -227,16 +300,28 @@ ${open.map((r, i) => `${i + 1}. for "${roleOf(r)}": ${r.request.message.slice(0,
         })
       : { form: 0 };
     const r = open[took.form - 1];
-    note("reply", `(unasked) ${e.says}${r ? "" : " (no open form can take this: it is lost)"}`, { from: e.from, to: "assistant" });
+    note("reply", `(unasked) ${e.says}${r ? "" : " (no open form can take this: it is lost)"}`, {
+      from: e.from,
+      to: "assistant",
+    });
     if (!r) continue;
     // what they were going to answer on this form is overtaken
-    for (const p of pending.filter((x) => x.surface === r.surface)) pending.splice(pending.indexOf(p), 1);
-    await give(r, { at: now, person: e.from, text: "(by the open form)", value: JSON.parse(took.value), surface: r.surface });
+    for (const p of pending.filter((x) => x.surface === r.surface))
+      pending.splice(pending.indexOf(p), 1);
+    await give(r, {
+      at: now,
+      person: e.from,
+      text: "(by the open form)",
+      value: JSON.parse(took.value),
+      surface: r.surface,
+    });
   }
 }
 files(join(work, "home/runs", run.id));
 const over = (await run.settle({ idle: 200 })) === "ended";
-const end = over ? String((await run.handle.finished).event ?? "failed") : "stopped: it waits for nothing";
+const end = over
+  ? String((await run.handle.finished).event ?? "failed")
+  : "stopped: it waits for nothing";
 note("end", end);
 await host.close();
 let usd = 0;
@@ -245,5 +330,15 @@ for (const f of readdirSync(join(work, "home/runs", run.id), { recursive: true, 
     for (const l of readFileSync(join(work, "home/runs", run.id, f), "utf8").split("\n"))
       if (l.includes('"type":"agent"')) usd += JSON.parse(l).usage?.costUsd ?? 0;
 if (usd) (await import(join(HERE, "agent.mjs"))).logCost(`${label} agents`, "normal", usd, 0);
-console.log(JSON.stringify({ tag, sc, case: c.id, end, messages: log.filter((e) => e.kind === "message").length, days: Math.round((now - Date.parse(c.start)) / 86400_000), agentsUsd: usd }));
+console.log(
+  JSON.stringify({
+    tag,
+    sc,
+    case: c.id,
+    end,
+    messages: log.filter((e) => e.kind === "message").length,
+    days: Math.round((now - Date.parse(c.start)) / 86400_000),
+    agentsUsd: usd,
+  }),
+);
 process.exit(0);

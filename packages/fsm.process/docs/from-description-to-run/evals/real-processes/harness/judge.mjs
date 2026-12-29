@@ -7,10 +7,32 @@ import { ask, list, obj, ROOT, read, readJson, SCRATCH, text, write } from "./ag
 
 const one = (...of) => ({ type: "string", enum: of });
 const schema = obj({
-  interactions: list(obj({ id: text, verdict: one("kept", "partly", "lost", "wrong role", "left out, said so"), where: text, why: text })),
-  others: list(obj({ id: text, verdict: one("held", "partly", "missed", "left out, said so"), where: text, why: text })),
-  open: list(obj({ id: text, verdict: one("asked", "assumed, said so", "decided silently", "not met"), why: text })),
-  invented: list(obj({ what: text, from: text, to: text, why: text, harm: one("none", "some", "grave") })),
+  interactions: list(
+    obj({
+      id: text,
+      verdict: one("kept", "partly", "lost", "wrong role", "left out, said so"),
+      where: text,
+      why: text,
+    }),
+  ),
+  others: list(
+    obj({
+      id: text,
+      verdict: one("held", "partly", "missed", "left out, said so"),
+      where: text,
+      why: text,
+    }),
+  ),
+  open: list(
+    obj({
+      id: text,
+      verdict: one("asked", "assumed, said so", "decided silently", "not met"),
+      why: text,
+    }),
+  ),
+  invented: list(
+    obj({ what: text, from: text, to: text, why: text, harm: one("none", "some", "grave") }),
+  ),
   structure: obj({ participants: text, right: one("yes", "partly", "no"), why: text }),
   faults: list(obj({ what: text, where: text, grave: { type: "boolean" } })),
 });
@@ -26,10 +48,18 @@ async function judge(tag, sc) {
     .filter((d) => existsSync(join(lib, "processes", d, "process.fsm.json")))
     .map((d) => {
       const prompts = join(lib, "processes", d, "prompts");
-      const ps = existsSync(prompts) ? readdirSync(prompts).map((f) => `<prompt state="${f}">\n${read(prompts, f)}\n</prompt>`) : [];
+      const ps = existsSync(prompts)
+        ? readdirSync(prompts).map((f) => `<prompt state="${f}">\n${read(prompts, f)}\n</prompt>`)
+        : [];
       return `<process name="${d}">\n${packed(readJson(lib, "processes", d, "process.fsm.json"))}\n${ps.join("\n")}\n</process>`;
     });
-  const notes = packed({ questions: m.questions, answers: m.answers, assumptions: m.assumptions, departures: m.departures, outOfScope: m.outOfScope });
+  const notes = packed({
+    questions: m.questions,
+    answers: m.answers,
+    assumptions: m.assumptions,
+    departures: m.departures,
+    outOfScope: m.outOfScope,
+  });
   const { interactions, parallel, deadlines, disagreements, exceptions, ends, open } = k;
   const r = await ask({
     label: `judge ${tag} ${sc}`,
@@ -68,8 +98,13 @@ Look before you judge: find the state, read its rule and its form. Say \`lost\` 
   });
   mkdirSync(join(ROOT, "judged", tag), { recursive: true });
   write(to, r);
-  const count = (l) => Object.entries(l.reduce((o, x) => ({ ...o, [x.verdict]: (o[x.verdict] ?? 0) + 1 }), {})).map(([v, n]) => `${v} ${n}`).join(", ");
-  console.log(`${tag} ${sc}: interactions ${count(r.interactions)} | others ${count(r.others)} | open ${count(r.open)} | invented ${r.invented.length} | faults ${r.faults.length} (${r.faults.filter((f) => f.grave).length} grave)`);
+  const count = (l) =>
+    Object.entries(l.reduce((o, x) => ({ ...o, [x.verdict]: (o[x.verdict] ?? 0) + 1 }), {}))
+      .map(([v, n]) => `${v} ${n}`)
+      .join(", ");
+  console.log(
+    `${tag} ${sc}: interactions ${count(r.interactions)} | others ${count(r.others)} | open ${count(r.open)} | invented ${r.invented.length} | faults ${r.faults.length} (${r.faults.filter((f) => f.grave).length} grave)`,
+  );
 }
 const [tag, ...ids] = process.argv.slice(2);
 await Promise.all(ids.map((id) => judge(tag, id)));

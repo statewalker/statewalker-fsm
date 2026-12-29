@@ -14,7 +14,13 @@ export const SCRATCH = process.env.SCRATCH;
 if (!SCRATCH) throw new Error("set SCRATCH, a folder outside the checkout");
 
 export function logCost(label, tier, usd, sec) {
-  const line = [new Date().toISOString().slice(0, 19), label, tier, usd.toFixed(3), Math.round(sec)];
+  const line = [
+    new Date().toISOString().slice(0, 19),
+    label,
+    tier,
+    usd.toFixed(3),
+    Math.round(sec),
+  ];
   appendFileSync(join(ROOT, "costs.tsv"), `${line.join("\t")}\n`);
 }
 export const obj = (properties, required = Object.keys(properties)) => ({
