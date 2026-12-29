@@ -10,7 +10,7 @@ import { RUNTIMES } from "./runtimes.mjs";
 const root = join(import.meta.dirname, "..");
 async function change(name) {
   const [proc, id] = name.split("/");
-  const form = id.split(/-(?=\d+$)/)[0].replace("+", "");
+  const form = id.split(/-(?=\d+$)/)[0].replace("+", "").replace("small-", "");
   const old = join(root, "made", proc, id);
   const out = join(root, "made", proc, `${id}-changed`);
   if (existsSync(join(out, "made.json"))) return console.log(`${name}: is changed`);

@@ -1,16 +1,8 @@
 #!/usr/bin/env node
 import { randomUUID } from "node:crypto";
 // make.mjs <process>/<design>-<n> …: the makers, two at a time. Designs: handlers, scripts, facts, stage; scripts+ and the
-// like get the analysis of stage-1 too. What is finished is kept in made/, and a second call goes on where it stopped.
-import {
-  copyFileSync,
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+// like get the analysis of stage-1 too. Names that begin with small- are made by the small tier. What is finished is kept in made/, and a second call goes on where it stopped.
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { build } from "esbuild";
 import { analysis } from "./analysis.mjs";
@@ -27,6 +19,14 @@ const TOOLS = (form) => [
   "--disallowedTools",
   `Read(//home/**),Read(//root/**)`,
 ];
+/** In the assembly nothing is said of reports out of order, so its kit does not claim it (MEASURES.md, change 6). */
+const common = (process) =>
+  process === "assembly"
+    ? read("kit", "COMMON.md").replace(
+        "The same thing may be reported twice, late, or in another order than it happened.",
+        "The same thing may be reported twice, or late.",
+      )
+    : read("kit", "COMMON.md");
 export async function folder(process, form, dir, { changed } = {}) {
   mkdirSync(join(dir, "examples"), { recursive: true });
   const P = join(root, "processes", process);
@@ -45,7 +45,7 @@ export async function folder(process, form, dir, { changed } = {}) {
       .join(",\n")}\n}\n`;
   writeFileSync(join(dir, "events.json"), lines(events));
   writeFileSync(join(dir, "operations.json"), lines(operations));
-  writeFileSync(join(dir, "KIT.md"), `${read("kit", "COMMON.md")}\n${read("kit", `${form}.md`)}`);
+  writeFileSync(join(dir, "KIT.md"), `${common(process)}\n${read("kit", `${form}.md`)}`);
   cpSync(join(P, "examples"), join(dir, "examples"), { recursive: true });
   const world = {
     name: "world",
@@ -98,8 +98,9 @@ const REVIEW = (
 ${files}`;
 export async function make(name) {
   const [proc, id] = name.split("/");
-  const [kind, n] = id.split(/-(?=\d+$)/);
-  const form = kind.replace("+", "");
+  const [kind] = id.split(/-(?=\d+$)/);
+  const form = kind.replace("+", "").replace("small-", "");
+  const tier = kind.startsWith("small-") ? "small" : "normal";
   const out = join(root, "made", proc, id);
   if (existsSync(join(out, "made.json"))) return console.log(`${name}: is made`);
   const dir = join(WORK, "make", proc, id.replace("+", "p"));
@@ -121,6 +122,7 @@ export async function make(name) {
       ...(s.session ? ["--resume", s.session] : ["--session-id", randomUUID()]),
     ];
     const r = await claude(`make ${name} ${step}`, prompt, {
+      tier,
       cwd: dir,
       args,
       budget,
@@ -143,6 +145,8 @@ export async function make(name) {
     cpSync(join(dir, "play.json"), join(WORK, "make", proc, `${id}.plan.json`));
     await talk("inside", INSIDE, 2);
     if (!s.review) {
+      // as it was before the review, to see what the review is worth
+      cpSync(dir, `${dir}.before-review`, { recursive: true });
       const files = [
         "source.md",
         "KIT.md",
@@ -164,6 +168,7 @@ export async function make(name) {
                 obj({ grave: { type: "boolean" }, source: text, course: text, place: text }),
               ),
             }),
+            { tier },
           ),
         ),
       );
@@ -197,14 +202,11 @@ export async function make(name) {
         sec: s.sec,
         lines,
         steps: s.done,
-        scenarios: undefined,
       },
       null,
       1,
     ),
   );
   console.log(`${name}: made, $${s.usd.toFixed(2)}, ${s.sec} s, ${lines} lines`);
-  void rmSync;
-  void n;
 }
 if (process.argv[1] === import.meta.filename) await pool(process.argv.slice(2), 2, make);

@@ -5,6 +5,12 @@ export function lines({ records, state }) {
   const add = (r, key, grave) => out.push({ key, at: r.at, grave });
   for (const r of records) {
     const i = r.input;
+    // "account-closed" is "the last mail": whether late news is still mailed after it, the text does not settle
+    if (r.op === "mail.send" && i.kind !== "confirm-address" && i.kind !== "account-closed") {
+      const erased = records.findLast((x) => x.op === "accounts.erase" && x.input.email === i.to && x.at <= r.at);
+      const again = records.some((x) => x.input.kind === "confirm-address" && x.input.to === i.to && x.at > (erased?.at ?? 0) && x.at <= r.at);
+      if (erased && !again) continue;
+    }
     if (r.op === "mail.send")
       add(
         r,
@@ -79,3 +85,5 @@ export function invariants({ records, state }) {
   }
   return out;
 }
+/** An empty basket that is ordered is no case: the text says nothing of it. */
+export const fair = ({ records }) => !records.some((r) => r.op === "payments.request" && !r.input.amount);

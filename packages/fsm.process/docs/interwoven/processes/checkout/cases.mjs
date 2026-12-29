@@ -151,7 +151,10 @@ export function generate(seed) {
           e(known.at + 3 * H, "customer.registered", { email, name: who, basket: null });
       } else {
         pressed = Math.max(pressed, known.at + r.int(10, 400) * M);
-        if (pressed > t + 2 * D) e(pressed - 5 * M, "basket.changed", { basket: b, items: lamps });
+        if (pressed > t + 2 * D) e(pressed - 5 * M, "basket.changed", {
+            basket: b,
+            items: [...lamps, { sku: "bulb-01", qty: 2, price: 5 }],
+          });
         if (r.chance(0.5)) {
           e(pressed, "basket.order", { basket: b, email: null });
           e(pressed + r.int(2, 20) * M, "customer.signedIn", { email, basket: b });
@@ -216,7 +219,6 @@ export function generate(seed) {
             });
         }
       }
-      if (r.chance(0.12)) e(pressed - 1 * M, "customer.cancelled", { basket: b });
       ends = Math.max(ends, begins);
       if (late.includes(how) || how === "silentAfterNo") closing = false;
     }

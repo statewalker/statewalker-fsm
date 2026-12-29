@@ -35,7 +35,7 @@ export async function casesOf(p, from, n, rules) {
     }
     const made = { scenario: c, seen, want: p.lines(seen) };
     // a case whose right end hangs on the second at which a call is tried again is no fair case
-    if ((await score(p, made, handlers(p.reference(rules)))).right) out.push(made);
+    if ((await score(p, made, handlers(p.reference(rules)))).right && (p.fair?.(seen) ?? true)) out.push(made);
     else dropped.push(c.id);
   }
   return out;

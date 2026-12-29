@@ -23,7 +23,7 @@ const FORM = {
 };
 const strip = (code) => code; // the maker's own comments stay: they are part of what one gets to read
 export function material(process, id, only) {
-  const form = id.split(/-(?=\d+$)/)[0].replace("+", "");
+  const form = id.split(/-(?=\d+$)/)[0].replace("+", "").replace("small-", "");
   const f = RUNTIMES[form];
   const files = only ? [f.more] : [f.more, f.file].filter(Boolean);
   const body = files
