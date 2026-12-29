@@ -120,6 +120,11 @@ export function check(p, events, code) {
         if (!list(s.cue).includes(cue)) continue;
         const may = allowed(s, at);
         if (!may.length) say(`${id}|${text(s)}`, `scene ${id}: no outcome when ${text(s)}`, way);
+        // tried afterwards (plant-facts.mjs); no maker was told of it: what the event says as a value, not only in the text of `if`
+        for (const [f, values] of Object.entries(may.length ? (s.facts ?? {}) : {}))
+          for (const v of values)
+            if (!may.some((o) => !o.given?.[f] || o.given[f].includes(v)))
+              say(`${id}|${text(s)}|${v}`, `scene ${id}: no outcome when ${f} is ${v} and ${text(s)}`, way);
         if (may.length > 1)
           for (const o of may)
             if (!o.if)

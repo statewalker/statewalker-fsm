@@ -100,6 +100,15 @@ ${JSON.stringify(key, null, 1)}
 THE ANSWERS
 ${JSON.stringify(got, null, 1)}`;
 
+/** A marker that left cases out is asked again. */
+async function whole(n, name, prompt, schema, opt) {
+  let r;
+  for (let i = 0; i < 3; i++) {
+    r = await ask(name, i ? `${prompt}\n\nAnswer for all ${n} cases.${"!".repeat(i - 1)}` : prompt, schema, opt);
+    if (!n || r.value.cases.length === n) return r;
+  }
+  throw new Error(`${name}: ${r.value.cases.length} of ${n} cases marked`);
+}
 async function one(name) {
   const [proc, rest] = name.split("/");
   const [id, only] = rest.split(":");
@@ -127,7 +136,7 @@ async function one(name) {
   for (const tier of (process.env.READERS ?? "small,normal").split(",")) {
     const tag = `${proc}-${rest.replace(":", "-")}-${tier}`;
     const l = await ask(`read ${tag}`, list(m, proc), LIST, { tier });
-    const k = await ask(`mark ${tag}`, mark(key, l.value.items), MARK, { tier: "big" });
+    const k = await whole(0, `mark ${tag}`, mark(key, l.value.items), MARK, { tier: "big" });
     const got = Object.fromEntries(
       ["yes", "partly", "no"].map((x) => [x, k.value.items.filter((i) => i.found === x).length]),
     );
@@ -146,8 +155,7 @@ async function one(name) {
     };
     if (cases.length) {
       const s = await ask(`stuck ${tag}`, stuck(m, cases), CASES, { tier });
-      const mk = await ask(
-        `markstuck ${tag}`,
+      const mk = await whole(cases.length, `markstuck ${tag}`,
         markCases(
           stuckKey.map(({ id: i, about, question, key: kk }) => ({
             case: i,
