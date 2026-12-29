@@ -1,6 +1,6 @@
 # Storylines side by side: the party wall before and after
 
-Work in progress. This part was written before the first new run and is not changed afterwards.
+The next section was written before the first new run and is not changed afterwards. The results follow it.
 
 ## What counts as better, the same or worse
 
@@ -25,3 +25,93 @@ Between the two limits a measure is the same. If one run is better and the other
 Right ends of the played cases (1 of 2 before), open points, inventions, cost, time and lines are reported but decide nothing: with two cases, or one number a run, they say too little.
 
 The seven named faults, each counted as still happening when the model lets it happen in the ordinary course (not only when the play shows it): the neighbour never hears the work was given up; damage reported during the works gets lost; one surveyor makes alone what two must make; a proposal is announced as the award; a silent person blocks the run; workers and payers have no part; people affected are not told. A fault half mended (one of two sides, one of two moments) counts as half.
+
+## Result
+
+**By the rule above: the same.** Most of the named faults are gone from the models. But the played cases are not better, and one of the two runs played worse than before. "Judge", "player" and "evaluator" below are fresh agents that did not see each other's work; the judge has the key.
+
+| Measure | Before | Run 1 (`side1`) | Run 2 (`side2`) | Mean | By the rule |
+|---|---|---|---|---|---|
+| A. Named faults that still happen, of 7 | 7 | 2 | 2.5 | 2.25 | better |
+| B1. Grave mistakes in the two played cases | 7 | 8 | 11 | 9.5 | the same (worse from 10) |
+| B2. Facts held in the played cases, of 24 | 21 | 21 | 16 | 18.5 | the same (worse from 18) |
+| C. Interactions kept / in part / lost or left out, of 19 | 13 / 5 / 1 | 15 / 3 / 1 | 13 / 5 / 1 | 14 kept | the same |
+| D. Usual evaluator, of 24 | 17 | not done (money) | 17 | one run only | the same |
+| E. Grave faults the judge finds in the model | 2 | 1 | 1 | 1 | the same (better at 0) |
+| All faults the judge finds | 11 | 10 | 9 | 9.5 | decides nothing |
+| Right ends of the played cases, of 2 | 1 | 1 | 1 | 1 | decides nothing |
+| Open points asked, of 11 | 9 | 8 | 9 | 8.5 | decides nothing |
+| Invented | 5 | 5 | 6 | 5.5 | decides nothing |
+| Cost of the run | $8.30 | $10.02 | $11.06 | $10.54 | decides nothing |
+| Minutes of the run | 54 | 48 | 35 | 41 | decides nothing |
+| Lines of the model file | 5653 | 5828 | 6619 | | decides nothing |
+
+B1 and B2 are each half a point from "worse". Run 2 alone is worse on both, run 1 alone is the same on both.
+
+The played cases one by one, facts held of 12 and grave mistakes:
+
+| Case | Before | Run 1 | Run 2 |
+|---|---|---|---|
+| c1: one neighbour silent, one consents | 11, 4 grave, right end | 9, 6 grave, cut off | 5, 5 grave, cut off |
+| c2: counter notice, then given up | 10, 3 grave, wrong end | 12, 2 grave, right end | 11, 6 grave, right end |
+
+So c2, where people cross each other, came to the right end in both runs, which it did not before. c1, which came to the right end before, did not come to an end in either.
+
+## The seven named faults
+
+Counted in the model, as the criteria say. This count is mine, not a judge's: I built the structure, so read it with care.
+
+| Fault | Run 1 | Run 2 |
+|---|---|---|
+| The neighbour never hears the work was given up | gone; seen in play | half: the neighbour is told, but the owner's words were lost on a notice, so in play it came 82 days late |
+| Damage reported during the works gets lost | gone in the model; not played | gone in the model; not played |
+| One surveyor makes alone what two must make | gone; seen in play | gone in the model; not played |
+| A proposal is announced as the award | gone; seen in play | gone in the model; not played |
+| A silent person blocks the run | half: silent neighbours and surveyors no longer block; an owner who does not answer a damage report does | still: the same owner's silence, and a neighbour who refuses in writing is asked again for ever |
+| Workers and payers have no part | still: workmen have no role, payment is only named in the terms | half: workmen are told; nobody is asked to pay or to confirm it |
+| People affected are not told | half: court decisions, replaced surveyors and the first surveyor (of the objection) are left out | half: the first surveyor is not told of the objection, workmen and surveyors not of access |
+
+No play reached the building work, so nothing about damage, access or payment was seen running.
+
+## What went wrong in the plays
+
+1. **Run 2, c1: a refusal was not understood.** The neighbour wrote "I will not appoint anybody" and ticked no. The form counted that as incomplete and asked again, 59 times. The promised limit of 10 days never came: it seems to start afresh at each new asking. I saw that in the log; I have not traced it in the engine.
+2. **Run 1, c1: the owner was asked every hour whether the work starts now**, after saying it starts on 14 June. The guide says a typed date is to be waited for; the writer did not do it here, and no check found it.
+3. **Both: what people say on a notice is easily lost.** A person who is told something gets a form with it. The players answered there, and the answer went nowhere useful or the form had closed. In run 2 the owner gave up the work that way. This is a weakness of the structure as I built it: the leader's notices take no reply at all.
+4. **Run 1: the owner's name was blank** in the messages about a dispute. This was a fault of my compiler: a child started by an entry of a list read its parent's values as its own. Mended after both runs, with a test; the runs above have the fault.
+5. **Both: the first objection goes straight to the third surveyor**; the first surveyor never sees it.
+
+## Did the runs use the structure, and rightly?
+
+Yes, both used it throughout: shared facts, one process for each neighbour, dispute and damage beside the main one, doors for what may come at any time, and one place that tells each person.
+
+- Rightly: giving up, damage and access as doors; disputes with a life of their own; an award that is a fact only when both surveyors, or the third, have decided.
+- Not enough: in run 2 nothing listens to the notice of access. In run 2 a counter notice can still come in after the award is made, and then changes nothing (the judge's grave fault). In run 1 a counter notice counts as unheard news and so jumps over the choice of the third surveyor (the judge's grave fault). Both grave faults are of the new kind: a storyline that hears something at the wrong moment.
+
+**Easier to read? My view only; no fresh reader was asked (money).** The model file has about the same size: 7 processes instead of 6, 65 and 67 steps instead of 63. Who hears what stands in one place, which is easier. What happens next is harder to follow, because it hangs on conditions over facts and not on arrows. The generated charts are clearly more: 14 and 20 instead of 6, with 11,613 and 13,372 lines instead of 8,666.
+
+## A gap in the proof
+
+Neither run has a test path to its main good end. My path finder throws away each run that needed time to pass, and the good end always needs time. The report says only "paths pass" and does not name the missing end. The evaluator found this in run 2 (0 of 3 for paths) and reached the good end itself with eight paths of its own.
+
+## Caveats
+
+- One run before, two after, two played cases, and players that answer differently each time. Differences of a few points say nothing.
+- **The last play (run 1, c1) had a limit of 44 messages, not the usual 70**, to stay under the cap. I think it changes nothing about the end: the question came every hour, and 14 June was 42 days off. The judge of that play counted two grave mistakes for steps after the cut.
+- Run 1 has no evaluator score.
+- During run 1 the compiler ran without end on a model that went round in a circle. I mended it while the run was going on (it now names the circle). The writer had already found the circle, so the run was not started again. It cost about 15 minutes and a dollar. Run 2 did not meet it. It is the only change between the freeze and the end of the runs.
+- What I had seen before the runs: the README of this folder with the list of faults, the play script, the end of the cost table. Not the key, nor the old model. The seven faults were in my task, so the general rules I wrote for the guide were written by somebody who knew them. No word about walls or surveyors is in the material the agents got.
+- The mend of the blank name came after the runs: 197 tests of the Formalizer pass, both models that start children from lists compile. The 131 older models were compared before the runs, not again after this mend; it touches only children started by an entry of a list, which they do not have.
+
+## What I would mend before the eight scenarios
+
+Not done, because it would change what was measured:
+
+1. A limit runs from the first asking, not from the last.
+2. A form that asks again and again without a wait, or that refuses a plain "no", is a finding.
+3. Paths that need time are kept, and a good end without a path is a finding.
+4. A reply on a notice reaches somebody, for the leader too.
+
+## Money
+
+$39.54 of $40: small trial $1.46, the two runs $21.08, experts $0.29, judges $2.91, plays $9.81, judges of the plays $1.28, evaluator $2.72. Each call is in `costs.tsv`.
