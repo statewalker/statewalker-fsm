@@ -156,6 +156,8 @@ export function generate(seed, rules = {}) {
 function tidy(events) {
   const left = {};
   const joined = {};
+  const gave = {};
+  const cast = new Set();
   const out = [];
   let last = -1;
   for (const x of [...events].sort((a, b) => a.at - b.at)) {
@@ -165,6 +167,18 @@ function tidy(events) {
     if (who && (left[who] !== undefined || !joined[who])) continue;
     if (x.type === "mail.returned" && !joined[who].email) continue;
     if (x.type === "proxy.given" && left[p.to] !== undefined) continue;
+    // the very same thing said again is a report heard twice, not a second act (MEASURES.md, change 7)
+    if (x.type === "vote.opened") cast.clear();
+    if (x.type === "proxy.takenBack") delete gave[p.from];
+    if (x.type === "proxy.given") {
+      if (gave[p.from] === p.to) continue;
+      gave[p.from] = p.to;
+    }
+    if (x.type === "ballot.cast") {
+      const same = JSON.stringify(p);
+      if (cast.has(same)) continue;
+      cast.add(same);
+    }
     if (x.type === "member.left") {
       if (left[p.member] !== undefined) continue;
       left[p.member] = x.at;

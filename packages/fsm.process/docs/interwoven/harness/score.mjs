@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // score.mjs <process> <folder of a design> [first seed] [how many] [change]: every case played once; a line of the
 // result, and all faults in results/<name>.json. No model is asked.
+import { fork } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -59,7 +60,37 @@ export function sum(rows) {
 }
 if (process.argv[1] === import.meta.filename) {
   const [proc, folder, from = "1001", n = "200", changed] = process.argv.slice(2);
-  const rows = await scoreAll(proc, folder, Number(from), Number(n), changed);
+  if (process.send) {
+    const rows = await scoreAll(proc, folder, Number(from), Number(n), changed);
+    process.send(rows, () => process.exit(0));
+    await new Promise((r) => setTimeout(r, 60_000));
+  }
+  // three at a time, each its part of the seeds (an even number: every second case has trouble)
+  const size = 2 * Math.ceil(Number(n) / 6);
+  const parts = Array.from({ length: Math.ceil(Number(n) / size) }, (_, i) => [
+    Number(from) + i * size,
+    Math.min(size, Number(n) - i * size),
+  ]);
+  const rows = (
+    await Promise.all(
+      parts.map(
+        ([a, k]) =>
+          new Promise((done, fail) => {
+            const c = fork(
+              import.meta.filename,
+              [proc, folder, a, k, ...(changed ? [changed] : [])].map(String),
+            );
+            let got;
+            c.on("message", (m) => {
+              got = m;
+            });
+            c.on("exit", (code) =>
+              got ? done(got) : fail(new Error(`a part ended with ${code}`)),
+            );
+          }),
+      ),
+    )
+  ).flat();
   const s = sum(rows);
   const out = join(import.meta.dirname, "../results");
   mkdirSync(out, { recursive: true });
