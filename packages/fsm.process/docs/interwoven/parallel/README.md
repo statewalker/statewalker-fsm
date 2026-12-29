@@ -26,9 +26,9 @@ With the third setting:
 - "Two days before the meeting" and "every day while closing" can be said in a trigger. The earlier report was wrong to call this impossible.
 - One change reaches 200 children in 80 to 440 milliseconds.
 
-**What it does not give.** The table of who reacts to what is good to read, but it finds hardly any forgotten case by itself. A rule change was right, but not cheaper than elsewhere. @@SHORT@@
+**What it does not give.** The table of who reacts to what is good to read, but it finds hardly any forgotten case by itself. A rule change was right, but not cheaper than elsewhere. A fresh AI that never saw my libraries wrote right programs from the description and the guide, four times out of four. But it kept to this form only when a stricter guide demanded it.
 
-**What favoured this design.** I began from the finished plan of design C (roles, storylines, scenes), and I had read the key and the cases' generator. So the scores say "the engine can carry it". They do not say "this form is easy to get right".
+**What favoured this design.** I began from the finished plan of design C (roles, storylines, scenes), and I had read the key and the cases' generator. So the scores say "the engine can carry it". Whether the form is easy to get right is for the four fresh makings to say (part 9): their makers had neither the plan nor the key.
 
 | rule of `MEASURES.md` | asked | found |
 | --- | --- | --- |
@@ -39,7 +39,7 @@ With the third setting:
 | 5 size | 200 children in under 1 second | 80 ms for small children; 390 to 440 ms for the last of 200 calls in the assembly |
 | apart: can it be seen? | half of the planted faults | **no**: 2 of 15 for certain, 5 if one reads very long lists |
 | apart: can it be changed? | 95% right, not dearer than C | right in both; checkout cheaper ($0.64, C $0.84), **assembly dearer** ($0.95, C $0.61) |
-@@WRITEROW@@
+| apart: can an AI write it? | 90% right | **yes**: 100%, 100%, 100% and 95% (100% with both readings) |
 
 ## How it is built
 
@@ -93,7 +93,7 @@ With that rule the facts look much like a log of what was heard. That is a price
 
 One small flaw: when paying and cancelling happen at the same instant, the customer can get both "cancelled" and "money-back".
 
-## 3. The engine fault
+## 3. The engine fault: unloading
 
 The engine unloads children that wait (`hotSet`, on by default). **If a child is unloaded while the answer of its job is being stored, it goes on twice**, once as the old copy and once loaded anew. The next child it starts then fails: `instance root.3 of run r is out of the hot set`.
 
@@ -184,12 +184,32 @@ A fresh agent of the normal tier (strength of AI) got the finished library and `
 
 The one wrong checkout case has an extra mail "order-dropped". Changing is safe here, and costs about twice what it costs with plain handlers. By my rule: yes for the checkout, no for the assembly, because of the cost.
 
-@@MAKING@@
+## 9. Can an AI write it?
+
+A fresh agent of the normal tier got the description, the events and operations, `GUIDE.md`, `facts.ts` and the small example `example/` (a restaurant). No plan, no key, no cases. Same cases as in part 1, scored once, nothing mended.
+
+| | strict | both readings | cost | minutes | lines |
+| --- | --- | --- | --- | --- | --- |
+| checkout, with `GUIDE.md` | 199 of 199 | 199 | $1.65 | 9 | 645 |
+| assembly, with `GUIDE.md` | 200 of 200 | 200 | $1.24 | 7 | 543 |
+| checkout, stricter guide | 199 of 199 | 199 | $1.90 | 11 | 698 |
+| assembly, stricter guide | 190 of 200 | 200 | $1.88 | 11 | 1,123 |
+
+The two checkouts also pass the six cases by hand (one of them by the other reading of one case).
+
+**With the first guide the makers did not keep to the form.** The assembly is one log and one function of about 400 lines that plays it again and says what is due; the charts have one to three states and only carry it out. That is a journal inside the engine, just what this test was to do without. The checkout is nearly one big chart: 39 of its 49 states are in `Basket`. Both are right, but they are no evidence for this form.
+
+**So I made a second pair with a stricter guide** (`GUIDE-strict.md`: a child for each life, the course in the charts, no log that is played again). I wrote it after seeing the first pair, and it knows nothing of the two processes. These two do keep to the form: Basket, Order, Payment, Customer; and Member, Phone, Proxy, Meeting, Motion, Vote, Ballot, Minutes, Task. They are longer and cost more, and are no more right.
+
+In money: plain handlers cost $0.76 to $0.87 for a making, design C $1.50 to $2.10 without its review and $2.64 to $3.56 with it. This form costs about twice the handlers.
+
+**My reading, not a measurement:** an AI drifts to one central place for the rules when it may, because that is simpler to get right. The parallel form is a choice for the sake of people who read the charts, or of processes that change apart. It does not make the program more right.
+
 
 ## What this does not show
 
-- **I am the maker, and I knew the key.** See above. The rule changes began from my right library.
-- **One change for each process, and few makings.** Differences of some cents or lines are chance.
+- **I am the maker of the two libraries in parts 1 to 7, and I knew the key.** See above. The rule changes began from my right library.
+- **One change for each process, two makings for each, and only at the normal tier.** A weaker maker was not tried, and that is where the earlier designs came apart. Differences of some cents or lines are chance.
 - **The simulated world hands over one event after the other** and lets the run come to rest. Races were tried apart (part 2), not in the scored cases.
 - **Nothing ran for months.** How a run that never ends grows is known only from 609 events.
 - **One host at a time.** An old host beside a new one was tried 24 times; its writes did not fall between two reactions.
@@ -203,7 +223,14 @@ The one wrong checkout case has an extra mail "order-dropped". Changing is safe 
 
 ## Cost
 
-@@COST@@
+Seven calls, **$8.74** of $25. All normal tier; each is a line of `cost.jsonl`.
+
+| | |
+| --- | --- |
+| two rule changes | $1.60 |
+| planting the faults | $0.46 |
+| two makings, first guide | $2.89 |
+| two makings, stricter guide | $3.79 |
 
 ## To play it again
 

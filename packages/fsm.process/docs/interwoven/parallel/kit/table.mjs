@@ -16,6 +16,7 @@ function tops(text) {
 function whole(all, name, seen = new Set()) {
   if (seen.has(name) || !(name in all)) return "";
   seen.add(name);
+  if (!Object.hasOwn(all, name)) return ""; // a word such as "constructor"
   return [all[name], ...uniq(all[name].match(/[A-Za-z_]\w*/g) ?? []).map((w) => whole(all, w, seen))].join("\n");
 }
 export async function table(folder) {
