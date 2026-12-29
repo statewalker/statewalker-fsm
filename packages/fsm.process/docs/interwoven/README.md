@@ -8,13 +8,13 @@ An **HFSM** is a hierarchical finite state machine: named states, some inside ot
 
 ## The answer
 
-**As a formalism: mixed. It is a good picture, not a better way to get the program right.** Splitting the process into storylines (one small machine for each thing with a life of its own) and scenes (the only places where they meet) gave the most readable design. Fresh readers found 97 to 100% of the decision points in it, against 87 to 98% in the others. But plain event handlers, durable scripts, and facts with rules reached the same right behaviour, for a quarter to a third of the money. A new rule was built in right in every form, and cost most in this one. What was hoped for most, that the machine shows forgotten cases before anything runs, came true for 3 of 16 planted faults.
+**As a formalism: mixed. It is a good picture, not a better way to get the program right.** Splitting the process into storylines (one small machine for each thing with a life of its own) and scenes (the only places where they meet) gave the most readable design. Fresh readers found 97 to 100% of the decision points in it, against 87 to 98% in the others. But plain event handlers, durable scripts, and facts with rules reached the same right behaviour, for a fifth to a third of the money. A new rule was built in right in every form, and cost most in this one. What was hoped for most, that the machine shows forgotten cases before anything runs, came true for 3 of 16 planted faults.
 
 **As an engine: no, not for the glue.** Our engine ran the storylines correctly: the same acts as a small runtime of 248 lines, in all 48 cases tried. But everything that joins the storylines had to be built beside it: the scenes, moves of several machines that happen together or not at all, clocks set to a date, and reading each other's state. What was left for the engine was to keep one word and some data for each storyline.
 
 **What did help was not a form at all: a second look.** Three fresh readers and one round of mending, for about one dollar, repaired both designs that had a grave fault. That worked in every form where it was tried.
 
-**What we would do.** Use the split into roles, storylines and scenes to think, and to show the process to people. Write the running part as ordinary event handlers over tables. Have it read by somebody fresh, and run it against generated cases, with some written by hand. Keep the HFSM engine for one process at a time with people and long waits in it. If the declared form is developed further, begin with the four additions at the end.
+**What we would do.** Use the split into roles, storylines and scenes to think, and to show the process to people. Write the running part as ordinary event handlers over tables. Have it read by somebody fresh, and run it against generated cases, with some written by hand. Keep the HFSM engine for what it was made for, one process at a time with people and long waits in it (not tested here). If the declared form is developed further, begin with the four additions at the end.
 
 ## The table
 
