@@ -108,7 +108,9 @@ export async function main([side, workflow, id, outDir, made = ""]: string[]) {
         ...events.map((e) => e.at),
         change,
       );
-      if (next === Infinity || next - start > 40 * 86_400_000) break;
+      // UNTIL: the case is left as it stands after so many hours, to be looked at
+      const last = Number(process.env.UNTIL ?? 960) * 3600_000;
+      if (next === Infinity || next - start > last) break;
       world.now = next;
       if (world.now >= change) {
         change = Infinity;

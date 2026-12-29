@@ -19,7 +19,14 @@ export const ms = (d: string | number) => {
   if (!m) throw new Error(`"${d}" is no duration ("5 minutes")`);
   return Number(m[1]) * UNIT[m[2]];
 };
-type Kept = { done?: true; value?: Json; error?: string; tries?: number; until?: number };
+type Kept = {
+  done?: true;
+  at?: number;
+  value?: Json;
+  error?: string;
+  tries?: number;
+  until?: number;
+};
 
 export function durable(o: {
   run(event: Json, step: Json, env: Json): Promise<unknown>;
@@ -94,6 +101,7 @@ export function durable(o: {
             const v = await busy<Json>(async () => fn({ attempt: (k.tries ?? 0) + 1 }));
             if (mine !== life) await gone();
             k.done = true;
+            k.at = o.now();
             // what a step gives is kept as JSON
             k.value = v === undefined ? undefined : JSON.parse(JSON.stringify(v));
             save();
@@ -102,6 +110,7 @@ export function durable(o: {
             k.tries = (k.tries ?? 0) + 1;
             if ((e as Error).name === "NonRetryableError" || k.tries > limit) {
               k.done = true;
+              k.at = o.now();
               k.error = (e as Error).message;
             } else {
               const n = k.tries;
@@ -136,10 +145,12 @@ export function durable(o: {
           const i = events.findIndex((e) => e.type === w.type);
           if (i >= 0) {
             k.done = true;
+            k.at = o.now();
             k.value = { type: w.type, payload: events[i].payload };
             events.splice(i, 1);
           } else if (o.now() >= k.until) {
             k.done = true;
+            k.at = o.now();
             k.error = `timed out waiting for ${w.type}`;
           }
           save();
