@@ -1,0 +1,107 @@
+[
+ {
+  "by": "roles",
+  "grave": true,
+  "source": "\"If the account is closed... account-closed is the last mail\" (CloseAccount acceptance); \"Sometimes money arrives after we have given up. Then we ask the warehouse again. If it can hold the goods, the order goes on as if nothing had happened.\"",
+  "course": "A customer's order is dropped after four days without money. The customer then closes the account: 'dropped' is not an open order, so the account is erased and account-closed is sent. Later the late money arrives. Paid (dropped branch) asks the warehouse again; if the hold succeeds, book() writes the order, courier.book is called and order-confirmed is mailed to the erased account, and order.revive moves it to paid. If the hold is refused, money-back is mailed to the erased account. Either way mail goes out after account-closed, and an order is booked for an account that no longer exists.",
+  "place": "scenes.mjs: Paid (case \"dropped\"); play.json: scenes.Paid lateRevive / lateRefund, and the open-order test isOpenOrder in scenes.mjs / CloseAccount open list (OPEN excludes dropped)"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "\"Cancelling twice is the same as cancelling once.\" and \"Nobody gets the same mail about the same thing twice.\" Also \"If the parcel is collected already, we send too-late.\"",
+  "course": "Order is collected (or the courier already refused a recall). Customer cancels: too-late is mailed. Customer cancels again (or the cancel event is reported twice): the order is still collected/delivered/kept/refused (no move is made), so Cancel's tooLate outcome mails too-late again. The same happens on the paid path: each cancel asks the courier, the courier refuses, and too-late is mailed again each time.",
+  "place": "scenes.mjs: Cancel (branches st === \"collected\"/\"delivered\"/\"kept\"/\"refused\" and the !r.ok branch); play.json: scenes.Cancel outcomes tooLate and cancelPaidTooLate"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "\"The courier may know that before we do: then it refuses to be called back, and that is also too late.\" together with \"on-its-way: When the courier has collected the parcel, we send on-its-way.\" and acceptance \"on-its-way is sent only when the parcel is collected before it is delivered\" / \"too-late only when the parcel is out\".",
+  "course": "Order is paid. Customer cancels; the courier refuses the recall (parcel already collected); too-late is mailed. cancelPaidTooLate moves nothing, so the order stays paid. The courier's collected notice then arrives (it may be late or doubled): Courier's onItsWay outcome matches 'paid' and mails on-its-way. The customer hears \"too late\" and then \"on its way\" about the same parcel, and the order's state never records the collection until that notice.",
+  "place": "play.json: scenes.Cancel outcome cancelPaidTooLate (no moves) and scenes.Courier outcome onItsWay (when order: paid); scenes.mjs: Cancel (paid branch) and Courier (collected branch)"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "\"Pressing twice is the same as pressing once.\" and \"Nobody gets the same mail about the same thing twice.\" Also \"Before we ask for money we ask the warehouse to hold the goods. If something is short, we send goods-short...\"",
+  "course": "A wished basket of a confirmed customer has goods that are short. Pursue sends goods-short. The customer presses Order again (or the Order event is reported twice): Press's wishedAgain outcome cues basket.pursue, Pursue asks the warehouse again, it refuses again, and goods-short is mailed again for the same missing items. The same happens when the customer signs in again with the basket in hand (SignedIn signedInAgain cues basket.claimed, which cues pursue).",
+  "place": "scenes.mjs: Pursue (branch !r.ok, mail goods-short), Press, SignedIn; play.json: scenes.Press outcome wishedAgain, scenes.SignedIn outcome signedInAgain, scenes.Pursue outcome short"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "\"If somebody registers with an address that is confirmed already, we only send already-registered, and nothing else changes\" together with \"Nobody gets the same mail about the same thing twice.\" and \"The same thing may be reported twice\" (KIT).",
+  "course": "A confirmed customer registers. already-registered is mailed. The customer's registration event is reported twice (or the form is sent twice): Register's already outcome mails already-registered again each time, because nothing records that it was sent.",
+  "place": "scenes.mjs: Register (confirmed/closing branch); play.json: scenes.Register outcome already"
+ },
+ {
+  "by": "storylines",
+  "grave": true,
+  "source": "\"We do not do that while something of theirs is open: an order that waits for money, one on its way, or one that was delivered less than 14 days ago. ... we erase the account and send account-closed as the last mail.\" Also: \"If the payment company answers that it cannot stop a request because the money is already confirmed, then it is confirmed\"",
+  "course": "An order is still asking (payment request open) when its four days run out. The order.drop clock fires: Drop moves the order to dropped, frees the goods, sends order-dropped, and cues payment.stopOpen and person.closingCheck together. The order is no longer in OPEN, so ClosingCheck erases the account at once: account-closed is sent and accounts.erase is called. StopOpen then gets 'already-confirmed' from the payment company, so the payment is confirmed and payment.paid is cued. Paid runs lateRevive: it holds the goods again, writes the order, books the courier and sends order-confirmed to an erased account, after account-closed. The same happens after a third rejection in Reject/giveUp, where the request may still be open. Lamps can be shipped and mail sent to an account that was closed as the last mail.",
+  "place": "play.json: scenes.Drop (outcome \"dropped\", cues payment.stopOpen and person.closingCheck), scenes.ClosingCheck, scenes.Paid (outcome \"lateRevive\"). scenes.mjs: Drop, ClosingCheck, Paid (case \"dropped\"). The account should wait until no request of its orders is still open, not only until the order is out of OPEN."
+ },
+ {
+  "by": "storylines",
+  "grave": false,
+  "source": "\"Pursue\" acceptance: \"goods are held only for a wished basket of a confirmed person\"; ReopenOnOrder: \"If they press 'Order' on another basket in the meantime, being signed in, they have changed their mind and the account stays.\"",
+  "course": "A customer's account is closing (asked to close while an order was open). A basket of theirs is still wished (for example, a basket.changed event or a Press cue arrives before ReopenOnOrder has run). Pursue accepts state 'closing' as a confirmed person, so it holds the goods and moves the basket to closed and the order to asking, and requests money for an account that has not reopened. The account then cannot close until that order is over.",
+  "place": "play.json: scenes.Pursue, outcome \"held\" (when.person includes \"closing\"). scenes.mjs: Pursue (the check on on.person.state, which admits \"closing\"). Also scenes.Press and scenes.ReopenOnOrder, whose cues run in no fixed order."
+ },
+ {
+  "by": "storylines",
+  "grave": false,
+  "source": "\"If the parcel is collected already, we send too-late. The courier may know that before we do: then it refuses to be called back, and that is also too late.\" and \"on-its-way ... when the courier has collected the parcel, we send on-its-way\"",
+  "course": "A customer cancels a paid order. courier.recall is refused because the parcel is already collected, so too-late is sent. The outcome cancelPaidTooLate has no move, so the order stays paid. The courier's 'collected' notice then arrives: Courier sees order paid and collected, and sends on-its-way after too-late. The customer gets two contradictory mails about one parcel, and the order never records that it was collected.",
+  "place": "play.json: scenes.Cancel, outcome \"cancelPaidTooLate\" (no moves). scenes.mjs: Cancel (the paid branch, after the failed courier.recall). Also scenes.Courier (outcome \"onItsWay\")."
+ },
+ {
+  "by": "storylines",
+  "grave": false,
+  "source": "\"Pressing twice is the same as pressing once.\" and \"Nobody gets the same mail about the same thing twice.\" and \"goods-short, naming what is missing, and ask for no money. The person can change the basket and press Order again.\"",
+  "course": "A customer presses Order on a basket whose goods are short: goods-short is sent and the basket stays wished. The customer presses Order again without changing anything. The outcome wishedAgain cues basket.pursue, Pursue asks the warehouse again, it refuses again, and goods-short is sent a second time for the same missing lamp. BasketChanged with unchanged lines has the same effect.",
+  "place": "play.json: scenes.Press, outcome \"wishedAgain\" (cues basket.pursue); scenes.Pursue, outcome \"short\". scenes.mjs: Press, Pursue (the call to warehouse.hold and the goods-short mail)."
+ },
+ {
+  "by": "storylines",
+  "grave": false,
+  "source": "\"Cancelling twice is the same as cancelling once.\" and \"too-late ... only when the parcel is out\" / acceptance \"cancelled is sent once, and too-late only when the parcel is out\"",
+  "course": "A customer cancels an order whose parcel is collected, delivered, kept or refused. The outcome tooLate sends too-late and moves nothing. The customer cancels again, and too-late is sent a second time. The same happens on a paid order after cancelPaidTooLate.",
+  "place": "play.json: scenes.Cancel, outcomes \"tooLate\" and \"cancelPaidTooLate\" (no state recorded). scenes.mjs: Cancel (the branches for collected/delivered/kept/refused and for paid when the recall is refused)."
+ },
+ {
+  "by": "storylines",
+  "grave": false,
+  "source": "\"account-closed as the last mail\" and \"Goods that come back later: we send return-refused, once.\"",
+  "course": "A delivered order passes its 14 days. WindowOver moves it to kept and cues closingCheck, so the account is erased and account-closed is sent. Afterwards the warehouse reports the goods returned. Return, in state kept, sends return-refused to the erased address, after account-closed, and the order moves to refused. The account is closed, yet mail still goes to it.",
+  "place": "play.json: scenes.WindowOver (outcome \"kept\", cues person.closingCheck); scenes.Return (outcome \"refuse\"). scenes.mjs: WindowOver, Return (the kept branch)."
+ },
+ {
+  "by": "limits",
+  "grave": true,
+  "source": "\"No lamp leaves the house without money.\" Also: \"Goods that come back within the 14 days, or before we even heard that they were delivered: the money goes back, with money-back.\"",
+  "course": "An order is paid, the courier is booked, and the parcel is not yet collected (state paid). warehouse.returned arrives. Return's paid branch refunds the payment and sends money-back, and the order moves to refunded. Nothing recalls the courier's parcel, so the courier later collects it and ships a lamp whose money has already gone back.",
+  "place": "scenes.mjs, export const Return (the paid/collected/delivered branch); play.json, scene Return, outcome moneyBack (moves order.refund, payment.refund, no courier recall)"
+ },
+ {
+  "by": "limits",
+  "grave": false,
+  "source": "\"We close it as soon as the last of these is over: we erase the account and send `account-closed` as the last mail.\" Acceptance: \"account-closed is the last mail\". Open means: an order that waits for money, one on its way, or one delivered less than 14 days ago.",
+  "course": "A closing account has an order that is dropped by the four-day limit. Drop cues person.closingCheck. isOpenOrder counts only asking, paid, collected and delivered, so the dropped order does not hold the account open. ClosingCheck erases the account and sends account-closed. Late money then arrives: Paid takes lateRevive, which books the courier and sends order-confirmed to the erased address after account-closed. Or it takes lateRefund and sends money-back after account-closed.",
+  "place": "scenes.mjs, const OPEN, isOpenOrder, export const ClosingCheck; play.json, scene Paid, outcomes lateRevive and lateRefund"
+ },
+ {
+  "by": "limits",
+  "grave": false,
+  "source": "\"Cancelling twice is the same as cancelling once.\" and \"Nobody gets the same mail about the same thing twice.\"",
+  "course": "A customer cancels an order that is collected. Cancel's tooLate branch sends too-late and changes no state. The customer (or a duplicated event) cancels again: too-late is sent again. The same happens for a paid order whose recall is refused: cancelPaidTooLate sends too-late and leaves the order in paid, so the next cancel refuses again and sends too-late again.",
+  "place": "scenes.mjs, export const Cancel (the collected/delivered/kept/refused branch and the recall-refused branch); play.json, scene Cancel, outcomes cancelPaidTooLate and tooLate"
+ },
+ {
+  "by": "limits",
+  "grave": false,
+  "source": "\"Each request is made once, with its own key\" (Pay goal) and \"each request has its own payment\" (acceptance). Also: \"If the warehouse refuses the hold ... The person can change the basket and press Order again\" and \"Pressing twice is the same as pressing once.\"",
+  "course": "(a) payments.request and warehouse.hold are called with no key of the program's own; the program relies on the host's automatic key, and nothing makes attempt 2 or 3 of the same basket a different act from attempt 1. A retried request can therefore return the first request's answer. (b) A basket is refused with goods-short; the customer changes it and presses Order again. Pursue calls warehouse.hold again with no key of its own; if the key repeats, the first refusal comes back and the goods are never held. (c) Each time Pursue runs on a short basket (for example, a second Order press), goods-short is sent again.",
+  "place": "scenes.mjs, export const Pay (payments.request call and its payment key); export const Pursue (warehouse.hold call and the goods-short mail); play.json, scene Pay (outcome request) and scene Pursue (outcome short)"
+ }
+]
