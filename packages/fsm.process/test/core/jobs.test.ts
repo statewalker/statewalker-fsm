@@ -405,6 +405,18 @@ describe("recovery after a crash between start and outcome", () => {
     expect(jobs.get("j")).toEqual({ status: "done", outcome: "second" });
   });
 
+  it("counts as work under way until its end is stored and told", async () => {
+    // An instance unloaded in between would go on twice (statewalker-fsm#535).
+    const files = await crashed(notify("ann", { recovery: "ask" }));
+    const changes: string[] = [];
+    const jobs = await table(files, {}, changes);
+    changes.length = 0;
+    const decided = jobs.decide("j", "fail");
+    expect([jobs.get("j")?.status, jobs.starting, changes]).toEqual(["failed", 1, []]);
+    await decided;
+    expect([jobs.starting, changes]).toEqual([0, ["j"]]);
+  });
+
   it("probes a job of policy probe: the effect happened, is under way, or starts again", async () => {
     for (const [answer, expected, calls] of [
       [{ happened: true, outcome: "found" }, { status: "done", outcome: "found" }, 0],

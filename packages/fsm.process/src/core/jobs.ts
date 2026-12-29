@@ -130,7 +130,7 @@ export class Jobs {
   private abandoned = false;
   /** Who waits for each job to end (`whenEnded`). */
   private readonly waiters = new Map<string, Array<(view: JobView | undefined) => void>>();
-  /** Jobs being started: see {@link JobExecutor.handsOver}. */
+  /** Jobs being started (see {@link JobExecutor.handsOver}) or whose end is being stored. */
   private startingCount = 0;
 
   private constructor(private readonly options: JobsOptions) {
@@ -291,14 +291,7 @@ export class Jobs {
       r.outcome = structuredClone(result.outcome);
     }
     this.controllers.delete(r);
-    try {
-      await this.write(r);
-    } finally {
-      // Told even when its record cannot be stored (statewalker-fsm#216): a store error must not
-      // leave the instance waiting for an outcome it already has. A reload recovers the job by
-      // its policy from what was stored.
-      this.changed(key);
-    }
+    await this.storeEnd(r);
     return true;
   }
 
@@ -312,8 +305,25 @@ export class Jobs {
       return;
     }
     r.status = "failed";
-    await this.write(r);
-    this.changed(key);
+    await this.storeEnd(r);
+  }
+
+  /**
+   * Stores a job's end, then tells the instance. Until it is told the job counts as work under
+   * way (`starting`): an instance unloaded in between would go on twice, once as this object and
+   * once loaded anew (statewalker-fsm#535).
+   */
+  private async storeEnd(r: JobRecord): Promise<void> {
+    this.startingCount++;
+    try {
+      await this.write(r);
+    } finally {
+      // Told even when its record cannot be stored (statewalker-fsm#216): a store error must not
+      // leave the instance waiting for an outcome it already has. A reload recovers the job by
+      // its policy from what was stored.
+      this.changed(r.key);
+      this.startingCount--;
+    }
   }
 
   /** Cancels the pending jobs a visit requested: their executors are aborted. */
@@ -332,7 +342,10 @@ export class Jobs {
     }
   }
 
-  /** The number of jobs being started: the instance is not resting while any is. */
+  /**
+   * The number of jobs being started, or whose end is being stored: the instance is not resting
+   * while any is.
+   */
   get starting(): number {
     return this.startingCount;
   }
