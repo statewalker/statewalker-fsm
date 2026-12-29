@@ -18,6 +18,8 @@ The LLM writes **one model, once**, in one session that sees the whole source; c
 | `compiler/routes.ts` | the data check (cells written on every route into a step), samples from schemas, the covering-route search (loop bounds, rounds, decisions evaluated on the values the route has fixed so far, and other values tried where the example's cannot stand), what the paths must see a child do |
 | `compiler/artifacts.ts` | prompts from the briefs, stand-in rows from the output schemas, the generated paths (answers from the form schemas, decision examples carried back to the writer of each cell), fixtures (a generic fake CLI per outside system, with flags every fake shares, one-shot answers, and merges that move the fake repository; `setup.sh` for git repositories with commits and branches) |
 | `$given` in `scripted/standins.gen.json` | what the replay gave each agent on each path (the variables and files it reads, the send-back reason): the stand-in fails the path when the run hands it anything else, so a value lost between two states is found |
+| `compiler/weave.ts` | storylines side by side: writes facts, conditions, children alongside a phase, tellings and doors out as the plain steps, rules and processes the rest of the compiler knows, and finds what they leave open; a model without facts passes untouched |
+| `compiler/explore.ts` | the paths of such a model: up to sixty runs of the library on the real engine in memory, in different orders, each going for an event no run has sent yet |
 | `compiler/children.ts` | a spawn's children played on the engine's tables, from their exact parameters: the cheapest way to the end, or through the event, the path needs; their answers by address (`root.1/Step/ask`), stand-in rows for one item (`when` its parameter), shared files |
 | `compiler/simulate.ts` | each generated path replayed through the engine's own `compileTable`/`evaluateTable` with no run: a path whose hop would send another event is dropped as not realizable; the kept ones get exact `vars`, `forms`, `files`, `children` checks; a form message, write or spawn whose expression fails is a finding; the rules layer's hand cases come from the replayed agent hops |
 | `compiler/completeness.ts` | the model's missing elements, one line each: `ASK` (a question to the owner) or `FIX` (the model claims something the chart cannot hold) |
@@ -32,6 +34,7 @@ The LLM writes **one model, once**, in one session that sees the whole source; c
 | `processes/Formalize3/` | the process: Read, Model, Compile, Ask, Answer, Check, Review, Weigh, Fix, Trial, Report; `prompts/` holds the writer's three (Model, Answer, Fix) and a line per code state |
 | `formalize.mjs`, `formalize.ts` | the process's host and command: the writer is the `claude` CLI in one conversation (`agent.session`), the code states are functions over the compiler and `check.sh` |
 | `examples/talk/` | a worked example (not a scenario): source and model, shown to the writer |
+| `examples/trip/` | a worked example with storylines side by side: a class trip, with a teacher, several parents and a coach company |
 | `check-model.sh` | what the writer runs after each change (`kit/check.mjs`): compile, `cli validate --strict`, layers 1 and 2 and the replay of the generated paths, without running one; prints the writer's findings, or `model: ok` |
 | `check.sh` | compile, `cli validate --strict`, `cli scopes`, `cli sequence`, the skill's `check.sh` (validate, build, layers 1 and 2, the generated paths with stand-ins: the one smoke run), RESULT.md |
 
@@ -72,8 +75,27 @@ A finding the writer judges wrong is a departure with `finding: "<id>"`: it is n
 ## How the model is written
 
 1. **Interview** (`--no-interview` leaves it out): the writer reads the source and asks its owner, once, up to twelve questions that change where a run goes or how it ends, each with a recommended answer. The answers hold as the source does.
-2. **Storylines and scenes:** `plots.json` holds the life of each aspect on its own, then the scenes that move several at once, each with a contract. `kit/plots.mjs` plays every order of the scenes.
+2. **Storylines and scenes:** `plots.json` holds the life of each aspect on its own, then the scenes that move several at once, each with a contract. `kit/plots.mjs` plays every order of the scenes, or of the storylines where they live side by side.
 3. **The inside of each scene**, one after another, in `model.json`. `kit/held.mjs` holds the model to its scenes.
+
+## Storylines side by side
+
+For a process whose parts live at the same time and concern each other while they run. A model says so with `facts`; one without them compiles as before, file by file. When to use it, and the rules for it, are in `writer/GUIDE.md`; `examples/trip/` shows it.
+
+| in the model | what it becomes |
+| --- | --- |
+| `facts` | a file of the run, `facts/<name>.json`: the value (one entry, or one by key) or the numbered entries |
+| `share` | a step that starts the generated process `Share`, which writes the fact; with `firstWins` it finds out who was first |
+| `conditions`, `reacts` | one question, compiled into the event table of every state that waits where it matters. No `subscribe`, no central log: a state that comes later sees the same fact and catches up |
+| `alongside` | the phase's handler starts the children, once, when it begins; for the entries of a list, children sleep until theirs appears |
+| `tells`, `tell` | a line in the list of notices; one generated `Desk…` per role shows it to them, and what they answer reaches the one who started the run |
+| `doors` | a generated process `Door…` with a form that is never asked (`declinable: false`) and stays open |
+| `many`, `who` | the form says for whom it is; each of them has a desk of their own |
+| `duties` | the table of duties in `MAPPING.md`; one without a step is a finding |
+
+Findings of its own: `FACT` (nobody writes it, nobody reads it), `HEAR` (a state that waits has no event for what concerns its process), `TOLD` (somebody is neither told nor named as not told), `LIMIT` (a form to somebody else without a deadline or a reason), `DUTY` (somebody or something of the source without a step), `STUCK`, `RUN` and `BUILD` (what the runs on the engine found), `COVER` (an event no run sent).
+
+Limits: 16 children alongside one phase and 16 desks and doors in one run, which is the engine's own limit for one state. An entry of a list wakes a child that was started before, so `atMost` bounds how many there can be. The address of a person of a role is a line in the form, as the engine knows roles only.
 
 ## Goals and acceptance criteria
 

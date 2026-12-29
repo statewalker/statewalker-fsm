@@ -2,12 +2,74 @@
 // held.mjs: model.json held to the scenes of plots.json. Each scene is a step or a phase of the main process under
 // its own name, with its goal and criteria; routes leave it only where its outcomes lead; it reads from the others
 // only what its contract needs; and nothing holds more than seven parts: a bigger scene has scenes inside.
+// Storylines side by side are held by their lives and facts: each plot is a process, each meeting a fact they share.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { sideBySide } from "./plots.mjs";
 
 const list = (x) => x ?? [];
 const bare = (x) => x.replace(/\?$/, "");
+/** Each plot is the life of a process; each meeting one fact, which its processes write or react to. */
+function livesHeld(p, m) {
+  const out = [];
+  const processes = new Map(m.processes.map((x) => [x.name, x]));
+  const facts = new Map(list(m.facts).map((f) => [f.name, f]));
+  const doors = new Set(list(m.doors).map((d) => d.id));
+  const lives = new Map(p.plots.map((x) => [x.id, x.life]));
+  for (const x of p.plots)
+    if (!processes.has(x.life))
+      out.push(`the plot ${x.id} is the life of ${x.life}, which is no process of the model`);
+  const asks = (c, fact) =>
+    c.fact === fact || new RegExp(`\\bfacts\\.${fact}\\b`).test(`${c.when ?? ""} ${c.of ?? ""}`);
+  const about = (proc, fact) => {
+    const f = facts.get(fact);
+    if (list(f.writtenBy).includes(proc)) return true;
+    const heard = new Set(
+      list(m.conditions)
+        .filter((c) => asks(c, fact))
+        .map((c) => c.id),
+    );
+    const text = JSON.stringify(processes.get(proc));
+    const on = [...text.matchAll(/"on":"(\w+)"/g)].some((x) => heard.has(x[1]));
+    // the one that waits for its entries is woken by them
+    const each = m.processes.some((x) =>
+      list(x.phases).some((ph) =>
+        list(ph.alongside).some((a) => a.each === fact && a.process === proc),
+      ),
+    );
+    return on || each || new RegExp(`\\bfacts\\.${fact}\\b`).test(text);
+  };
+  for (const s of p.scenes) {
+    if (!s.fact) continue;
+    if (!facts.has(s.fact)) {
+      out.push(`the scene ${s.id} is the fact ${s.fact}, which the model does not have`);
+      continue;
+    }
+    for (const life of new Set(
+      s.outcomes.flatMap((o) => list(o.moves).map((x) => lives.get(x.slice(0, x.indexOf("."))))),
+    ))
+      if (processes.has(life) && !about(life, s.fact))
+        out.push(
+          `the scene ${s.id} moves ${life}, which neither writes ${s.fact} nor asks about it: a reaction is missing, or the scene is wrong`,
+        );
+  }
+  const met = new Set(p.scenes.map((s) => s.fact));
+  for (const f of facts.keys())
+    if (!met.has(f)) out.push(`the fact ${f} is no scene's: name the scene that writes it`);
+  const ends = new Set(list(m.processes[0].ends).map((e) => e.event));
+  for (const e of list(p.ends))
+    if (!ends.has(e.event)) out.push(`the end ${e.event} is no end of ${m.processes[0].name}`);
+  for (const w of [...facts.values()].flatMap((f) => list(f.writtenBy)))
+    if (!processes.has(w) && !doors.has(w))
+      out.push(`${w} writes a fact and is no process or door`);
+  return out;
+}
 export function heldProblems(p, m) {
+  if (list(m.facts).length && !sideBySide(p))
+    return [
+      "the model has shared facts, and the plots follow one order: give each plot its `life` and each meeting its `fact`, and leave `then` out",
+    ];
+  if (sideBySide(p)) return livesHeld(p, m);
   const out = [];
   const main = m.processes[0];
   const steps = new Map(main.steps.map((s) => [s.id, s]));

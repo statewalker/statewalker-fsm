@@ -37,7 +37,7 @@ import {
   reviewsOf,
   reviewText,
   sorted,
-  THREADS,
+  threadOf,
 } from "./compiler/review.ts";
 import { weave } from "./compiler/weave.ts";
 
@@ -155,6 +155,8 @@ function codeStates(opts: {
         ["model.schema.json", "model.schema.json"],
         ["examples/talk/source.md", "talk/source.md"],
         ["examples/talk/model.json", "talk/model.json"],
+        ["examples/trip/source.md", "trip/source.md"],
+        ["examples/trip/model.json", "trip/model.json"],
         ...["plots", "seams", "held"].map((x) => [`writer/${x}.mjs`, `${x}.mjs`]),
       ])
         await write(call, `kit/${to}`, await readFile(join(HERE, from), "utf8"));
@@ -212,7 +214,12 @@ function codeStates(opts: {
       if (code) return refused(out.split("\n").filter((l) => l.trim() && !/^model: \d+/.test(l)));
       // the checks have not run yet: only the questions are taken from what is found so far
       const compile = await readFile(at("logs/compile.json"), "utf8");
-      const found = findingsOf(spreadStops(weave(m).model), { compile, strict: "", setup: "", summary: "" });
+      const found = findingsOf(spreadStops(weave(m).model), {
+        compile,
+        strict: "",
+        setup: "",
+        summary: "",
+      });
       const { questions } = questionsOf(m, found);
       await write(call, "questions.json", `${JSON.stringify(questions, null, 2)}\n`);
       return { outputs: { problems: 0, questions: questions.length } };
@@ -257,7 +264,7 @@ function codeStates(opts: {
           `# What the last review sent back\n\n${reviewText(last) || "Nothing.\n"}\n# What the writer contests, and why\n\n${contested(m, part)}\n# What changed since in the files you are given\n\n${out || "Nothing.\n"}`,
         );
       }
-      return { outputs: { thread: THREADS[part] } };
+      return { outputs: { thread: threadOf(part, m) } };
     },
 
     async Sort(call) {

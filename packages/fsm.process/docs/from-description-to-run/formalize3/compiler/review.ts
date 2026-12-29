@@ -41,6 +41,12 @@ export const THREADS: Record<string, string> = {
     "**What the work finds or makes**: each document, verdict, list, record, message and change outside. List every one the source asks for. Follow each: who makes it and from what; on which routes it is missing or old; which record must name it, on the failed routes too; who must be shown it before they decide, and whether they are. Something done outside and then forgotten by the run is a finding; so is a report that says something was done where it was not. So is what a step finds still wrong or left out, when it ends in a note and no decision reads it: the run then ends as done, with the remainder in its own report.",
 };
 
+/** Added to the words where storylines live side by side. */
+const SIDE_BY_SIDE =
+  " Processes here live at the same time and hear of each other through shared facts (`facts/…` in the rules): also follow each fact from whoever writes it to every process and person it concerns, **whatever they wait for at that moment**: who does not hear it, or is not told, though it changes what they do, pay or may expect; who among the people the source names has no step, door or telling at all; what is announced as settled before all who must agree have; which silence stops others. `Desk…` (one for each role that is told something), `Door…` (what may be said at any time) and `Share` (writes a fact) are the compiler's own: their rules are right, look only at what is said in them.";
+export const threadOf = (part: string, m: Model) =>
+  part === "words" && m.facts?.length ? THREADS[part] + SIDE_BY_SIDE : THREADS[part];
+
 const one = (t: unknown) => String(t ?? "").replace(/\s*\n\s*/g, " ⏎ ");
 
 /** The same JSON with short values on one line: the files hold a value a line, and a reader's tool cuts long ones. */
@@ -92,7 +98,9 @@ export const partsOf = (work: string) => (processesOf(work).length ? Object.keys
 
 /** What every reader is given, by path. */
 export function materialOf(work: string, m: Model): Record<string, string> {
+  // the compiler's own process that writes a fact says nothing about this one
   const library = processesOf(work).flatMap((name) => {
+    if (m.facts?.length && name === "Share") return [];
     const at = join(work, "processes", name);
     const prompts = join(at, "prompts");
     const files: [string, string][] = [

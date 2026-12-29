@@ -63,7 +63,7 @@ type Way = { open: Open; event: string; how: "answer" | "decline"; value?: Json;
 /** One thing that happened: an answer (which event of which form), or time passing. */
 type Act = { at: string; instance: string } | "clock";
 /** What a walk is to try: go as another did up to a point, then do this one thing, or let these processes act. */
-type Goal = { acts: Act[]; then?: Act; until?: string; lean?: Set<string> };
+type Goal = { acts: Act[]; thing?: Act; until?: string; lean?: Set<string> };
 type Walk = {
   seed: number;
   acts: Act[];
@@ -182,7 +182,8 @@ export async function explore(
                     : a,
                 );
             const row = outcomeRow(p, s, o.event, visit);
-            listAt((w.rows[p.name] ??= {}), s.id).push({
+            w.rows[p.name] ??= {};
+            listAt(w.rows[p.name], s.id).push({
               ...row,
               when: { instance: call.source.instance },
               attempt: visit,
@@ -298,7 +299,7 @@ export async function explore(
         random() * (calm ? 4 : 2);
       const now = w.acts.length;
       for (const x of ways)
-        chance(x.at, { acts: w.acts.slice(), then: { at: x.at, instance: x.open.instance } });
+        chance(x.at, { acts: w.acts.slice(), thing: { at: x.at, instance: x.open.instance } });
       for (const o of open) {
         const at = `${o.process.name}/${o.step.id}`;
         if (o.step.deadline && alarm !== undefined)
@@ -314,7 +315,7 @@ export async function explore(
         (now < goal.acts.length
           ? goal.acts[now]
           : now === goal.acts.length
-            ? goal.then
+            ? goal.thing
             : undefined);
       const time = goal?.until && now >= goal.acts.length && !w.went.includes(goal.until);
       let pick: Way | undefined;
@@ -411,7 +412,7 @@ export async function explore(
   const tried = new Map<string, number>();
   const missed = new Set<string>();
   const all = () => [...wanted].every((x) => count.has(x));
-  for (let i = 0; i < WALKS; i++) {
+  for (let i = 0; i < Number(process.env.F3_WALKS || WALKS); i++) {
     if (i > 3 && Date.now() - started > TIME) {
       notes.push(`the walks stopped after ${walks.length}: out of time`);
       break;
@@ -423,7 +424,10 @@ export async function explore(
     if (at) {
       chances.delete(at);
       tried.set(at, (tried.get(at) ?? 0) + 1);
-      if (tried.get(at)! > 2) wanted.delete(at), missed.add(at);
+      if (tried.get(at)! > 2) {
+        wanted.delete(at);
+        missed.add(at);
+      }
     }
     if (i >= 12 && (all() || (i >= 28 && ![...chances].some(([x]) => !count.has(x))))) break;
   }
@@ -482,10 +486,11 @@ export async function explore(
     names.set(w.end!, n);
     const name = `${w.end!.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase()}${n > 1 ? `-${n}` : ""}`;
     const rows: GenPath["rows"] = {};
-    for (const [p, states] of Object.entries(w.rows))
+    for (const [p, states] of Object.entries(w.rows)) {
+      rows[p] ??= {};
       for (const [s, xs] of Object.entries(states))
-        for (const x of xs)
-          listAt((rows[p] ??= {}), s).push({ ...x, when: { path: name, ...x.when } });
+        for (const x of xs) listAt(rows[p], s).push({ ...x, when: { path: name, ...x.when } });
+    }
     const lives = new Set(
       w.went.filter((x) => !/^(Desk|Share|Door)/.test(x)).map((x) => x.split("/")[0]),
     );

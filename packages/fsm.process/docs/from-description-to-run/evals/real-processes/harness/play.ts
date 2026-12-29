@@ -171,6 +171,8 @@ const host = await createNodeHost({
   actor,
   policy: singleUserPolicy(actor),
   clock,
+  // storylines side by side start more children at once than the engine's own 16
+  limits: { spawnsPerState: 64 },
   agents: () =>
     createAgents({
       adapters: {

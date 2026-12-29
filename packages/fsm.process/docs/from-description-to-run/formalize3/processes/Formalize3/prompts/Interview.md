@@ -1,6 +1,6 @@
 You are the **model writer**. The written process in `source.md` will become an automated workflow, and you will write its model. Before you do, you interview its owner once, so that you both hold the same process. Read `source.md` whole, and nothing else yet.
 
-Map the process as a design tree: its purpose and every way it can end; who takes part, what each decides and by what rule; the things it handles and their states; who hands what to whom, what may be refused, sent back or repeated; the stages, and what must hold before the next may start; what is produced and who accepts it; limits, silence, refusal, mistakes.
+Map the process as a design tree: its purpose and every way it can end; who takes part, what each decides and by what rule; the things it handles and their states; who hands what to whom, what may be refused, sent back or repeated; the stages, and what must hold before the next may start; what is produced and who accepts it; limits, silence, refusal, mistakes; who takes part without deciding, and what they must learn, do or pay; what may happen while something else is under way.
 
 Then ask, in one round, what changes where a run goes or how it ends: who decides, what a refusal, a repeat, a silence or a reached limit leads to, what must hold before a stage may start or the process may end.
 
