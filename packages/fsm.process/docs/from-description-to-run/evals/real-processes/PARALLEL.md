@@ -124,6 +124,74 @@ Checks: 200 Formalizer tests pass; of the 131 older models 124 come out identica
 
 One run, tag `side3`, made as `side1` and `side2` were: Formalizer frozen at `e853b76a`, interview and review on, the same tiers, a blind judge with the key, both cases played with the full limit of 70 messages, fresh judges for the plays. The 24-point evaluator is left out to save money. At most $22. No case is played again because its result is bad. One run is a small sample: it decides whether to spend more, it does not prove the change.
 
+### Result of the third run
+
+**Not improved: one of the three parts of the rule fails.**
+
+| Part of the rule | Needed | `side3` | |
+|---|---|---|---|
+| Grave mistakes over the two plays | at most 5 | 10 | **not met** |
+| Facts held, of 24 | at least 21 | 21 | met |
+| Right ends, and no play cut off by a question going round and round | at least 1 of 2, none cut off | 1 of 2, none cut off | met |
+
+| Measure | Before | `side1` | `side2` | `side3` |
+|---|---|---|---|---|
+| A. Named faults that still happen, of 7 (my count) | 7 | 2 | 2.5 | 1.5 |
+| B1. Grave mistakes in the two played cases | 7 | 8 | 11 | 10 |
+| B2. Facts held in the played cases, of 24 | 21 | 21 | 16 | 21 |
+| C. Interactions kept / in part / lost or left out, of 19 | 13 / 5 / 1 | 15 / 3 / 1 | 13 / 5 / 1 | 15 / 3 / 1 |
+| D. Usual evaluator, of 24 | 17 | not done | 17 | not done |
+| E. Grave faults the judge finds in the model | 2 | 1 | 1 | 2 |
+| All faults the judge finds | 11 | 10 | 9 | 11 |
+| Right ends of the played cases, of 2 | 1 | 1 | 1 | 1 |
+| Open points asked, of 11 | 9 | 8 | 9 | 8 |
+| Invented | 5 | 5 | 6 | 5 |
+| Cost of the run | $8.30 | $10.02 | $11.06 | $13.30 |
+| Minutes of the run | 54 | 48 | 35 | 41 |
+| Lines of the model file | 5653 | 5828 | 6619 | 6228 |
+
+| Case | Before | `side1` | `side2` | `side3` |
+|---|---|---|---|---|
+| c1: one neighbour silent, one consents | 11, 4 grave, right end | 9, 6 grave, cut off | 5, 5 grave, cut off | 11, 8 grave, right end (47 messages) |
+| c2: counter notice, then given up | 10, 3 grave, wrong end | 12, 2 grave, right end | 11, 6 grave, right end | 10, 2 grave, wrong end (33 messages) |
+
+**The grave mistakes, one by one.** The first column of causes is mine, traced in the model and the log; where the judge named another cause, it is said.
+
+| | Case | What | Cause |
+|---|---|---|---|
+| 1 | c1 | The owner's surveyor is not told of the objection, nor asked for new terms | model: after one "no" the award goes straight to a third surveyor |
+| 2 | c1 | The other surveyor is never shown second terms | model, the same step |
+| 3 | c1 | The two surveyors are not asked to choose the third | model, the same step |
+| 4 | c1 | The third is told "they selected you", which is untrue | model, the same step |
+| 5 | c1 | The award has the very hours the other surveyor refused | model, the same step; the third surveyor, whom no script describes, took over the proposal |
+| 6 | c1 | The workmen are told those hours | follows from 5 |
+| 7 | c1 | Owner and neighbour are not told that the surveyors differed and a third decided | model: the notice of the award does not say it |
+| 8 | c1 | The workmen are never told whether and when they may enter the lofts | compiler and model: the owner's notice of access was written on a notice that had closed, and was lost; the model does not ask for access before the start. The judge puts the lost words down to the played person, who had a form of its own for it |
+| 9 | c2 | The neighbour's "I will not pay" is lost | model: the counter notice asks for a reason and does not keep it |
+| 10 | c2 | The owner gives up on day 14, not on day 8, after the award is final, so the end is "not allowed" | played person (the judge says so too). They were asked nothing between day 3 and day 14 |
+
+Six of the ten come from one step: how a disagreement between the two surveyors goes on. That does not change the count.
+
+**The seven named faults** (my count, as before):
+
+| Fault | `side3` |
+|---|---|
+| The neighbour never hears the work was given up | gone; seen in play: told the same day |
+| Damage reported during the works gets lost | gone; seen in play: reported, repaired, confirmed |
+| One surveyor makes alone what two must make | gone; seen in play. But a third, chosen by nobody, decided |
+| A proposal is announced as the award | gone; seen in play |
+| A silent person blocks the run | half: silent neighbours do not block, seen in play; an owner who never repairs does, in the model only |
+| Workers and payers have no part | half: workmen are told to begin, seen in play; nobody is asked to pay, in the model only |
+| People affected are not told | half: the surveyors do not hear of the award, nor the parties of the disagreement; seen in play |
+
+**What the four mends did, as far as one run shows.** No question went round and round, and the refusal that stopped `side2` was understood at once. c1 came to its good end and for the first time a play reached the building work. The owner's words reached the neighbour. Not mended enough: seven replies came after their notice had closed. Some repeated what a form also said, but the access notice (8) and "I am going to appeal" were lost for good.
+
+**The judge's two grave faults in the model.** One is of the structure I built: a notice nobody reads closes after 3 days and comes back only with later news, so an award can be overlooked until its time for appeal is over. The other is the writer's: once the work has begun, nothing in the main process listens to a late counter notice.
+
+**Limits.** One run, two cases. The judges are fresh each time and count differently: one step gave six grave mistakes here. The model and the two played cases came first and the judge with the key last, to be sure of the money; nothing was left out but the evaluator. Nothing in the Formalizer was changed during the run.
+
 ## Money
 
 $39.54 of $40: small trial $1.46, the two runs $21.08, experts $0.29, judges $2.91, plays $9.81, judges of the plays $1.28, evaluator $2.72. Each call is in `costs.tsv`.
+
+Third run: $20.60 of $22: the run $13.30, expert $0.16, judge $1.90, plays $4.49, judges of the plays $0.75.
