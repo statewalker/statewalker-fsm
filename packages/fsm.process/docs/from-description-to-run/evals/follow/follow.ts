@@ -71,7 +71,12 @@ const actor = { kind: "person" as const, id: "follow" };
 const IDLE = 20;
 
 /** The model as a graph: every step's ways on, with what each costs to assume. */
-type Way = { event: string; to: string; kind: "answer" | "decline" | "timer" | "auto"; answer?: Json };
+type Way = {
+  event: string;
+  to: string;
+  kind: "answer" | "decline" | "timer" | "auto";
+  answer?: Json;
+};
 export class Graph {
   readonly steps = new Map<string, { process: string; step: Json; ways: Way[] }>();
   readonly processes: Json[];
@@ -81,7 +86,13 @@ export class Graph {
   readonly dayCells: string[];
   constructor(model: Json) {
     this.processes = model.processes;
-    this.dayCells = [...new Set<string>(model.processes.flatMap((p: Json) => p.steps.map((s: Json) => (s.wait ?? s.deadline)?.at).filter(Boolean)))];
+    this.dayCells = [
+      ...new Set<string>(
+        model.processes.flatMap((p: Json) =>
+          p.steps.map((s: Json) => (s.wait ?? s.deadline)?.at).filter(Boolean),
+        ),
+      ),
+    ];
     for (const group of sameActs(model)) for (const s of group) this.same.set(s, group);
     for (const p of model.processes) {
       const phases = new Map<string, string>((p.phases ?? []).map((x: Json) => [x.id, x.steps[0]]));
@@ -92,9 +103,16 @@ export class Graph {
         };
         const ways: Way[] = [];
         for (const a of s.answers ?? [])
-          ways.push({ event: a.event, to: to(a.event), kind: a.declined ? "decline" : "answer", answer: a });
-        if (s.deadline) ways.push({ event: s.deadline.event, to: to(s.deadline.event), kind: "timer" });
-        if (s.kind === "wait") ways.push({ event: s.wait.event, to: to(s.wait.event), kind: "timer" });
+          ways.push({
+            event: a.event,
+            to: to(a.event),
+            kind: a.declined ? "decline" : "answer",
+            answer: a,
+          });
+        if (s.deadline)
+          ways.push({ event: s.deadline.event, to: to(s.deadline.event), kind: "timer" });
+        if (s.kind === "wait")
+          ways.push({ event: s.wait.event, to: to(s.wait.event), kind: "timer" });
         for (const e of Object.keys(s.next ?? {}))
           if (!ways.some((w) => w.event === e)) ways.push({ event: e, to: to(e), kind: "auto" });
         this.steps.set(s.id, { process: p.name, step: s, ways });
@@ -126,7 +144,10 @@ export function sameActs(model: Json): string[][] {
   const groups = new Map<string, string[]>();
   for (const p of model.processes)
     for (const s of p.steps.filter((x: Json) => x.kind === "form")) {
-      const answers = s.answers.filter((a: Json) => !a.declined).map((a: Json) => a.event).sort();
+      const answers = s.answers
+        .filter((a: Json) => !a.declined)
+        .map((a: Json) => a.event)
+        .sort();
       const key = JSON.stringify([p.name, s.role, answers]);
       groups.set(key, [...(groups.get(key) ?? []), s.id]);
     }
@@ -184,7 +205,9 @@ function corrected(all: Fact[]): Fact[] {
     }
     out.push(f);
   }
-  return out.sort((a, b) => a.happened.localeCompare(b.happened) || a.reported.localeCompare(b.reported));
+  return out.sort(
+    (a, b) => a.happened.localeCompare(b.happened) || a.reported.localeCompare(b.reported),
+  );
 }
 
 async function play(
@@ -216,7 +239,8 @@ async function play(
       const rests = all.every((i) => {
         const step = i.machine.path.at(-1) as string;
         const kind = graph.steps.get(step)?.step.kind;
-        if (kind === "form") return open.some((o) => o.instance === i.instance && o.state.split("/").at(-1) === step);
+        if (kind === "form")
+          return open.some((o) => o.instance === i.instance && o.state.split("/").at(-1) === step);
         if (kind === "spawn") return all.some((c) => c.instance.startsWith(`${i.instance}.`));
         return kind === "wait";
       });
@@ -227,13 +251,16 @@ async function play(
   };
   await settle();
   const stepOf = (r: { state: string }) => r.state.split("/").at(-1)!;
-  const isCancel = (r: OpenRequest) => r.request.declinable === false && r.key.startsWith("withdraw");
-  const forms = () => (ended ? [] : run.openRequests().filter((r) => !isCancel(r) && graph.steps.has(stepOf(r))));
+  const isCancel = (r: OpenRequest) =>
+    r.request.declinable === false && r.key.startsWith("withdraw");
+  const forms = () =>
+    ended ? [] : run.openRequests().filter((r) => !isCancel(r) && graph.steps.has(stepOf(r)));
   const instances = async () => host.api.instances(actor, run.id);
   /** Where every living instance rests: its step, and the time its timer has */
   const places = async () => {
     if (ended) return [];
-    const out: { instance: string; step: string; timer?: string; at?: number; form: boolean }[] = [];
+    const out: { instance: string; step: string; timer?: string; at?: number; form: boolean }[] =
+      [];
     for (const i of await instances()) {
       if (i.status !== "running") continue;
       const step = i.machine.path.at(-1) as string;
@@ -258,10 +285,14 @@ async function play(
     const value: Json = {};
     const fixed: Json = {};
     if (a.when && typeof a.when === "object") Object.assign(fixed, a.when);
-    else for (const m of String(a.when ?? "").matchAll(/answer\.(\w+) == "([^"]*)"/g)) fixed[m[1]] ??= m[2];
+    else
+      for (const m of String(a.when ?? "").matchAll(/answer\.(\w+) == "([^"]*)"/g))
+        fixed[m[1]] ??= m[2];
     const needs = new Set<string>([
       ...(a.require ?? []),
-      ...[...String(typeof a.when === "string" ? a.when : "").matchAll(/answer\.(\w+)/g)].map((m) => m[1]),
+      ...[...String(typeof a.when === "string" ? a.when : "").matchAll(/answer\.(\w+)/g)].map(
+        (m) => m[1],
+      ),
     ]);
     if (step.form.kind === "questions")
       for (const x of step.form.fields) {
@@ -269,9 +300,10 @@ async function play(
         if (v === "") v = undefined;
         // given ahead: the process asks for it later, and somebody sent it at once
         if (v === undefined && f && !needs.has(x.name)) {
-          // a form that asks for the same things again is its own step
-          const same = (w: Fact) => (graph.steps.get(w.step)?.step.form?.fields ?? []).length > 2;
-          const ahead = waiting.find((w) => w !== f && w.values[x.name] && !same(w));
+          // only a fact that says nothing else: one with more to say is a step of its own
+          const ahead = waiting.find(
+            (w) => w !== f && w.values[x.name] && Object.keys(w.values).length === 1,
+          );
           if (ahead) {
             v = ahead.values[x.name];
             given.add(ahead.id);
@@ -282,18 +314,30 @@ async function play(
           if (Number.isNaN(v)) v = undefined;
         }
         if (v !== undefined && x.type === "boolean") v = v === true || v === "true" || v === "yes";
-        if (v !== undefined && x.enum) v = x.enum.find((e: string) => e.toLowerCase() === String(v).toLowerCase());
+        if (v !== undefined && x.enum)
+          v = x.enum.find((e: string) => e.toLowerCase() === String(v).toLowerCase());
         if (v !== undefined && x.format === "date" && !/^\d{4}-\d\d-\d\d$/.test(v)) v = undefined;
-        if (v === undefined && (x.required !== false || needs.has(x.name))) {
+        // in an answer nobody reported, words the form does not insist on are filled too: the process may insist on them
+        const word = !f && x.type === "string" && !x.enum && !x.format;
+        if (v === undefined && (word || x.required !== false || needs.has(x.name))) {
           filled.push(x.name);
-          v = x.enum?.[0] ?? x.example ?? (x.type === "string" ? "not known" : x.type === "boolean" ? false : (x.minimum ?? 0));
-          if (x.type === "string" && !x.enum) v = x.format === "date" ? day((f ? Date.parse(f.happened) : now) + 86400_000) : "not known";
+          v =
+            x.enum?.[0] ??
+            x.example ??
+            (x.type === "string" ? "not known" : x.type === "boolean" ? false : (x.minimum ?? 0));
+          if (x.type === "string" && !x.enum)
+            v =
+              x.format === "date"
+                ? (waiting.find((w) => w !== f)?.happened ?? day(now))
+                : "not known";
         }
         if (v !== undefined) value[x.name] = v;
       }
     else {
       Object.assign(value, fixed);
-      if (step.form.kind === "choice" && !value.choice) value.choice = step.form.options[0].value ?? step.form.options[0].name ?? step.form.options[0].id;
+      if (step.form.kind === "choice" && !value.choice)
+        value.choice =
+          step.form.options[0].value ?? step.form.options[0].name ?? step.form.options[0].id;
       value.comment = known.comment || f?.what || "assumed";
     }
     return { value, filled };
@@ -303,30 +347,68 @@ async function play(
     const g = graph.steps.get(step)!;
     const a = g.ways.find((w) => w.event === event && w.answer)?.answer;
     if (!a) return;
-    const { value, filled } = valueOf(g.step, a, (await instances()).find((i) => i.instance === r.instance)?.variables ?? {}, f);
-    // an assumed answer may leave out words, never make up a day or a number others are worked out from
-    if (!f && filled.some((x) => g.step.form.fields.find((y: Json) => y.name === x && (y.format === "date" || ["number", "integer"].includes(y.type))))) return;
+    const { value, filled } = valueOf(
+      g.step,
+      a,
+      (await instances()).find((i) => i.instance === r.instance)?.variables ?? {},
+      f,
+    );
+    // an assumed answer may leave out words, never make up a number others are worked out from; a day it needs is that
+    // of the fact that shows it
+    if (
+      !f &&
+      filled.some((x) =>
+        g.step.form.fields.find(
+          (y: Json) => y.name === x && ["number", "integer"].includes(y.type),
+        ),
+      )
+    )
+      return;
     if (f) {
       // the clock follows the facts, but never past a day some step waits for, now or later: a step entered after its
       // day is left at once, and the fact that answers it finds it closed
-      const days = (await instances()).flatMap((i) => (i.status === "running" ? graph.dayCells.map((c) => Number((i.variables as Json)[c])).filter((x) => x > 0) : []));
-      const t = Math.min(Date.parse(`${f.happened}T12:00:00Z`), (clock.alarm ?? Infinity) - 1, ...days.map((x) => x - 1));
+      const days = (await instances()).flatMap((i) =>
+        i.status === "running"
+          ? graph.dayCells.map((c) => Number((i.variables as Json)[c])).filter((x) => x > 0)
+          : [],
+      );
+      const t = Math.min(
+        Date.parse(`${f.happened}T12:00:00Z`),
+        (clock.alarm ?? Infinity) - 1,
+        ...days.map((x) => x - 1),
+      );
       if (t > clock.now()) clock.set(t);
     }
-    const o = await run.answer(r.surface, (a.declined ? { action: "decline", reason: f?.what ?? "nothing more to say" } : { action: "accept", value }) as Json);
+    const o = await run.answer(
+      r.surface,
+      (a.declined
+        ? { action: "decline", reason: f?.what ?? "nothing more to say" }
+        : { action: "accept", value }) as Json,
+    );
     if (!o.accepted) return;
     await settle();
     // asked again: the form took it, the process did not
     if (!ended) {
-      const again = run.openRequests().find((x) => x.instance === r.instance && stepOf(x) === step && x.key === r.key);
+      const again = run
+        .openRequests()
+        .find((x) => x.instance === r.instance && stepOf(x) === step && x.key === r.key);
       const last = (await instances()).find((i) => i.instance === r.instance)?.machine.event;
       if (again && last === "reask") return;
     }
-    return { step, event, instance: r.instance, kind: f ? "fact" : "assumed", ...(f ? { fact: f } : {}), ...(filled.length ? { filled } : {}) };
+    return {
+      step,
+      event,
+      instance: r.instance,
+      kind: f ? "fact" : "assumed",
+      ...(f ? { fact: f } : {}),
+      ...(filled.length ? { filled } : {}),
+    };
   };
   const fire = async (p: { instance: string; step: string; timer?: string }) => {
     if (!p.timer) return false;
-    const ok = await host.api.fireNow(actor, run.id, { timer: p.timer, instance: p.instance }).catch(() => false);
+    const ok = await host.api
+      .fireNow(actor, run.id, { timer: p.timer, instance: p.instance })
+      .catch(() => false);
     await settle();
     return ok !== false;
   };
@@ -372,7 +454,9 @@ async function play(
         if (!m) {
           refused.add(token);
           // led here for nothing: back
-          const way = moves.at(-1)?.kind === "route" && graph.steps.get(stepOf(r))!.ways.find((w) => w.kind === "decline");
+          const way =
+            moves.at(-1)?.kind === "route" &&
+            graph.steps.get(stepOf(r))!.ways.find((w) => w.kind === "decline");
           const back = way && (await answer(r, way.event));
           if (back) moves.push({ ...back, kind: "route" });
           continue;
@@ -389,14 +473,24 @@ async function play(
   };
   /** How far each resting place is from a step: a child's parent waits for the child's end */
   const parentOf = (i: string) => i.slice(0, i.lastIndexOf("."));
-  const goal = (p: { instance: string; step: string }, target: string, all: { instance: string; step: string }[]): [string, number] => {
+  const goal = (
+    p: { instance: string; step: string },
+    target: string,
+    all: { instance: string; step: string }[],
+  ): [string, number] => {
     const here = graph.steps.get(p.step)!.process;
     const t = graph.steps.get(target)?.process;
     if (here === t)
-      return (graph.same.get(target) ?? [target]).map((s): [string, number] => [s, graph.far(p.step, s)]).sort((a, b) => a[1] - b[1])[0];
+      return (graph.same.get(target) ?? [target])
+        .map((s): [string, number] => [s, graph.far(p.step, s)])
+        .sort((a, b) => a[1] - b[1])[0];
     // in the parent, for a step of a child not started yet
-    const spawns = graph.processes.find((x) => x.name === here)!.steps.filter((s: Json) => s.spawn?.process === t);
-    const start = spawns.map((s: Json): [string, number] => [s.id, graph.far(p.step, s.id)]).sort((a: Json, b: Json) => a[1] - b[1])[0];
+    const spawns = graph.processes
+      .find((x) => x.name === here)!
+      .steps.filter((s: Json) => s.spawn?.process === t);
+    const start = spawns
+      .map((s: Json): [string, number] => [s.id, graph.far(p.step, s.id)])
+      .sort((a: Json, b: Json) => a[1] - b[1])[0];
     if (start) return start;
     // in a child, for a step of its parent: the end that lets the parent go on towards it
     const parent = all.find((x) => x.instance === parentOf(p.instance));
@@ -431,14 +525,39 @@ async function play(
         const passed = p.at !== undefined && day(p.at) <= f.happened;
         const ways = g.ways
           .filter((w) => w.kind !== "auto" && !routes[p.step]?.includes(w.event))
-          .map((w) => ({ w, far: { answer: 1, decline: 6, timer: g.step.kind === "wait" || passed ? 0.1 : p.at === undefined ? 6 : 3, auto: 0 }[w.kind] + graph.far(w.to, to[0]) }))
+          .map((w) => ({
+            w,
+            far:
+              {
+                answer: 1,
+                decline: 6,
+                timer: g.step.kind === "wait" || passed ? 0.1 : p.at === undefined ? 6 : 3,
+                auto: 0,
+              }[w.kind] + graph.far(w.to, to[0]),
+          }))
           .filter((x) => x.far < 4)
           .sort((a, b) => a.far - b.far);
-        for (const { w } of ways) {
+        for (const [n, { w }] of ways.entries()) {
+          // of the answers only the nearest is assumed: the others give something up, or go round
+          if (w.kind !== "timer" && n > 0) continue;
+          if (
+            w.kind !== "timer" &&
+            moves
+              .slice(moves.findLastIndex((m) => m.fact) + 1)
+              .some((m) => m.step === p.step && m.event === w.event && m.instance === p.instance)
+          )
+            continue;
           if (w.kind === "timer") {
             if (!(await fire(p))) continue;
             const late = p.at !== undefined && f.happened > day(p.at) ? day(p.at) : undefined;
-            moves.push({ step: p.step, event: w.event, instance: p.instance, kind: "time", ...(late ? { late } : {}), ...(p.at !== undefined && !passed ? { early: day(p.at) } : {}) });
+            moves.push({
+              step: p.step,
+              event: w.event,
+              instance: p.instance,
+              kind: "time",
+              ...(late ? { late } : {}),
+              ...(p.at !== undefined && !passed ? { early: day(p.at) } : {}),
+            });
             return true;
           }
           const r = forms().find((x) => x.instance === p.instance && stepOf(x) === p.step);
@@ -474,7 +593,9 @@ async function play(
   // time that has passed by itself: waits, no deadline
   const passWaits = async () => {
     for (let n = 0; !ended && n < 20; n++) {
-      const p = (await places()).find((x) => !x.form && x.timer && x.at !== undefined && x.at <= now);
+      const p = (await places()).find(
+        (x) => !x.form && x.timer && x.at !== undefined && x.at <= now,
+      );
       if (!p || !(await fire(p))) return;
       moves.push({ step: p.step, event: "", instance: p.instance, kind: "time" });
     }
@@ -484,18 +605,41 @@ async function play(
   const openNow = async (): Promise<Open[]> =>
     (await places())
       .filter((p) => graph.steps.get(p.step)!.step.kind !== "spawn")
-      .map((p) => ({ step: p.step, instance: p.instance, due: p.at ? day(p.at) : "", ...(p.form ? {} : { wait: true }) }));
+      .map((p) => ({
+        step: p.step,
+        instance: p.instance,
+        due: p.at ? day(p.at) : "",
+        ...(p.form ? {} : { wait: true }),
+      }));
   const open = await openNow();
   const snap = ended ? [] : await instances();
-  const vars = snap.find((i) => i.instance === "root")?.variables ?? (await instances()).find((i) => i.instance === "root")?.variables ?? {};
-  const children = (await instances()).filter((i) => i.instance !== "root").map((i) => ({ instance: i.instance, status: i.status, vars: i.variables }));
+  const vars =
+    snap.find((i) => i.instance === "root")?.variables ??
+    (await instances()).find((i) => i.instance === "root")?.variables ??
+    {};
+  const children = (await instances())
+    .filter((i) => i.instance !== "root")
+    .map((i) => ({ instance: i.instance, status: i.status, vars: i.variables }));
   // what the process wants once its passed deadlines have fired
   let then: Open[] = [];
-  const over = (await places()).filter((p) => p.form && p.at !== undefined && day(p.at) < until.slice(0, 10));
+  const over = (await places()).filter(
+    (p) => p.form && p.at !== undefined && day(p.at) < until.slice(0, 10),
+  );
   if (over.length) {
     for (const p of over) await fire(p);
     await passWaits();
-    then = (await openNow()).filter((o) => !open.some((x) => x.step === o.step && x.instance === o.instance));
+    then = (await openNow()).filter(
+      (o) => !open.some((x) => x.step === o.step && x.instance === o.instance),
+    );
   }
-  return { ended: over.length ? "" : end, moves, open, then, vars, children, unfit, ...(fault ? { fault } : {}) };
+  return {
+    ended: over.length ? "" : end,
+    moves,
+    open,
+    then,
+    vars,
+    children,
+    unfit,
+    ...(fault ? { fault } : {}),
+  };
 }

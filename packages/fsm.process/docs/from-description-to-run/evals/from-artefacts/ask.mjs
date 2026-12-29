@@ -2,11 +2,19 @@
 // under its name in $WORK/calls, so a chain cut short goes on; each call's own cost is a line of cost.jsonl.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const TIER = { small: "haiku", normal: "sonnet", big: "opus" };
+/** Which model a tier is, from outside: TIERS="small=…,normal=…,big=…" */
+const TIER = Object.fromEntries((process.env.TIERS ?? "").split(",").map((x) => x.split("=")));
 export const WORK = process.env.WORK;
 if (!WORK) throw new Error("WORK: the folder for calls, outside the checkout");
 const LOG = join(import.meta.dirname, "cost.jsonl");
@@ -14,12 +22,19 @@ const BUDGET = 25;
 mkdirSync(join(WORK, "calls"), { recursive: true });
 export const spent = () =>
   existsSync(LOG)
-    ? readFileSync(LOG, "utf8").trim().split("\n").filter(Boolean).reduce((s, l) => s + JSON.parse(l).usd, 0)
+    ? readFileSync(LOG, "utf8")
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .reduce((s, l) => s + JSON.parse(l).usd, 0)
     : 0;
 
 export async function ask(name, prompt, schema, { tier = "normal", effort = "low" } = {}) {
   const file = join(WORK, "calls", `${name.replaceAll("/", "__")}.json`);
-  const hash = createHash("sha256").update(JSON.stringify([prompt, schema, tier, effort])).digest("hex").slice(0, 16);
+  const hash = createHash("sha256")
+    .update(JSON.stringify([prompt, schema, tier, effort]))
+    .digest("hex")
+    .slice(0, 16);
   if (existsSync(file)) {
     const old = JSON.parse(readFileSync(file, "utf8"));
     if (old.hash === hash) return old;
@@ -28,7 +43,10 @@ export async function ask(name, prompt, schema, { tier = "normal", effort = "low
     if (spent() > BUDGET - 0.5) throw new Error(`the budget is spent: $${spent().toFixed(2)}`);
     try {
       const r = await call(prompt, schema, tier, effort);
-      appendFileSync(LOG, `${JSON.stringify({ at: new Date().toISOString().slice(0, 16), name, tier, usd: Math.round(r.usd * 1e5) / 1e5, sec: r.sec, in: r.in, out: r.out })}\n`);
+      appendFileSync(
+        LOG,
+        `${JSON.stringify({ at: new Date().toISOString().slice(0, 16), name, tier, usd: Math.round(r.usd * 1e5) / 1e5, sec: r.sec, in: r.in, out: r.out })}\n`,
+      );
       if (!r.value) throw new Error(`no answer: ${r.said}`);
       const kept = { hash, ...r };
       writeFileSync(file, JSON.stringify(kept, null, 1));
@@ -56,7 +74,14 @@ function call(prompt, schema, tier, effort) {
       try {
         const r = [JSON.parse(said)].flat().find((x) => x.type === "result");
         const u = r.usage;
-        done({ value: r.structured_output, usd: r.total_cost_usd, sec: Math.round((Date.now() - t) / 1000), in: u.input_tokens + u.cache_creation_input_tokens + u.cache_read_input_tokens, out: u.output_tokens, said: String(r.result).slice(0, 300) });
+        done({
+          value: r.structured_output,
+          usd: r.total_cost_usd,
+          sec: Math.round((Date.now() - t) / 1000),
+          in: u.input_tokens + u.cache_creation_input_tokens + u.cache_read_input_tokens,
+          out: u.output_tokens,
+          said: String(r.result).slice(0, 300),
+        });
       } catch (e) {
         fail(new Error(`${e.message}: ${said.slice(-300)}`));
       }
@@ -77,5 +102,10 @@ export async function pool(items, n, job) {
   return out;
 }
 export const text = { type: "string" };
-export const obj = (properties, required = Object.keys(properties)) => ({ type: "object", additionalProperties: false, required, properties });
+export const obj = (properties, required = Object.keys(properties)) => ({
+  type: "object",
+  additionalProperties: false,
+  required,
+  properties,
+});
 export const arr = (items) => ({ type: "array", items });

@@ -23,7 +23,8 @@ const bill = join(here, "results", run, `cost-${side}.json`);
 const old = (f) => (existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : {});
 const reports = old(file);
 const costs = old(bill);
-const fact = (f) => `- ${f.happened}${f.reported.startsWith(f.happened) ? "" : ` (reported ${f.reported.slice(0, 10)})`} ${f.what} "${f.quote}" [${f.artefact}]${f.standing === "new" ? "" : ` (${f.standing})`}`;
+const fact = (f) =>
+  `- ${f.happened}${f.reported.startsWith(f.happened) ? "" : ` (reported ${f.reported.slice(0, 10)})`} ${f.what} "${f.quote}" [${f.artefact}]${f.standing === "new" ? "" : ` (${f.standing})`}`;
 
 const jobs = [];
 for (const cut of cuts)
@@ -36,7 +37,10 @@ for (const cut of cuts)
       side === "reader"
         ? `Everything that came in about this case:\n\n${mine.map(show).join("\n\n")}`
         : `The dated facts of this case, taken from mails, sheets and calendars, each with the words that show it and the id of its artefact:\n\n<facts>\n${known.map(fact).join("\n")}\n</facts>`;
-    const day = new Date(`${T.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" });
+    const day = new Date(`${T.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-GB", {
+      weekday: "long",
+      timeZone: "UTC",
+    });
     const prompt = `You follow one running case of an office process and say how it stands.\n\n<process>\n${PROCESS[c.kind]}\n</process>\n\n${EVIDENCE}\n\nThe case is **${c.name}** (${c.more}). An artefact may speak of other cases too: leave those out. It is now ${day} ${T.replace("T", " ")}.\n\nReport:\n${explain(c.kind)}\n\n${material}`;
     jobs.push({ cut, c, prompt });
   }
@@ -49,5 +53,7 @@ writeFileSync(file, JSON.stringify(reports, null, 1));
 writeFileSync(bill, JSON.stringify(costs, null, 1));
 for (const cut of cuts) {
   const x = Object.values(costs[cut]);
-  console.log(`${run} ${side} ${cut}: ${x.length} cases, $${x.reduce((s, y) => s + y.usd, 0).toFixed(2)}, ${x.reduce((s, y) => s + y.sec, 0)}s; spent $${spent().toFixed(2)}`);
+  console.log(
+    `${run} ${side} ${cut}: ${x.length} cases, $${x.reduce((s, y) => s + y.usd, 0).toFixed(2)}, ${x.reduce((s, y) => s + y.sec, 0)}s; spent $${spent().toFixed(2)}`,
+  );
 }

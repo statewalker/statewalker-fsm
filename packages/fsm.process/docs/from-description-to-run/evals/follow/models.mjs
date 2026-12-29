@@ -9,8 +9,12 @@ for (const kind of ["onboarding", "purchase"]) {
   if (existsSync(file)) MODELS[kind] = JSON.parse(readFileSync(file, "utf8"));
 }
 /** Answers that only lead on to another step: nobody reports them, the driver gives them on the way */
-export const ROUTES = { onboarding: {}, purchase: { GoodsIn: ["invoiceCame", "runMade", "recheckAsked"] } };
-const field = (f) => `${f.name}${f.enum ? ` (${f.enum.join("|")})` : f.type === "string" ? (f.format ? ` (${f.format})` : "") : ` (${f.type})`}: ${f.description ?? ""}`;
+export const ROUTES = {
+  onboarding: {},
+  purchase: { GoodsIn: ["invoiceCame", "runMade", "recheckAsked"] },
+};
+const field = (f) =>
+  `${f.name}${f.enum ? ` (${f.enum.join("|")})` : f.type === "string" ? (f.format ? ` (${f.format})` : "") : ` (${f.type})`}: ${f.description ?? ""}`;
 /** Every form's step with its answers: the machine's own words, from the model alone */
 export function vocabulary(model, routes = {}) {
   const out = [];
@@ -24,10 +28,16 @@ export function vocabulary(model, routes = {}) {
       seen.add(key);
       out.push(`- step \`${s.id}\` (${s.role}): ${s.description}`);
       for (const a of answers) out.push(`  - answer \`${a.event}\`: ${a.description}`);
-      const fields = s.form.kind === "questions" ? s.form.fields.map(field) : ["comment: what they said beside it"];
+      const fields =
+        s.form.kind === "questions"
+          ? s.form.fields.map(field)
+          : ["comment: what they said beside it"];
       out.push(`  - values: ${fields.join("; ")}`);
     }
-    if (p.cancel) out.push(`- step \`WITHDRAW\` (${p.cancel.role}): at any time.\n  - answer \`${p.cancel.event}\`: ${p.cancel.description}`);
+    if (p.cancel)
+      out.push(
+        `- step \`WITHDRAW\` (${p.cancel.role}): at any time.\n  - answer \`${p.cancel.event}\`: ${p.cancel.description}`,
+      );
   }
   return out.join("\n");
 }

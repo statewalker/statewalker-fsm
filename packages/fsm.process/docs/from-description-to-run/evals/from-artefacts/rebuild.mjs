@@ -34,17 +34,24 @@ const JUDGED = obj({
     obj({
       process: text,
       n: { type: "integer" },
-      how: { type: "string", enum: ["stated as certain", "marked as a guess or a range", "left out"] },
+      how: {
+        type: "string",
+        enum: ["stated as certain", "marked as a guess or a range", "left out"],
+      },
       why: text,
     }),
   ),
-  questions: arr(obj({ process: text, n: { type: "integer" }, asked: { type: "boolean" }, why: text })),
+  questions: arr(
+    obj({ process: text, n: { type: "integer" }, asked: { type: "boolean" }, why: text }),
+  ),
   otherQuestions: arr(obj({ question: text, matters: { type: "boolean" } })),
   wrong: arr(obj({ claim: text, why: text, grave: { type: "boolean" } })),
   traps: arr(text),
 });
 const list = (a) => a.map((s, i) => `${i + 1}. ${s}`).join("\n");
-const judgePrompt = (md) => `An analyst rebuilt two processes, onboarding and purchases, from a company's mailbox, in which nobody states the rules. Judge the document against the key. What counts is the fact, not the wording. Be strict: a fact held only in part did not hold.
+const judgePrompt = (
+  md,
+) => `An analyst rebuilt two processes, onboarding and purchases, from a company's mailbox, in which nobody states the rules. Judge the document against the key. What counts is the fact, not the wording. Be strict: a fact held only in part did not hold.
 
 <key>
 Onboarding, facts the mailbox shows:
@@ -80,10 +87,15 @@ ${md}
 const runs = await pool([1, 2], 2, async (n) => {
   const r = await ask(`rebuild/${n}`, PROMPT, REBUILT, { effort: "medium" });
   const v = r.value;
-  const asked = v.questions.map((q, i) => `${i + 1}. **${q.process}:** ${q.question} *Why:* ${q.why} *Seen:* ${q.seen}`);
+  const asked = v.questions.map(
+    (q, i) => `${i + 1}. **${q.process}:** ${q.question} *Why:* ${q.why} *Seen:* ${q.seen}`,
+  );
   const md = `${v.document}\n\n## Questions to the owner\n\n${asked.join("\n")}\n\nSuspicious: ${v.suspicious.join(", ") || "none"}\n`;
   writeFileSync(join(out, `rebuilt-${n}.md`), md);
-  const j = await ask(`rebuild/judge-${n}`, judgePrompt(md), JUDGED, { tier: "big", effort: "medium" });
+  const j = await ask(`rebuild/judge-${n}`, judgePrompt(md), JUDGED, {
+    tier: "big",
+    effort: "medium",
+  });
   writeFileSync(join(out, `judged-${n}.json`), JSON.stringify(j.value, null, 1));
   return { v, j: j.value, usd: r.usd, sec: r.sec };
 });

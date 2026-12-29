@@ -1,6 +1,11 @@
 // report.mjs: the report on one case that every side gives, whatever it is made with, and what its words mean.
 const text = { type: "string" };
-const obj = (properties, required = Object.keys(properties)) => ({ type: "object", additionalProperties: false, required, properties });
+const obj = (properties, required = Object.keys(properties)) => ({
+  type: "object",
+  additionalProperties: false,
+  required,
+  properties,
+});
 export const ITEMS = {
   onboarding: {
     request: "the hiring manager's request is complete (name, role, start date, laptop choice)",
@@ -46,7 +51,10 @@ export const ACTIONS = {
     financeApproval: ["financeDirector", "approve or refuse"],
     order: ["buyer", "send the order"],
     supplierConfirm: ["supplier", "confirm the order (late: the buyer asks again)"],
-    delivery: ["supplier", "deliver the missing or damaged pieces (late: the buyer asks for a new date)"],
+    delivery: [
+      "supplier",
+      "deliver the missing or damaged pieces (late: the buyer asks for a new date)",
+    ],
     restDecision: ["buyer", "wait on or cancel a rest that is more than 10 working days late"],
     invoice: ["supplier", "send the invoice"],
     payment: ["accountsPayable", "pay an invoice that may be paid"],
@@ -85,11 +93,19 @@ export const schemaOf = (kind) =>
       type: "array",
       items: obj({ action: enumOf(ACTIONS[kind]), due: text, late: { type: "boolean" } }),
     },
-    deviations: { type: "array", items: obj({ what: text, evidence: { type: "array", items: text } }) },
+    deviations: {
+      type: "array",
+      items: obj({ what: text, evidence: { type: "array", items: text } }),
+    },
   });
-const list = (o) => Object.entries(o).map(([k, v]) => `  - \`${k}\`: ${Array.isArray(v) ? `${v[0]}: ${v[1]}` : v}`).join("\n");
+const list = (o) =>
+  Object.entries(o)
+    .map(([k, v]) => `  - \`${k}\`: ${Array.isArray(v) ? `${v[0]}: ${v[1]}` : v}`)
+    .join("\n");
 /** What the fields mean: the same words for every side that is an AI reader */
-export const explain = (kind) => `- \`status\`: \`running\`, \`finished\` (everything the process asks for is done) or \`stopped\` (refused, withdrawn, cancelled).
+export const explain = (
+  kind,
+) => `- \`status\`: \`running\`, \`finished\` (everything the process asks for is done) or \`stopped\` (refused, withdrawn, cancelled).
 - \`items\`: every one of these, with its state now:
 ${list(ITEMS[kind])}
   \`done\` when it has happened, \`open\` when not, \`notNeeded\` when the process does not ask for it in this case. \`basis\`: \`evidence\` when an artefact says so; \`assumed\` when you conclude it although nothing says it. \`date\`: the day it happened (YYYY-MM-DD), or empty. \`evidence\`: the ids of the artefacts that show it.
