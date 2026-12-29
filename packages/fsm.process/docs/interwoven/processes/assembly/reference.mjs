@@ -364,7 +364,7 @@ export const reference = (rules = {}) => {
       ["open", "over"].includes(g.phase) ||
       x.now() > g.date - 48 * H ||
       !t ||
-      !["on", "withdrawn"].includes(t.state) ||
+      !(rules.onlyOnAgenda ? ["on"] : ["on", "withdrawn"]).includes(t.state) ||
       x.db.get("proxy", member) ||
       t.about === member ||
       m.afterwards;

@@ -5,7 +5,7 @@ import { fork } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { casesOf, load, score } from "./cases.mjs";
+import { casesOf, load, score, wanted } from "./cases.mjs";
 import { RUNTIMES } from "./runtimes.mjs";
 
 export async function design(folder) {
@@ -62,6 +62,13 @@ export async function scoreAll(process, folder, from, n, changed) {
   for (const c of cases) {
     const r = await score(p, c, runtime);
     if (process === "assembly") r.settled = r.right || settled(c, r);
+    if (r.settled === false && changed) {
+      // MEASURES.md, change 9: a letter on a motion that is withdrawn may also be refused
+      const want = p.lines(await wanted(p, c.scenario, { ...rules, onlyOnAgenda: true }));
+      const other = await score(p, { ...c, want }, runtime);
+      r.settled = other.right || settled(c, other);
+      if (!r.settled) r.otherFaults = other.faults;
+    }
     rows.push(r);
   }
   return rows;
