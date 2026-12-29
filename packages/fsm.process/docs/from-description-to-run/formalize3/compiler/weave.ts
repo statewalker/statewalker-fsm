@@ -102,6 +102,9 @@ function outside(x: string, change: (part: string) => string): string {
     .join("");
 }
 
+/** A CEL expression without its quoted texts. */
+const unquoted = (x: string) => x.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""');
+
 /** `has(x.f)` takes no computed x: where a fact or an entry is one, the field is looked up as a key. */
 const asKeys = (x: string) =>
   x.replace(
@@ -851,10 +854,21 @@ export function weave(m0: Model): { model: Model; problems: string[] } {
           }
           const n = a.atMost ?? 8;
           most += n;
+          // the entry is read in the child, where `params` and `vars` are the child's own: what is
+          // the parent's is handed over at the start
+          const all = Object.entries(a.parameters ?? {});
+          const parents = (v: string) => /(?<![\w.])(params|vars)\./.test(unquoted(v));
+          const own = (v: string) => /(?<![\w.])item\b/.test(unquoted(v));
+          const given = all.filter(([, v]) => parents(v) && !own(v)).map(([k]) => k);
+          for (const [k, v] of [...all.filter(([k]) => !given.includes(k)), ["when", a.when ?? ""]])
+            if (parents(v))
+              say(
+                `${at}: ${a.process}'s ${k} reads the entry of ${a.each} together with a parameter or a variable of ${p.name}: bind that one to a parameter of its own and compare in ${a.process}`,
+              );
           parts.push(
-            `[${Array.from({ length: n }, (_, k) => k + 1).join(", ")}].map(item, ${one(`${q(`${key}-`)} + string(item)`, { nth: "item" })})`,
+            `[${Array.from({ length: n }, (_, k) => k + 1).join(", ")}].map(item, ${one(`${q(`${key}-`)} + string(item)`, { nth: "item", ...Object.fromEntries(given.map((k) => [k, params[k]])) })})`,
           );
-          sleeps(child, f, a.when, a.parameters ?? {}, at);
+          sleeps(child, f, a.when, Object.fromEntries(all.filter(([k]) => !given.includes(k))), at);
         } else if (a.forEach) {
           most += a.atMost ?? 1;
           if (!a.itemKey) say(`${at}: alongside ${a.process}: forEach needs itemKey`);

@@ -107,6 +107,34 @@ describe("storylines side by side", () => {
     expect(all).toContain("asks about coaches, which is no fact");
   });
 
+  it("hands a child of a list what is its parent's, and refuses it mixed with the entry", () => {
+    const listed = (parameters: Any, when?: string) => (m: Any) => {
+      m.facts.push({
+        name: "tasks",
+        description: "What is to be done.",
+        form: "list",
+        fields: [{ name: "place", type: "string", description: "Where." }],
+        writtenBy: ["Trip"],
+        concerns: ["Coach"],
+        src: "x",
+      });
+      const phase = process(m, "Trip").phases.find((x: Any) => x.alongside);
+      const coach = phase.alongside.find((x: Any) => x.process === "Coach");
+      Object.assign(coach, { each: "tasks", parameters, ...(when ? { when } : {}) });
+    };
+    const { model } = load(listed({ place: "item.place", day: "params.day" }));
+    const begin = step(model, "Trip", "BeginPreparing").branches[0].set.startPreparing;
+    expect(begin).toContain('"nth": item, "day": params.day');
+    const awake = step(model, "Coach", "Asleep").heard[1].binds;
+    expect(Object.keys(awake)).toEqual(["place"]);
+    const mixed = load(listed({ place: "item.place + params.place", day: "params.day" }));
+    expect(mixed.problems.join("\n")).toContain("Coach's place reads the entry of tasks together");
+    const asked = load(
+      listed({ place: "item.place", day: "params.day" }, "item.place == params.place"),
+    );
+    expect(asked.problems.join("\n")).toContain("Coach's when reads the entry of tasks together");
+  });
+
   it("finds a fact nobody writes and one nobody reads", () => {
     const extra = (writtenBy: string[]) => (m: Any) =>
       m.facts.push({ ...m.facts[3], name: "lost", tells: undefined, writtenBy });
