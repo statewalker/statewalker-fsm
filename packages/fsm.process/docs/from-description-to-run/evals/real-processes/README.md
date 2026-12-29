@@ -33,11 +33,11 @@ The full model was the better one of both processes by the key, so the cases wer
 | Open points asked / assumed and noted / decided silently / not met | 5 / 3 / 2 / 1 | 9 / 0 / 2 / 0 | 3 / 0 / 6 / 3 | 9 / 0 / 3 / 0 |
 | Faults found (grave) | 12 (7) | 11 (2) | 11 (6) | 8 (1) |
 | Things invented | 6 | 5 | 4 | 4 |
-| Usual score, of 24 | 20 | 17 | 18 | @@SCORE@@ |
+| Usual score, of 24 | 20 | 17 | 18 | 17 |
 
 - **Interview and review help with what the text does not say.** Open points put to the owner go from 8 to 18 of 23. Grave faults go from 13 to 3. The number of interactions kept hardly moves (32 to 34 of 48).
 - **They cost 2.4 times as much**: $14.05 against $5.94 for the two runs.
-- **The usual score does not see this.** It puts plain above full for p1, although plain has seven grave faults and full has two. It looks more at the shipped paths. It also has no criterion for "everybody who must know is told".
+- **The usual score does not see this.** It puts plain above full in both processes, although plain has the more grave faults in both (7 against 2, 6 against 1). It looks more at the shipped paths. It also has no criterion for "everybody who must know is told".
 - **All generated paths pass, in every run.** They pass with short timers and stand-ins that answer what the path expects. They showed none of the faults below.
 
 ### What is lost, most important first
@@ -79,7 +79,7 @@ What the model lacks for an exact diagram:
 | p3 plain | one child per duty (deputy, scribe, liaisons, experts) | The right people work side by side, but they cannot hear each other. |
 | p3 full | one loop; deputy, liaison and scribe get their turn after each round | The news flows, but nothing runs beside the experts. |
 
-One process per role is not needed. One process that leads, plus one lasting child for each duty that goes on by itself, is the right shape for an incident. The writer saw this. Its own notes name what stopped it: a child cannot hand over news before it ends, one start makes one kind of child, and children cannot stop each other. **The last two reasons are limits of the model language, not of the engine.** A chart may watch shared data ([README of the engine](../../../../README.md), [authoring](../../../authoring.md)). The evaluator of p3 plain added one such rule by hand. It closed the scribe's form, and the run ended as it should.
+One process per role is not needed. One process that leads, plus one lasting child for each duty that goes on by itself, is the right shape for an incident. The writer saw this. Its own notes name what stopped it: a child cannot hand over news before it ends, one start makes one kind of child, and children cannot stop each other. **The last two reasons are limits of the model language, not of the engine.** A chart may watch shared data ([README of the engine](../../../../README.md), [authoring](../../../authoring.md)). The evaluator of p3 plain added one such rule by hand. It closed the scribe's form, and the run ended as it should. The evaluator of p3 full sees a limit here: a child tells its parent directly only how it ended. So the way is shared data, and it was tried once, by hand. Try it on the commander's open form before building on it.
 
 ## Played cases
 
@@ -143,7 +143,8 @@ Then play one case with people before calling a model done. The plays found what
 14. Evaluation: add "is everybody told who must know" and "what happens when somebody is silent" to the 24 points.
 15. Form texts: say what filling in the form sets off ("this lodges the appeal").
 
-@@ISSUES@@
+16. Paths: play each value of a fixed choice (`compiler/routes.ts:86` takes the first). In p3 full no path answers "unsure" or "recovering", and only 4 of the 10 storylines are fully played, although nine more written by hand all pass.
+17. Paths: the evaluator of p3 full found that the child `StandDown` runs in no path, not even in the two named after it. Report such a child.
 
 ## What was not done, and how far to trust this
 
@@ -163,10 +164,10 @@ Then play one case with people before calling a model done. The plays found what
 | Keys (3) | $1.78 |
 | Formalizer runs (4) and their experts | $20.65 |
 | Judge against the key (4) | $3.91 |
-| Usual evaluator (4) | @@EVAL@@ |
+| Usual evaluator (4) | $9.81 |
 | Plays, with the spoiled ones, and their judge | $11.19 |
 | Reading | $0.60 |
-| **Total** | **@@TOTAL@@** of $50 |
+| **Total** | **$47.94** of $50 |
 
 Each call is in [costs.tsv](costs.tsv).
 
