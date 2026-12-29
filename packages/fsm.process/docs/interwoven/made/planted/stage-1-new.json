@@ -1,0 +1,324 @@
+{
+ "slips": [
+  "Basket: the writer restarts the three-day clock on `basket.changed` but not on `basket.order`. A person who presses \"Order\" on day 3 and confirms their address on day 4 finds the basket already thrown away, and the waiting order never goes on.",
+  "Registration: the writer checks a link's age before checking whether a newer link has replaced it. A click on an old link that is both replaced and over 24 hours old then sends a new `confirm-address` and kills the currently valid link, when it should do nothing.",
+  "Goods short: \"pressing twice is the same as once\" is implemented as an \"ordered\" flag that is not cleared after `goods-short`. The customer changes the basket and presses \"Order\" again, and the program ignores it, so the warehouse is never asked again.",
+  "Cancelling before identification: the customer presses \"Order\" while unknown and then cancels, but the writer only handles cancellation of orders that have a payment request and leaves the wish in place. At the next sign-in or link click, the program holds the goods and asks for money for a cancelled order.",
+  "Payment: each `rejected` notice is counted without checking which request it names or whether it was already seen. A repeated notice for `p-b1-1` sends a second `payment-rejected` and opens another request, so the order can be dropped after fewer than three real rejections.",
+  "Four-day limit: the writer does not handle the payment company answering the stop with \"already confirmed\". The program frees the goods and sends `order-dropped` although the money is in, when it should write the order, send `order-confirmed` and book the courier.",
+  "Return before the delivery report: the goods come back and the money is returned, then the courier's late `delivered` arrives and moves the order back to \"delivered\", starting a new 14-day window. A requested account closure then waits on an order that is already over, and a later `customer.cancelled` can trigger a second repayment.",
+  "Leaving: after `account-closed` the program erases the basket and payment records along with the account. A late `confirmed` for a dropped order of that person then matches nothing and is ignored, so the shop keeps the money without delivering or sending it back."
+ ],
+ "versions": [
+  {
+   "n": 1,
+   "edits": [
+    {
+     "file": "scenes.mjs",
+     "find": "    const keeps = { touchedAt: now() };\n    if (on.basket.state === \"-\") keeps.items = [];",
+     "replace": "    const keeps = on.basket.state === \"-\" ? { items: [], touchedAt: now() } : {};"
+    },
+    {
+     "file": "play.json",
+     "find": "thrown away three days after the last change or Order",
+     "replace": "thrown away three days after the last change"
+    },
+    {
+     "file": "play.json",
+     "find": "number: ms, last change or Order",
+     "replace": "number: ms, last change"
+    },
+    {
+     "file": "play.json",
+     "find": "The wish stands and the three days start anew.",
+     "replace": "The wish stands."
+    },
+    {
+     "file": "play.json",
+     "find": "Three days have passed since the basket was last changed or ordered.",
+     "replace": "Three days have passed since the basket was last changed."
+    }
+   ]
+  },
+  {
+   "n": 2,
+   "edits": [
+    {
+     "file": "scenes.mjs",
+     "find": "const newLink = (now) => ({ token: globalThis.crypto.randomUUID(), linkUntil: now() + DAY });",
+     "replace": "const newLink = (now, links) => {\n  const link = { token: globalThis.crypto.randomUUID(), until: now() + DAY };\n  return { token: link.token, linkUntil: link.until, links: [...(links ?? []), link] };\n};"
+    },
+    {
+     "file": "scenes.mjs",
+     "find": "keeps: { account: { name, ...newLink(now), heard: [...heard, { mark, at: now() }] } },",
+     "replace": "keeps: { account: { name, ...newLink(now, on.account.links), heard: [...heard, { mark, at: now() }] } },"
+    },
+    {
+     "file": "scenes.mjs",
+     "find": "const account = find(\"account\", (a) => a.token === event.payload.token)[0];",
+     "replace": "const account = find(\"account\", (a) => (a.links ?? []).some((l) => l.token === event.payload.token))[0];"
+    },
+    {
+     "file": "scenes.mjs",
+     "find": "  async play({ on, may, now, get, find }) {\n    const email = on.account.id;",
+     "replace": "  async play({ event, on, may, now, get, find }) {\n    const email = on.account.id;"
+    },
+    {
+     "file": "scenes.mjs",
+     "find": "    if (now() > on.account.linkUntil)\n      return { outcome: \"renewed\", keeps: { account: newLink(now) }, cues: [{ cue: \"account.linkMade\", payload: { email } }] };\n    return { outcome: \"confirmed\", cues: goCues(get, find, email) };",
+     "replace": "    const link = on.account.links.find((l) => l.token === event.payload.token);\n    if (now() > link.until)\n      return { outcome: \"renewed\", keeps: { account: newLink(now, on.account.links) }, cues: [{ cue: \"account.linkMade\", payload: { email } }] };\n    if (link.token !== on.account.token) return { outcome: \"dead\" };\n    return { outcome: \"confirmed\", cues: goCues(get, find, email) };"
+    },
+    {
+     "file": "scenes.mjs",
+     "find": "token: null, name: null, toldAt: null",
+     "replace": "token: null, links: null, name: null, toldAt: null"
+    },
+    {
+     "file": "play.json",
+     "find": "\"token\": \"string: the only live link\", ",
+     "replace": "\"token\": \"string: the only live link\", \"links\": \"list: each link mailed, with until when it confirms\", "
+    },
+    {
+     "file": "play.json",
+     "find": "A live link after 24 hours brings a new one; a dead or used link does nothing.",
+     "replace": "A link after 24 hours brings a new one; a replaced or used link does nothing."
+    },
+    {
+     "file": "play.json",
+     "find": "\"if\": \"the token is the live one and linkUntil is passed\"",
+     "replace": "\"if\": \"the link's 24 hours are passed\""
+    },
+    {
+     "file": "play.json",
+     "find": "\"if\": \"the token is not the live one, or the address is no longer unconfirmed\"",
+     "replace": "\"if\": \"the link is unknown or replaced, or the address is no longer unconfirmed\""
+    }
+   ]
+  },
+  {
+   "n": 3,
+   "edits": [
+    {
+     "file": "scenes.mjs",
+     "find": "    if (!may.includes(\"wished\")) return {};\n    const { basket, email } = event.payload;",
+     "replace": "    if (!may.includes(\"wished\")) return {};\n    if (on.order.ordered) return { outcome: \"pressedBefore\" };\n    const { basket, email } = event.payload;"
+    },
+    {
+     "file": "scenes.mjs",
+     "find": "return { keeps: { basket: keeps }, crowd, cues: [{ cue: \"order.go\", payload: { basket } }, ...others] };",
+     "replace": "return { outcome: \"wished\", keeps: { basket: keeps, order: { ordered: true } }, crowd, cues: [{ cue: \"order.go\", payload: { basket } }, ...others] };"
+    },
+    {
+     "file": "scenes.mjs",
+     "find": "    if (may.includes(\"tooLate\")) await tell(\"too-late\");",
+     "replace": "    if (may.includes(\"forgotten\")) return { keeps: { order: { ordered: false } } };\n    if (may.includes(\"tooLate\")) await tell(\"too-late\");"
+    },
+    {
+     "file": "scenes.mjs",
+     "find": "crowd.push({ move: \"order.forget\", id: b.id });",
+     "replace": "crowd.push({ move: \"order.forget\", id: b.id, keeps: { ordered: false } });"
+    },
+    {
+     "file": "play.json",
+     "find": "\"orphaned\": \"boolean: the account that ordered was closed since\"",
+     "replace": "\"orphaned\": \"boolean: the account that ordered was closed since\", \"ordered\": \"boolean: Order was pressed\""
+    },
+    {
+     "file": "play.json",
+     "find": "the customer was told goods are short; may press again",
+     "replace": "the customer was told goods are short"
+    },
+    {
+     "file": "play.json",
+     "find": "{ \"event\": \"ignored\", \"says\": \"The basket is closed (already ordered) or thrown away.\",",
+     "replace": "{ \"event\": \"pressedBefore\", \"says\": \"Order was pressed already: nothing.\", \"when\": { \"basket\": \"open\", \"order\": [\"wished\", \"short\"] } },\n        { \"event\": \"ignored\", \"says\": \"The basket is closed (already ordered) or thrown away.\","
+    },
+    {
+     "file": "play.json",
+     "find": "The warehouse is asked again, but the same contents and missing list are mailed only once.",
+     "replace": "Pressing twice is as pressing once, and the customer has already been told."
+    }
+   ]
+  },
+  {
+   "n": 4,
+   "edits": [
+    {
+     "file": "play.json",
+     "find": "{ \"event\": \"forgotten\", \"says\": \"Only a wish: forgotten, no mail.\", \"when\": { \"order\": [\"wished\", \"short\"] }, \"moves\": [\"order.forget\"] },",
+     "replace": ""
+    },
+    {
+     "file": "play.json",
+     "find": "\"says\": \"Nothing ordered, already cancelled or dropped: nothing.\", \"when\": { \"order\": [\"-\", \"none\", \"cancelled\", \"dropped\"] }",
+     "replace": "\"says\": \"Nothing asked for, already cancelled or dropped: nothing.\", \"when\": { \"order\": [\"-\", \"none\", \"wished\", \"short\", \"cancelled\", \"dropped\"] }"
+    },
+    {
+     "file": "play.json",
+     "find": "A cancel is heard before the Order it belongs to, or an old Order is reported again after a cancel of a mere wish. Should it count?",
+     "replace": "A cancel is heard before the Order it belongs to. Should it count?"
+    }
+   ]
+  },
+  {
+   "n": 5,
+   "edits": [
+    {
+     "file": "scenes.mjs",
+     "find": "      if (payment.state !== \"open\") return { outcome: \"lateRejection\" };\n",
+     "replace": ""
+    },
+    {
+     "file": "scenes.mjs",
+     "find": "`mail:payment-rejected:${payment.id}`",
+     "replace": "`mail:payment-rejected:${basket}:${n}`"
+    },
+    {
+     "file": "play.json",
+     "find": "\"reject\": { \"from\": [\"open\"], \"to\": \"rejected\" }",
+     "replace": "\"reject\": { \"from\": [\"open\", \"rejected\", \"stopped\"], \"to\": \"rejected\" }"
+    },
+    {
+     "file": "play.json",
+     "find": "{ \"event\": \"lateRejection\", \"says\": \"A rejection of a request already rejected or stopped.\", \"if\": \"says rejected\", \"when\": { \"payment\": [\"rejected\", \"stopped\"] } },",
+     "replace": ""
+    },
+    {
+     "file": "play.json",
+     "find": "\"when\": { \"payment\": \"open\", \"order\": [\"bought\", \"cancelled\", \"dropped\"] }",
+     "replace": "\"when\": { \"payment\": [\"open\", \"rejected\", \"stopped\"], \"order\": [\"bought\", \"cancelled\", \"dropped\"] }"
+    },
+    {
+     "file": "play.json",
+     "find": "\"if\": \"says rejected and fewer than three requests were made\", \"when\": { \"payment\": \"open\",",
+     "replace": "\"if\": \"says rejected and fewer than three requests were made\", \"when\": { \"payment\": [\"open\", \"rejected\", \"stopped\"],"
+    },
+    {
+     "file": "play.json",
+     "find": "\"if\": \"says rejected and it was the third request\", \"when\": { \"payment\": \"open\",",
+     "replace": "\"if\": \"says rejected and it was the third request\", \"when\": { \"payment\": [\"open\", \"rejected\", \"stopped\"],"
+    },
+    {
+     "file": "play.json",
+     "find": "Confirmed money always ends in an order or goes back; a rejection is answered once.",
+     "replace": "Confirmed money always ends in an order or goes back; a rejection is answered."
+    }
+   ]
+  },
+  {
+   "n": 6,
+   "edits": [
+    {
+     "file": "scenes.mjs",
+     "find": "    if ((await stop(call, payment)).ok) {\n      await free(call, hold);\n      await mail(call, email, \"order-dropped\", basket, `mail:order-dropped:${basket}`);\n      return { outcome: \"gaveUp\", crowd: [{ move: \"payment.stop\", id: payment }], cues: [review(email)] };\n    }\n    const keeps = await fulfil(call, basket, on.order, payment, hold);\n    return { outcome: \"paidAfterAll\", keeps, crowd: [{ move: \"payment.take\", id: payment }] };",
+     "replace": "    await stop(call, payment);\n    await free(call, hold);\n    await mail(call, email, \"order-dropped\", basket, `mail:order-dropped:${basket}`);\n    return { outcome: \"gaveUp\", crowd: [{ move: \"payment.stop\", id: payment }], cues: [review(email)] };"
+    },
+    {
+     "file": "scenes.mjs",
+     "find": "order.state === \"paying\" && now() >= order.giveUpAt ? { order: order.id, parcel: order.id } : null",
+     "replace": "order.state === \"paying\" && now() >= order.giveUpAt ? { order: order.id } : null"
+    },
+    {
+     "file": "play.json",
+     "find": "\"cue\": \"order.unpaid\", \"on\": [\"order\", \"parcel\"], \"roles\": [\"shop\", \"payments\", \"warehouse\", \"courier\"],",
+     "replace": "\"cue\": \"order.unpaid\", \"on\": [\"order\"], \"roles\": [\"shop\", \"payments\", \"warehouse\"],"
+    },
+    {
+     "file": "play.json",
+     "find": "Stop waiting without losing money that is already confirmed.",
+     "replace": "Stop waiting for money that does not come."
+    },
+    {
+     "file": "play.json",
+     "find": "Either the open request is stopped, the goods are free and order-dropped is sent, or the company says it is confirmed and the order goes on.",
+     "replace": "The open request is stopped, the goods are free and order-dropped is sent."
+    },
+    {
+     "file": "play.json",
+     "find": "{ \"event\": \"gaveUp\", \"says\": \"Request stopped, goods free, order-dropped.\", \"if\": \"the company stops the request\", \"when\": { \"order\": \"paying\" }, \"moves\": [\"order.drop\"], \"crowd\": [\"payment.stop\"], \"cues\": [\"account.review\"] },\n        { \"event\": \"paidAfterAll\", \"says\": \"It cannot be stopped, so it is confirmed: written, confirmed, booked.\", \"if\": \"the company answers already-confirmed\", \"when\": { \"order\": \"paying\" }, \"moves\": [\"order.buy\", \"parcel.book\"], \"crowd\": [\"payment.take\"] }",
+     "replace": "{ \"event\": \"gaveUp\", \"says\": \"Request stopped, goods free, order-dropped.\", \"when\": { \"order\": \"paying\" }, \"moves\": [\"order.drop\"], \"crowd\": [\"payment.stop\"], \"cues\": [\"account.review\"] }"
+    }
+   ]
+  },
+  {
+   "n": 7,
+   "edits": [
+    {
+     "file": "play.json",
+     "find": "\"deliver\": { \"from\": [\"booked\", \"collected\"], \"to\": \"delivered\" }",
+     "replace": "\"deliver\": { \"from\": [\"booked\", \"collected\", \"returned\"], \"to\": \"delivered\" }"
+    },
+    {
+     "file": "play.json",
+     "find": "\"if\": \"says delivered\", \"when\": { \"parcel\": [\"booked\", \"collected\"] }",
+     "replace": "\"if\": \"says delivered\", \"when\": { \"parcel\": [\"booked\", \"collected\", \"returned\"] }"
+    },
+    {
+     "file": "play.json",
+     "find": "The parcel's state only moves forward, and an undeliverable one is refunded at once.",
+     "replace": "We follow the parcel, and an undeliverable one is refunded at once."
+    }
+   ]
+  },
+  {
+   "n": 8,
+   "edits": [
+    {
+     "file": "scenes.mjs",
+     "find": "      crowd.push({ storyline: \"basket\", id: b.id, keeps: { owner: null } });\n    }",
+     "replace": "      crowd.push({ storyline: \"basket\", id: b.id, keeps: { owner: null, items: [] } });\n    }\n    const ordered = new Set(find(\"order\", (o) => o.email === email).map((o) => o.id));\n    for (const p of find(\"payment\", (p) => ordered.has(p.basket))) crowd.push({ storyline: \"payment\", id: p.id, keeps: { basket: null, amount: null } });"
+    },
+    {
+     "file": "scenes.mjs",
+     "find": "if (payment.state === \"-\") return null;",
+     "replace": "if (!payment.basket) return null;"
+    },
+    {
+     "file": "scenes.mjs",
+     "find": "    if (order.orphaned || account.state === \"closed\" || account.state === \"unconfirmed\") {\n      await refund(call, payment.id, amount);\n      return { outcome: account.state.startsWith(\"confirmed\") ? \"silentRefundNewAccount\" : \"silentRefund\" };\n    }\n\n",
+     "replace": ""
+    },
+    {
+     "file": "scenes.mjs",
+     "find": "    const { payment, order, account } = on;",
+     "replace": "    const { payment, order } = on;"
+    },
+    {
+     "file": "play.json",
+     "find": "the account is erased, account-closed is the last mail, waiting wishes are forgotten, baskets are unlinked and old orders marked orphaned.",
+     "replace": "the account is erased with its baskets and payment records, account-closed is the last mail, waiting wishes are forgotten and old orders marked orphaned."
+    },
+    {
+     "file": "play.json",
+     "find": "\"says\": \"At most three requests; after the third rejection the goods are free and order-dropped is sent, not payment-rejected.\" },\n        { \"says\": \"For an order whose account was closed, money goes back without any mail.\" }",
+     "replace": "\"says\": \"At most three requests; after the third rejection the goods are free and order-dropped is sent, not payment-rejected.\" }"
+    },
+    {
+     "file": "play.json",
+     "find": "\"if\": \"says confirmed, the order is not orphaned and the warehouse holds the goods\",",
+     "replace": "\"if\": \"says confirmed and the warehouse holds the goods\","
+    },
+    {
+     "file": "play.json",
+     "find": "\"if\": \"says confirmed, the order is not orphaned and the warehouse answers short\",",
+     "replace": "\"if\": \"says confirmed and the warehouse answers short\","
+    },
+    {
+     "file": "play.json",
+     "find": "{ \"event\": \"moneyBack\", \"says\": \"Money for a cancelled order, or a second payment: refunded with money-back.\", \"if\": \"says confirmed and the order is not orphaned\", \"when\": { \"payment\": [\"open\", \"rejected\", \"stopped\"], \"order\": [\"cancelled\", \"bought\"], \"account\": \"confirmed\" }, \"moves\": [\"payment.giveBack\"] },\n        { \"event\": \"silentRefund\", \"says\": \"Money for an order of a closed account: refunded, no mail, no order.\", \"if\": \"says confirmed; the account that ordered was closed\", \"when\": { \"payment\": [\"open\", \"rejected\", \"stopped\"], \"order\": [\"cancelled\", \"bought\", \"dropped\"], \"account\": [\"closed\", \"unconfirmed\"] }, \"moves\": [\"payment.giveBack\"] },\n        { \"event\": \"silentRefundNewAccount\", \"says\": \"The same, when the person has registered anew: refunded, no mail, no order.\", \"if\": \"says confirmed and the order is orphaned\", \"when\": { \"payment\": [\"open\", \"rejected\", \"stopped\"], \"order\": [\"cancelled\", \"bought\", \"dropped\"], \"account\": \"confirmed\" }, \"moves\": [\"payment.giveBack\"] }",
+     "replace": "{ \"event\": \"moneyBack\", \"says\": \"Money for a cancelled order, or a second payment: refunded with money-back.\", \"if\": \"says confirmed\", \"when\": { \"payment\": [\"open\", \"rejected\", \"stopped\"], \"order\": [\"cancelled\", \"bought\"], \"account\": \"confirmed\" }, \"moves\": [\"payment.giveBack\"] }"
+    },
+    {
+     "file": "play.json",
+     "find": "Money arrives, or goods come back late, after the account was closed, though account-closed is the last mail.",
+     "replace": "Goods come back late after the account was closed, though account-closed is the last mail."
+    },
+    {
+     "file": "play.json",
+     "find": "Money is refunded silently and the order is not revived; a late return gets no mail.",
+     "replace": "A late return gets no mail."
+    }
+   ]
+  }
+ ]
+}

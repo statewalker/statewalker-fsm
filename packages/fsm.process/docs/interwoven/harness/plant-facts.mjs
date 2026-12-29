@@ -14,8 +14,8 @@ const FACTS = {
 const events = Object.keys(
   JSON.parse(readFileSync(join(root, "processes/checkout/events.json"), "utf8")),
 );
-const said = (text) => {
-  const p = JSON.parse(text);
+/** The declaration with the values of FACTS put in by rule. */
+export const withFacts = (p) => {
   for (const [id, values] of Object.entries(FACTS)) {
     p.scenes[id].facts = { says: values };
     for (const o of p.scenes[id].outcomes) {
@@ -26,22 +26,27 @@ const said = (text) => {
       if (words?.length) o.given = { says: words };
     }
   }
-  const r = check(p, events);
-  return [...r.problems, ...r.notes];
+  return p;
 };
-const original = readFileSync(join(root, "made/checkout/stage-1/play.json"), "utf8");
-const before = said(original);
-console.log("the original:", before);
-const rows = JSON.parse(readFileSync(join(root, "made/planted/stage-1.json"), "utf8")).map(
-  ({ n, edits }) => {
-    let s = original;
-    for (const e of edits) if (e.file === "play.json") s = s.replace(e.find, () => e.replace);
-    const found = said(s).filter((x) => !before.includes(x));
-    return { n, found: found.length, first: found.slice(0, 2) };
-  },
-);
-console.log(rows);
-writeFileSync(
-  join(root, "results/planted-stage-1-with-facts.json"),
-  JSON.stringify({ original: before, rows }, null, 1),
-);
+if (process.argv[1] === import.meta.filename) {
+  const said = (text) => {
+    const r = check(withFacts(JSON.parse(text)), events);
+    return [...r.problems, ...r.notes];
+  };
+  const original = readFileSync(join(root, "made/checkout/stage-1/play.json"), "utf8");
+  const before = said(original);
+  console.log("the original:", before);
+  const rows = JSON.parse(readFileSync(join(root, "made/planted/stage-1.json"), "utf8")).map(
+    ({ n, edits }) => {
+      let s = original;
+      for (const e of edits) if (e.file === "play.json") s = s.replace(e.find, () => e.replace);
+      const found = said(s).filter((x) => !before.includes(x));
+      return { n, found: found.length, first: found.slice(0, 2) };
+    },
+  );
+  console.log(rows);
+  writeFileSync(
+    join(root, "results/planted-stage-1-with-facts.json"),
+    JSON.stringify({ original: before, rows }, null, 1),
+  );
+}
