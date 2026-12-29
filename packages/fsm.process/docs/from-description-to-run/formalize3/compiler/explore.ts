@@ -176,7 +176,7 @@ export async function explore(
       rows: {},
     };
     const clock = E.manualClock(Date.parse("2030-01-07T08:00:00Z"));
-    const store = E.filesRunStore(new E.MemFilesApi());
+    const store = E.filesRunStore(new E.QuickFiles());
     const history = E.createHistory(store, { vcs: E.webrunVcs({ reflog: false }) });
     // an agent's answer: the outcome no walk has had yet
     const standIns: Json = {};

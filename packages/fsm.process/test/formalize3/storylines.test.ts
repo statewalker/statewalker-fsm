@@ -178,11 +178,11 @@ describe("storylines side by side", () => {
   });
 
   it("lets the one who leads write back, and says what has a form of its own", () => {
-    const told = leaf(chart("DeskTeacher"), "Told");
+    const told = leaf(chart("DeskTeacherForm"), "Told");
     const ask = JSON.stringify(told.asks);
     expect(told.asks.told.schema.properties.to.enum).toEqual(["coach company", "parent"]);
     expect(ask).toContain("a form of its own, while it is open");
-    expect(JSON.stringify(leaf(chart("DeskTeacher"), "Note"))).toContain("teacher writes: ");
+    expect(JSON.stringify(leaf(chart("DeskTeacherForm"), "Note"))).toContain("teacher writes: ");
   });
 
   it("finds a fact nobody writes and one nobody reads", () => {

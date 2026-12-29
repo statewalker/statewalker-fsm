@@ -38,6 +38,8 @@ import { splitTop } from "./routes.ts";
 
 /** The children one visit may start (the engine's own limit, which a host may raise). */
 const MOST = 16;
+/** How many notices may lie open before one person, each in a form of its own: newer news closes none of them until then. */
+const FORMS = 3;
 /** Kept by the compiler itself: what was told, what was answered, what was read. */
 const OWN: Fact[] = [
   {
@@ -68,9 +70,9 @@ const OWN: Fact[] = [
   },
   {
     name: "read",
-    description: "How far each person has read what they were told.",
+    description: "How far each person has read what each of their forms told them.",
     form: "value",
-    per: "role and seat",
+    per: "role, seat and form",
     fields: { upto: { type: "integer", description: "The number of the last notice read." } },
     writtenBy: [],
     concerns: [],
@@ -203,7 +205,25 @@ const SHARE_TS = `// Writes facts of the run's shared data. A fact whose first w
 // (\`lost\`), and nothing of theirs is written. A list numbers its entries. A write that meets another tries again.
 import type { StateContext } from "@statewalker/fsm.process";
 
-type Entry = { by: string; n?: number; v?: number; role?: string; who?: string; seat?: number };
+type Entry = { by: string; at: number; n: number; v?: number; upto?: number; role?: string; who?: string; seat?: number; slot?: number };
+
+/**
+ * Which form of a person shows a notice. News within ten seconds goes to one form. Else it is a form with nothing
+ * unread, so that what they have not read stays open and a late answer to it arrives; with none left, the one that
+ * waited longest, which shows both.
+ */
+function slotOf(told: Entry[], read: Record<string, Entry>, now: number): number {
+  const unread = (e: Entry) => e.n > (read[\`\${e.role}/\${e.seat}/\${e.slot}\`]?.upto ?? 0);
+  const last = told.at(-1);
+  if (last && unread(last) && now - last.at < 10_000) return last.slot!;
+  const latest = (slot: number) => told.findLast((e) => e.slot === slot);
+  const slots = Array.from({ length: ${FORMS} }, (_, i) => i + 1);
+  return (
+    slots.find((s) => !latest(s) || !unread(latest(s)!)) ??
+    slots.reduce((a, b) => (latest(b)!.n < latest(a)!.n ? b : a))
+  );
+}
+
 type Write = {
   fact: string;
   form: "value" | "list";
@@ -231,6 +251,12 @@ export async function Write(ctx: StateContext) {
           const who = [...new Set(all.filter((e) => e.role === entry.role).map((e) => e.who))];
           const at = who.indexOf(entry.who as string);
           entry.seat = Math.min(w.seats, (at < 0 ? who.length : at) + 1);
+          const read = await ctx.shared.read("facts/read.json");
+          entry.slot = slotOf(
+            all.filter((e) => e.role === entry.role && e.seat === entry.seat),
+            JSON.parse(read?.content ?? "{}"),
+            ctx.now(),
+          );
         }
         next = [...all, entry];
       } else {
@@ -800,7 +826,7 @@ export function weave(m0: Model): { model: Model; problems: string[] } {
           {
             event: e.event,
             description: "Everybody has read what they were told.",
-            when: `${factCel(facts.get("notices")!)}.all(x, (x.role + "/" + string(x.seat)) in ${factCel(facts.get("read")!)} && ${factCel(facts.get("read")!)}[x.role + "/" + string(x.seat)].upto >= x.n)`,
+            when: `${factCel(facts.get("notices")!)}.all(x, (x.role + "/" + string(x.seat) + "/" + string(x.slot)) in ${factCel(facts.get("read")!)} && ${factCel(facts.get("read")!)}[x.role + "/" + string(x.seat) + "/" + string(x.slot)].upto >= x.n)`,
           },
         ],
         next: { [e.event]: e.event },
@@ -1209,11 +1235,13 @@ export function ${ph.id}(ctx: StateContext) {
   // ---- the desks: one for each role told ----
   const desks = [...told].sort().filter((r) => roleOf(r)?.kind === "person");
   if (desks.some((r) => r !== lead?.id) && lead && !desks.includes(lead.id)) desks.push(lead.id);
-  const desk = (role: string): Process => {
+  // The desk of a person starts their forms. A form stays open until it is read, whatever else they are told, so that a
+  // late answer still arrives.
+  const desk = (role: string): [Process, Process] => {
     const notices = factCel(facts.get("notices")!);
     const isLead = role === lead?.id;
     const many = seatsOf(role) > 1;
-    const mine = `x.role == ${q(role)} && x.seat == params.seat`;
+    const mine = `x.role == ${q(role)} && x.seat == params.seat && x.slot == params.slot`;
     const last = `size(${notices})`;
     const upto = (c: string) => `(has(vars.${c}) ? int(vars.${c}) : 0)`;
     const unread = `${notices}.filter(x, ${mine} && x.n > ${upto("readTo")})`;
@@ -1228,17 +1256,59 @@ export function ${ph.id}(ctx: StateContext) {
     const hint = own.length
       ? `\n\nWhat you write here is only passed on as words. For these there is a form of its own, while it is open:\n- ${own.join("\n- ")}`
       : "";
-    const p: Process = {
+    const form = `${name}Form`;
+    const seat: Param = {
+      name: "seat",
+      schema: { type: "integer" },
+      default: 1,
+      description: `Which person of the role ${role}.`,
+    };
+    const top: Process = {
       name,
+      generated: true,
+      description: `Keep the forms of ${role}, on which they are told what concerns them.`,
+      outcome: `${role} has been shown everything they were told.`,
+      parameters: [seat],
+      steps: [
+        {
+          id: "Stand",
+          kind: "wait",
+          own: true,
+          description: "Stay as long as the run: the forms do the work.",
+          outcome: "Never: it lives as long as the run.",
+          src: "(engine)",
+          heard: [{ event: "closed", description: "Never.", when: "false" }],
+          next: { closed: "closed" },
+        } as Step,
+      ],
+      ends: [
+        { event: "closed", description: "Never: it lives as long as the run.", src: "(engine)" },
+      ],
+      handlers: [
+        {
+          state: name,
+          spawns: [form],
+          code: `/** Starts the forms of one person. */
+export function ${name}(ctx: StateContext) {
+  for (let slot = 1; slot <= ${FORMS}; slot++)
+    ctx.spawn(\`form-\${slot}\`, { process: "${form}", parameters: { seat: ctx.variables.seat, slot, self: \`\${ctx.variables.self}/\${slot}\`/*pass*/ } });
+}
+`,
+        },
+      ],
+    };
+    const p: Process = {
+      name: form,
       generated: true,
       description: `Tell ${role} what concerns them, and take what they answer.`,
       outcome: `${role} has been shown everything they were told.`,
       parameters: [
+        seat,
         {
-          name: "seat",
+          name: "slot",
           schema: { type: "integer" },
           default: 1,
-          description: `Which person of the role ${role}.`,
+          description: "Which of their forms.",
         },
       ],
       cells: [
@@ -1377,7 +1447,7 @@ export function ${ph.id}(ctx: StateContext) {
               set: { readTo: "vars.shownTo", reply: '""' },
             },
           ],
-          // who has not read the last news is told the next at once
+          // told at once in the form that is open: news of the same moment, or all their forms are unread
           heard: [
             {
               event: "more",
@@ -1386,29 +1456,7 @@ export function ${ph.id}(ctx: StateContext) {
               set: { shownBefore: upto("shownTo"), shownTo: last },
             },
           ],
-          deadline: {
-            after: "3d",
-            event: "leftOpen",
-            description: "They have not read it: it is shown again with the next news.",
-          },
-          next: { more: "Told", read: "Note", putAside: "Note", leftOpen: "Left" },
-        } as Step,
-        {
-          id: "Left",
-          kind: "wait",
-          own: true,
-          description: `Wait until there is more to tell ${role}.`,
-          outcome: "There is more to tell.",
-          src: "(engine)",
-          heard: [
-            {
-              event: "more",
-              description: "There is more to tell: all that is unread is shown together.",
-              when: `${notices}.exists(x, ${mine} && x.n > ${upto("shownTo")})`,
-              set: { shownBefore: upto("shownTo"), shownTo: last },
-            },
-          ],
-          next: { more: "Told" },
+          next: { more: "Told", read: "Note", putAside: "Note" },
         } as Step,
         {
           id: "Note",
@@ -1428,7 +1476,7 @@ export function ${ph.id}(ctx: StateContext) {
     const es: Entry[] = [
       {
         fact: facts.get("read")!,
-        of: `${q(`${role}/`)} + string(params.seat)`,
+        of: `${q(`${role}/`)} + string(params.seat) + "/" + string(params.slot)`,
         value: { upto: "vars.readTo" },
       },
     ];
@@ -1462,9 +1510,11 @@ export function ${ph.id}(ctx: StateContext) {
         },
       });
     writes(p, stepOf(p, "Note")!, es, "noted", undefined);
-    return p;
+    return [top, p];
   };
-  const side = [...desks.map(desk), ...doors];
+  const made = desks.map(desk);
+  const side = [...made.map(([top]) => top), ...doors];
+  const forms = made.map(([, form]) => form);
   const seats = desks.reduce((n, r) => n + seatsOf(r), 0) + doors.length;
   if (seats > MOST)
     say(
@@ -1495,8 +1545,8 @@ ${desks
 `,
       },
     ];
-  m.processes.push(...side, share([...facts.values()]));
-  for (const p of side) beside.add(p.name);
+  m.processes.push(...side, ...forms, share([...facts.values()]));
+  for (const p of [...side, ...forms]) beside.add(p.name);
 
   // ---- one that fails stops nobody else ----
   for (const p of m.processes) {

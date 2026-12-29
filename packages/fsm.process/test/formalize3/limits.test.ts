@@ -6,10 +6,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { loadModel } from "../../docs/from-description-to-run/formalize3/compiler/compile.ts";
-import * as E from "../../docs/from-description-to-run/formalize3/compiler/explore-entry.ts";
 import { findingsOf } from "../../docs/from-description-to-run/formalize3/compiler/findings.ts";
 import { withoutLimits } from "../../docs/from-description-to-run/formalize3/compiler/weave.ts";
-import { compiled, dropCache } from "./helpers.ts";
+import { compiled, dropCache, onEngine } from "./helpers.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "limits-"));
 afterAll(() => {
@@ -17,7 +16,6 @@ afterAll(() => {
   dropCache();
 });
 
-const DAY = 86_400_000;
 // biome-ignore lint/suspicious/noExplicitAny: a model as written, and the engine's records
 type Any = any;
 
@@ -112,70 +110,17 @@ async function play(m: Any, answers: Any[]) {
   const loaded = loadModel(file);
   expect(loaded.problems).toEqual([]);
   const { files } = await compiled(loaded.model!);
-  const library = Object.fromEntries(
-    Object.entries(files).flatMap(([k, v]) =>
-      k.startsWith("processes/") ? [[k.slice("processes/".length), v]] : [],
-    ),
-  );
-  const built: Any = await E.buildLibrary(library, { bundler: E.nodeBundler() });
-  expect(built.issues.filter((i: Any) => i.severity === "error")).toEqual([]);
-  const bundles = new Map<string, Any>(built.bundles.map((x: Any) => [x.manifest.hash, x]));
-  const start = Date.parse("2030-01-07T08:00:00Z");
-  const clock = E.manualClock(start);
-  const runStore = E.filesRunStore(new E.MemFilesApi());
-  const history = E.createHistory(runStore, { vcs: E.webrunVcs({ reflog: false }) });
-  const actor = { kind: "person", id: "clerk" } as const;
-  const engine = E.createEngine({
-    runStore,
-    clock,
-    loader: E.importLoader(async (h: string) => bundles.get(h)),
-    policy: E.singleUserPolicy(actor),
-    extensions: [history.extension],
-    hotSet: false,
-  });
-  const run: Any = await engine.start({
-    process: built.bundles[0].manifest.hash,
-    actor,
-    parameters: {},
-  });
-  let end: { event: string; day: number } | undefined;
-  run.finished.then((x: Any) => {
-    end = { event: x.event, day: (clock.now() - start) / DAY };
-  });
-  const rest = async () => {
-    for (let i = 0; i < 4; i++) {
-      await history.settled(run.id);
-      await new Promise((r) => setTimeout(r, 0));
-    }
-  };
-  const data: Any = engine.data(run.id);
+  const run = await onEngine(files, "clerk", {});
   const asked: string[] = [];
   for (const [day, value] of answers.entries()) {
-    await rest();
-    if (end) break;
-    const open: Any = data
-      .list()
-      .find(({ record: r }: Any) => r.type === "request" && r.request.status === "open");
+    if (run.end()) break;
+    const [open] = run.open();
     if (!open) throw new Error(`day ${day}: nothing is asked`);
     asked.push(open.record.state);
-    if (value !== null)
-      await data.answer(
-        { instance: open.instance, state: open.record.state, key: open.record.key },
-        value === "decline"
-          ? { action: "decline", reason: "Not yet." }
-          : { action: "accept", value },
-        actor,
-      );
-    await rest();
-    const next = start + (day + 1) * DAY;
-    while (!end && clock.alarm !== undefined && clock.alarm <= next) {
-      clock.set(clock.alarm);
-      await rest();
-    }
-    if (!end) clock.set(next);
+    await run.answer(open, value);
+    await run.until(day + 1);
   }
-  await rest();
-  return { asked, end };
+  return { asked, end: run.end() };
 }
 
 describe("a form's limit, in a model without storylines", () => {

@@ -190,6 +190,19 @@ Six of the ten come from one step: how a disagreement between the two surveyors 
 
 **Limits.** One run, two cases. The judges are fresh each time and count differently: one step gave six grave mistakes here. The model and the two played cases came first and the judge with the key last, to be sure of the money; nothing was left out but the evaluator. Nothing in the Formalizer was changed during the run.
 
+## Mended after the third run: the notices
+
+Two faults of the structure, without any model call. **No run was made with this mend: that it makes plays better is not measured.**
+
+- **A notice stays open until it is read.** It closed after 3 days before.
+- **Newer news no longer closes it**, so a late answer arrives. Each person has three forms, and what is new goes to one with nothing unread. Only with three unread at once does the one that waited longest close; what it said then comes back together with the news, but an answer being written on it is lost, as before.
+
+Shown by an engine test on a small invented process (`test/formalize3/notices.test.ts`): an answer after 20 days, and one after seven later notices were shown and read, both reach the other side; with the compiler of `side3`, a notice left alone is closed by then. What was not read when the run ends is still given one day, not more.
+
+The two lost messages of `side3` ("I am going to appeal", the access notice) would now be passed on as words. Whether the process then does the right thing with them is the model's matter.
+
+More forms made the compiler's own runs slower. Its files in memory were made faster to pay for that: over the three party-wall models, 141 runs in the time given against 154 before, and the same number of steps with an event no run sent (39).
+
 ## Money
 
 $39.54 of $40: small trial $1.46, the two runs $21.08, experts $0.29, judges $2.91, plays $9.81, judges of the plays $1.28, evaluator $2.72. Each call is in `costs.tsv`.
