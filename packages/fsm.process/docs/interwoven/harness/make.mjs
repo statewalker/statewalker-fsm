@@ -11,7 +11,7 @@ import { RUNTIMES } from "./runtimes.mjs";
 
 const root = join(import.meta.dirname, "..");
 const read = (...f) => readFileSync(join(root, ...f), "utf8");
-const TOOLS = (form) => [
+export const TOOLS = (form) => [
   "--tools",
   "Read,Write,Edit,Bash",
   "--allowedTools",
@@ -82,7 +82,7 @@ Work in this order:
 
 Run \`node check.mjs\` and mend until it prints \`play: ok\`: each finding is a situation nobody has thought of. Think what the source wants there; do not hide it in an \`else\`. Judge each note too. What the source leaves open and changes what happens goes into \`play.json\` as \`questions\`: \`[{ "question", "default" }]\`, built on the default. Write no code yet.`;
 const INSIDE = `Now write \`scenes.mjs\`: the inside of each scene, one after another, each held to its contract, with the others as black boxes. When a scene shows that \`play.json\` is wrong, mend it there, and keep \`node check.mjs\` at \`play: ok\`. Try it with \`node try.mjs\` in the ways that matter, with scenarios of your own, and mend it until it is right.`;
-const THREADS = {
+export const THREADS = {
   roles:
     "each **role** in turn, a person or an outside system: everything it says or does, in every order and also twice or late, and what must come back to it",
   storylines:
