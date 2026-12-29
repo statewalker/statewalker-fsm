@@ -114,6 +114,16 @@ The user asked for these four. The two runs above do not have them, and **no new
 
 Checks: 200 Formalizer tests pass; of the 131 older models 124 come out identical and 7 are refused as before. The limit was first mended for models with storylines only; it now holds for every model (18 of the older ones change by it, see `formalize3/README.md`). The walks of a check may now take 60 seconds, not 45.
 
+## A third run (`side3`), on the mended version
+
+**The rule, written before the first call** (also on the ticket of the Formalizer, statewalker-root#1105). The plays have improved if all three hold over the same two cases:
+
+- at most 5 grave mistakes over the two plays (7 before; 8 and 11 in the last two runs);
+- at least 21 of 24 facts held (21 before; 21 and 16);
+- at least 1 of 2 right ends, and no play cut off because a question went round and round.
+
+One run, tag `side3`, made as `side1` and `side2` were: Formalizer frozen at `e853b76a`, interview and review on, the same tiers, a blind judge with the key, both cases played with the full limit of 70 messages, fresh judges for the plays. The 24-point evaluator is left out to save money. At most $22. No case is played again because its result is bad. One run is a small sample: it decides whether to spend more, it does not prove the change.
+
 ## Money
 
 $39.54 of $40: small trial $1.46, the two runs $21.08, experts $0.29, judges $2.91, plays $9.81, judges of the plays $1.28, evaluator $2.72. Each call is in `costs.tsv`.
