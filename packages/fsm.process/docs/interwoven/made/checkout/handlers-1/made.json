@@ -1,0 +1,13 @@
+{
+ "usd": 0.87,
+ "sec": 340,
+ "lines": 708,
+ "steps": {
+  "write": {
+   "usd": 0.8694587000000004,
+   "sec": 340,
+   "turns": 29,
+   "says": "I wrote `handlers.mjs`, and in the scenarios I ran it now does what `source.md` describes. My first version had a serious bug: it ignored every payment notice after a successful hold. The first two examples showed it, and it's fixed.\n\n**How it holds up unattended**\n- Each event's decisions are saved all at once through a small journal, so a machine stop can't leave them half done.\n- Outside calls wait in a queue for each customer and reuse the same key when retried. One customer's failing call doesn't hold up the others.\n- A job every 10 minutes finishes calls left over after the host stops retrying an event.\n\n**What I tested** (`examples/1.json` to `6.json`, read by eye; there are no automated checks)\n- **Ordering and payment:** rejections, giving up after three or after four days, late money, being paid twice.\n- **After the order:** cancelling, returns, undeliverable parcels.\n- **Accounts:** expired links, short goods, closing and re-registering.\n- **Failures:** busy systems, lost answers and machine stops. One crowd of orders came out the same with and without them, apart from timing.\n\n**Not tested**\n- A stop between two database writes: `try.mjs` only stops during a call, so the journal is checked only by reading the code.\n- A refused refund.\n- Large random mixes of events. I tried to set up my own harness for that, but the command was denied, so I stayed with `node try.mjs`.\n\n**Choices I made where the description is silent.** Please check these:\n- **Money after an account is closed:** it is refunded with no mail, because `account-closed` must be the last one. The order is not revived.\n- **Basket changed while the warehouse hasn't answered:** the old hold is freed and the new contents are held.\n- **Cancel arriving before its \"Order\" press:** the late press is ignored.\n- **Cancel while the goods are being held:** they are freed and `cancelled` is sent.\n- **Returned or undeliverable goods:** the warehouse hold is freed, also when the return is refused.\n- **Same basket short of the same items again:** `goods-short` isn't repeated, so that person gets no new mail when they press \"Order\" again.\n\nTwo limits come from the events themselves. A registration reported twice looks like registering again, so it sends a second link (or `already-registered`). A repeated \"Order\" report arriving after a cancel, while we still don't know who the person is, would bring the wish back."
+  }
+ }
+}

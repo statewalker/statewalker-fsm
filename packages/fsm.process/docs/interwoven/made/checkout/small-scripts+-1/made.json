@@ -1,0 +1,13 @@
+{
+ "usd": 0.33,
+ "sec": 652,
+ "lines": 626,
+ "steps": {
+  "write": {
+   "usd": 0.32641905,
+   "sec": 652,
+   "turns": 26,
+   "says": "The Bash tool was just denied, so I can't run the remaining scenarios. I'm stopping the test runs here rather than working around the denial.\n\n## Status\n\n`scripts.mjs` is written. It is verified for only two scenarios, and the other eleven scenarios I wrote are unrun.\n\n**Verified by running `node try.mjs`:**\n- `examples/1.json` (happy path): basket, registration, link click, hold, payment, order written, courier booked, collected, delivered. No problems reported.\n- `examples/2.json`: first payment rejected and retried, then cancelled. The open request is stopped, the goods are freed, and the slow confirmation after the cancel is refunded with `money-back`. This matches the spec.\n\n**Written but not run:** `examples/3-short.json` through `13-faults.json`. They cover short goods, three rejections, giving up with a late confirmation, cancel after money, cancel after collection, undeliverable parcels, returns inside and after 14 days, closing the account while a parcel is out, a double payment, repeated registrations and links, and injected faults. The paths they exercise are unverified.\n\nTo finish, run `for f in examples/*.json; do node try.mjs \"$f\"; done`, or re-enable Bash and I will do it.\n\n## Design\n\n- **Two kinds of run.** `account` runs one per registration generation (`email#gen`). `basket` runs one per basket and carries its order, payments and parcel. `route` sends each event to the run that needs it, using db lookups for tokens, payments, parcels and owners.\n- **Cross-run wake-ups use emits.** Confirmation emits `owner.confirmed`, which wakes the owner's baskets. Leaving accounts are re-checked by `account.review`.\n- **Step discipline.** Each handler is one step. It reads the db first, makes keyed calls, and writes the db last. A retried or replayed step therefore gets the same answers.\n- **Deadlines** (3 days, 4 days, 14 days) come from `nextDue` and are fired by `waitForEvent` timeouts.\n\n## Choices I made where the spec was open\n\n- After a stop, a basket change does not retry a `short` order. The customer must press Order again.\n- The third rejection, or a rejection after the four-day limit, gives up with `order-dropped` only.\n- Undeliverable parcels refund at once but do not free the hold.\n- Basket runs never end, because a late payment or return can still arrive.\n- A late return or late money after closing is refunded silently (orphaned orders get no mail)."
+  }
+ }
+}

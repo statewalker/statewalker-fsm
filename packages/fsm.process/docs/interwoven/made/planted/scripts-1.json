@@ -1,0 +1,137 @@
+[
+ {
+  "n": 1,
+  "edits": [
+   {
+    "file": "scripts.mjs",
+    "find": "  let moneyWasSeen = false;     // any confirmation, ever\n",
+    "replace": ""
+   },
+   {
+    "file": "scripts.mjs",
+    "find": "    r.confirmed = true;\n    moneyWasSeen = true;\n",
+    "replace": "    r.confirmed = true;\n"
+   },
+   {
+    "file": "scripts.mjs",
+    "find": "    const paidBefore = moneyWasSeen;\n    confirm(r);\n    if (paidBefore) return moneyBack(r.payment);\n    if (phase === \"paying\") return order(r);\n    if (phase !== \"dropped\") return moneyBack(r.payment);\n    // Money after we gave up: ask the warehouse again.\n    const still = await step.do(\"still-here\", () => {\n      if (erased()) return false;\n      db.put(\"orders\", id, { ...db.get(\"orders\", id), status: \"paying\" });\n      return true;\n    });\n    if (still) {\n      const held = await call(\"rehold\", \"warehouse.hold\", { basket: id, items: goods(items) }, `rehold:${id}`);\n      if (held.ok) {\n        hold = held.hold;\n        return order(r);\n      }\n      await setStatus(\"over\");\n    }\n    await moneyBack(r.payment);\n",
+    "replace": "    confirm(r);\n    if (phase === \"paying\") return order(r);\n    if (phase === \"ordered\" || phase === \"cancelled\") return moneyBack(r.payment);\n"
+   }
+  ]
+ },
+ {
+  "n": 2,
+  "edits": [
+   {
+    "file": "scripts.mjs",
+    "find": "    if (r.confirmed) return;\n    const paidBefore = moneyWasSeen;\n",
+    "replace": "    if (r.confirmed || (phase === \"paying\" && r !== openRequest())) return;\n    const paidBefore = moneyWasSeen;\n"
+   }
+  ]
+ },
+ {
+  "n": 3,
+  "edits": [
+   {
+    "file": "scripts.mjs",
+    "find": "const PAY_WITHIN = 4 * DAY;",
+    "replace": "const PAY_WITHIN = 14 * DAY;"
+   }
+  ]
+ },
+ {
+  "n": 4,
+  "edits": [
+   {
+    "file": "scripts.mjs",
+    "find": "const PAY_WITHIN = 4 * DAY;\n",
+    "replace": ""
+   },
+   {
+    "file": "scripts.mjs",
+    "find": "  const firstAsked = await step.do(\"first-asked\", () => env.now());\n  const deadline = firstAsked + PAY_WITHIN;\n  await request();\n",
+    "replace": "  await request();\n"
+   },
+   {
+    "file": "scripts.mjs",
+    "find": "        \"basket.changed\", \"basket.order\", \"basket.ready\"],\n      until: phase === \"paying\" ? deadline : undefined,\n    });\n    const says = event?.payload.says;\n    if (phase === \"paying\") {\n      const money = event?.type === \"payment.notice\" && says === \"confirmed\";\n      if (!event || (event.at >= deadline && !money)) await drop();\n    }\n    if (!event) continue;\n",
+    "replace": "        \"basket.changed\", \"basket.order\", \"basket.ready\"],\n    });\n    const says = event.payload.says;\n"
+   }
+  ]
+ },
+ {
+  "n": 5,
+  "edits": [
+   {
+    "file": "scripts.mjs",
+    "find": "    phase = \"cancelled\";\n    await free();\n",
+    "replace": "    phase = \"cancelled\";\n"
+   },
+   {
+    "file": "scripts.mjs",
+    "find": "        refunded = true;\n        return cancelledMail();\n",
+    "replace": "        refunded = true;\n        await free();\n        return cancelledMail();\n"
+   }
+  ]
+ },
+ {
+  "n": 6,
+  "edits": [
+   {
+    "file": "scripts.mjs",
+    "find": "      if (collected || deliveredAt || undeliverable || returned) return;\n",
+    "replace": "      if (collected || undeliverable || returned) return;\n"
+   }
+  ]
+ },
+ {
+  "n": 7,
+  "edits": [
+   {
+    "file": "scripts.mjs",
+    "find": "const BLOCKING = (o, now) =>\n  o.status === \"paying\" || o.status === \"shipping\" || (o.status === \"delivered\" && now < o.deliveredAt + RETURN_WITHIN);\n",
+    "replace": "const BLOCKING = (o) => o.status === \"paying\" || o.status === \"shipping\";\n"
+   },
+   {
+    "file": "scripts.mjs",
+    "find": "    let until;\n    if (closing) {\n      const state = await step.do(\"may-close\", () => {\n        const now = env.now();\n        const open = db.find(\"orders\", (o) => o.email === email && BLOCKING(o, now));\n        const ends = open.filter((o) => o.status === \"delivered\").map((o) => o.deliveredAt + RETURN_WITHIN);\n        return { free: open.length === 0, next: ends.length ? Math.min(...ends) : null };\n      });\n      if (state.free) {\n",
+    "replace": "    if (closing) {\n      const free = await step.do(\"may-close\", () =>\n        db.find(\"orders\", (o) => o.email === email && BLOCKING(o)).length === 0);\n      if (free) {\n"
+   },
+   {
+    "file": "scripts.mjs",
+    "find": "        closing = false;\n      } else until = state.next ?? undefined;\n",
+    "replace": "        closing = false;\n      }\n"
+   },
+   {
+    "file": "scripts.mjs",
+    "find": "        \"customer.closeAccount\", \"account.check\"],\n      until,\n",
+    "replace": "        \"customer.closeAccount\", \"account.check\"],\n"
+   }
+  ]
+ },
+ {
+  "n": 8,
+  "edits": [
+   {
+    "file": "scripts.mjs",
+    "find": "  let moneyWasSeen = false;     // any confirmation, ever\n",
+    "replace": ""
+   },
+   {
+    "file": "scripts.mjs",
+    "find": "    r.confirmed = true;\n    moneyWasSeen = true;\n",
+    "replace": "    r.confirmed = true;\n"
+   },
+   {
+    "file": "scripts.mjs",
+    "find": "    if (other && !(await stop(other))) {\n      confirm(other);\n      await moneyBack(other.payment);\n    }\n",
+    "replace": "    if (other) await stop(other);\n"
+   },
+   {
+    "file": "scripts.mjs",
+    "find": "    const paidBefore = moneyWasSeen;\n    confirm(r);\n    if (paidBefore) return moneyBack(r.payment);\n    if (phase === \"paying\") return order(r);\n    if (phase !== \"dropped\") return moneyBack(r.payment);\n    // Money after we gave up: ask the warehouse again.\n    const still = await step.do(\"still-here\", () => {\n      if (erased()) return false;\n      db.put(\"orders\", id, { ...db.get(\"orders\", id), status: \"paying\" });\n      return true;\n    });\n    if (still) {\n      const held = await call(\"rehold\", \"warehouse.hold\", { basket: id, items: goods(items) }, `rehold:${id}`);\n      if (held.ok) {\n        hold = held.hold;\n        return order(r);\n      }\n      await setStatus(\"over\");\n    }\n    await moneyBack(r.payment);\n",
+    "replace": "    confirm(r);\n    if (phase === \"paying\") return order(r);\n    if (phase === \"cancelled\") return moneyBack(r.payment);\n    if (phase === \"dropped\") {\n      // Money after we gave up: ask the warehouse again.\n      const still = await step.do(\"still-here\", () => {\n        if (erased()) return false;\n        db.put(\"orders\", id, { ...db.get(\"orders\", id), status: \"paying\" });\n        return true;\n      });\n      if (still) {\n        const held = await call(\"rehold\", \"warehouse.hold\", { basket: id, items: goods(items) }, `rehold:${id}`);\n        if (held.ok) {\n          hold = held.hold;\n          return order(r);\n        }\n        await setStatus(\"over\");\n      }\n      await moneyBack(r.payment);\n    }\n"
+   }
+  ]
+ }
+]
