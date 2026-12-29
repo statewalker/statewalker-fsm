@@ -20,6 +20,8 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const WALKS = 60;
 const STEPS = 120;
+/** So many events with nobody answering and no time passing: the library goes round by itself. */
+const SPIN = 400;
 /** The most time the walks may take, in ms: a check must stay quick. */
 const TIME = 45_000;
 
@@ -213,11 +215,23 @@ export async function explore(
       limits: { concurrency: 1e5, spawnsPerState: 1e5 },
     });
     const names = new Map<string, string>();
+    let since = 0;
+    let spun = () => {};
+    const spinning = new Promise<void>((done) => {
+      spun = done;
+    });
     // a path starts with the process's own name
     const off = engine.bus.on("step", (s: Json) => {
       const process = s.from[0] ?? s.to[0];
       if (process) names.set(s.instance, process);
       if (s.event && s.from.length) w.went.push(`${process}/${s.from.at(-1)}:${s.event}`);
+      if (w.went.length - since < SPIN) return;
+      const round = [...new Set(w.went.slice(-60))];
+      w.went.splice(since + 1);
+      w.error ??= `it goes round for ever, with nobody answering and no time passing: ${round.slice(0, 6).join(", ")}: what each reacts to is still true when it comes back`;
+      spun();
+      // the engine waits for its listeners: this run stops here
+      return new Promise(() => {});
     });
     const bundle = built.bundles.find((x: Json) => x.manifest.name === root.name);
     const run = await engine.start({ process: bundle.manifest.hash, actor, parameters });
@@ -234,8 +248,8 @@ export async function explore(
     const rest = async () => {
       let still = 0;
       let before = -1;
-      for (let i = 0; i < 400 && still < 3 && !finished; i++) {
-        await history.settled(run.id);
+      for (let i = 0; i < 400 && still < 3 && !finished && !w.error; i++) {
+        await Promise.race([history.settled(run.id), spinning]);
         await new Promise((r) => setTimeout(r, 0));
         const now = w.went.length;
         still = now === before && !busy() ? still + 1 : 0;
@@ -266,9 +280,9 @@ export async function explore(
             : [];
         });
     const refused = new Map<string, number>();
-    for (let n = 0; n < STEPS && !finished && !failed; n++) {
+    for (let n = 0; n < STEPS && !finished && !failed && !w.error; n++) {
       await rest();
-      if (finished || failed) break;
+      if (finished || failed || w.error) break;
       const open = forms();
       const ways: Way[] = open.flatMap((o) => {
         const mine = o.key.startsWith("withdraw")
@@ -366,22 +380,27 @@ export async function explore(
         if (alarm === undefined) continue;
         w.clock = true;
         w.acts.push("clock");
+        since = w.went.length;
         clock.set(alarm);
         continue;
       }
       const o = pick.open;
       w.acts.push({ at: pick.at, instance: o.instance });
       const before = w.went.length;
+      since = before;
       try {
-        await engine
-          .data(run.id)
-          .answer(
-            { instance: o.instance, state: o.step.id, key: o.key },
-            pick.how === "decline"
-              ? { action: "decline", reason: "Declined on a generated path." }
-              : { action: "accept", value: pick.value ?? {} },
-            actor,
-          );
+        await Promise.race([
+          spinning,
+          engine
+            .data(run.id)
+            .answer(
+              { instance: o.instance, state: o.step.id, key: o.key },
+              pick.how === "decline"
+                ? { action: "decline", reason: "Declined on a generated path." }
+                : { action: "accept", value: pick.value ?? {} },
+              actor,
+            ),
+        ]);
       } catch (e) {
         refused.set(pick.at, (refused.get(pick.at) ?? 0) + 1);
         const said = String((e as Error).message)
@@ -406,7 +425,7 @@ export async function explore(
     await rest();
     off?.();
     if (finished) w.end = finished.event;
-    if (failed) w.error = String(failed.message ?? failed);
+    if (failed && !w.error) w.error = String(failed.message ?? failed);
     if (finished && !root.ends.some((e) => e.event === finished.event)) {
       const errors = run
         .snapshot()
@@ -414,6 +433,7 @@ export async function explore(
       w.error = `the run ended ${finished.event}${finished.reason ? `: ${finished.reason}` : ""}${errors.length ? `: ${errors.join("; ")}` : ""}`;
     }
     for (const x of new Set(w.went)) count.set(x, (count.get(x) ?? 0) + 1);
+    if (w.error && !finished && !failed) return w;
     if (!finished && !failed) await run.cancel?.("the walk is over", actor).catch(() => {});
     await engine.close?.();
     return w;
