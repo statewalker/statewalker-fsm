@@ -45,6 +45,8 @@ export async function main([side, workflow, id, outDir, made = ""]: string[]) {
     stopped = r;
   });
   let stops = 0;
+  // a stop may come while the side is still being started
+  let restarted = 0;
   world.onStop(() => {
     stops++;
     stopped?.();
@@ -89,9 +91,9 @@ export async function main([side, workflow, id, outDir, made = ""]: string[]) {
       for (const w of works) {
         if (w.end()) continue;
         current = w;
-        const before = stops;
         await until(w.advance(), halt);
-        if (stops > before) {
+        if (stops > restarted) {
+          restarted = stops;
           halt = new Promise<void>((r) => {
             stopped = r;
           });

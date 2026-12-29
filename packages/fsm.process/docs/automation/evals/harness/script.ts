@@ -10,18 +10,14 @@ import { claude } from "./claude.ts";
 import type { SideOptions, Work } from "./side.ts";
 import { durable } from "./steps.ts";
 
-export async function script(o: SideOptions): Promise<Work> {
+/** What a script may use of the world: `env` of the kit. */
+export function envOf(o: SideOptions, dir: string, asked: (id: string, to: string) => void) {
   const { world } = o;
-  const dir = join(o.dir, `script-${o.n}`);
-  mkdirSync(dir, { recursive: true });
-  copyFileSync(join(o.made, "automation.mjs"), join(dir, "automation.mjs"));
-  let { default: run } = await import(pathToFileURL(join(dir, "automation.mjs")).href);
   const transport = withStandard(
     ({ operation, input, key }) => world.call(operation, input, key),
     () => world.now,
   );
-  let asks: { id: string; to: string }[] = [];
-  const raw = {
+  return {
     now: () => world.now,
     async call(operation: string, input: Json, more: { key?: string } = {}) {
       // JSON goes over the wire
@@ -45,7 +41,7 @@ export async function script(o: SideOptions): Promise<Work> {
     async ask(to: string, question: string) {
       const id = `ask-${randomUUID().slice(0, 8)}`;
       world.ask(to, question);
-      asks.push({ id, to });
+      asked(id, to);
       return id;
     },
     async ai({
@@ -67,6 +63,16 @@ export async function script(o: SideOptions): Promise<Work> {
       return o.spoil(value);
     },
   };
+}
+
+export async function script(o: SideOptions): Promise<Work> {
+  const { world } = o;
+  const dir = join(o.dir, `script-${o.n}`);
+  mkdirSync(dir, { recursive: true });
+  copyFileSync(join(o.made, "automation.mjs"), join(dir, "automation.mjs"));
+  let { default: run } = await import(pathToFileURL(join(dir, "automation.mjs")).href);
+  let asks: { id: string; to: string }[] = [];
+  const raw = envOf(o, dir, (id, to) => asks.push({ id, to }));
   // a call made outside a step holds the script awake too
   const env = {
     now: raw.now,

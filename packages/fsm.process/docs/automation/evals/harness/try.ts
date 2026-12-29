@@ -1,8 +1,9 @@
 // try.mjs of the script's kit: the script on the example answers, with every call printed. No case is known here.
-import { readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { withStandard } from "../../engine/standard.ts";
+import { asJob, faults } from "../../frame/frame.ts";
 import type { Json } from "../cases.ts";
 import { iso } from "./side.ts";
 import { durable } from "./steps.ts";
@@ -83,7 +84,17 @@ const env = {
     return JSON.parse(opt.ai[0]);
   },
 };
-const { default: run } = await import(pathToFileURL(resolve("automation.mjs")).href);
+let run: Json;
+if (existsSync("frame.json")) {
+  const frame = JSON.parse(readFileSync("frame.json", "utf8"));
+  const steps = await import(pathToFileURL(resolve("steps.mjs")).href);
+  const wrong = faults(frame, Object.keys(steps));
+  if (wrong.length) {
+    console.log(`frame.json has faults:\n${wrong.map((x) => `- ${x}`).join("\n")}`);
+    process.exit(1);
+  }
+  run = asJob(frame, steps);
+} else run = (await import(pathToFileURL(resolve("automation.mjs")).href)).default;
 rmSync(".journal.json", { force: true });
 const d = durable({ run, event, env, file: ".journal.json", now: () => now });
 for (let i = 0; i < 500 && !d.end(); i++) {

@@ -1,0 +1,70 @@
+{
+  "process": "Refund",
+  "goal": "The customer gets the money back once, or knows why not; when something goes wrong, Mara knows.",
+  "event": {
+    "id": "event.id",
+    "parameters": { "id": "string", "order": "string", "amount": "number", "reason": "string" }
+  },
+  "people": {
+    "mara": { "is": "Mara, the support lead", "mail": "mara@lumenshop.example" },
+    "jonas": { "is": "Jonas, the head of finance", "mail": "jonas@lumenshop.example" }
+  },
+  "keeps": {
+    "email": "string: the customer's mail address",
+    "paid": "number: what the customer paid, in euros",
+    "why": "string: why there is no refund, for the customer",
+    "problem": "string: what went wrong, for Mara"
+  },
+  "start": "Check",
+  "states": {
+    "Check": {
+      "does": "Looks the order up and holds the wish against the rules.",
+      "done": "We know whether the order qualifies, and whether somebody must approve it.",
+      "next": { "small": "Pay", "big": "AskMara", "notAllowed": "SayNo", "failed": "TellMara" }
+    },
+    "AskMara": {
+      "does": "Mara decides about a refund above 100 euros.",
+      "done": "Mara said yes or no, or three days have passed.",
+      "asks": "mara",
+      "message": "Refund above 100 euros: may we pay back ${params.amount} euros for order ${params.order} (paid: ${vars.paid} euros, customer ${vars.email})? The customer's reason: \"${params.reason}\". If you say no, the reason you give is mailed to the customer.",
+      "remind": ["1 day", "2 days"],
+      "late": { "after": "3 days", "to": "AskJonas" },
+      "next": { "yes": "Pay", "no": "SayNo" },
+      "keep": "why"
+    },
+    "AskJonas": {
+      "does": "Jonas decides instead of Mara.",
+      "done": "Jonas said yes or no.",
+      "asks": "jonas",
+      "message": "Mara has not answered for three days, so we ask you. May we pay back ${params.amount} euros for order ${params.order} (paid: ${vars.paid} euros, customer ${vars.email})? The customer's reason: \"${params.reason}\". If you say no, the reason you give is mailed to the customer.",
+      "next": { "yes": "Pay", "no": "SayNo" },
+      "keep": "why"
+    },
+    "Pay": {
+      "does": "Pays the money back, never a second time.",
+      "done": "The payment system shows the refund, or we know that we cannot say so.",
+      "next": { "paid": "Confirm", "alreadyRefunded": "SayNo", "failed": "TellMara" }
+    },
+    "Confirm": {
+      "does": "Writes a note on the order and mails the customer how much they get.",
+      "done": "The note is written and the mail is sent.",
+      "next": { "done": "refunded", "failed": "TellMara" }
+    },
+    "SayNo": {
+      "does": "Mails the customer why there is no refund.",
+      "done": "The mail is sent.",
+      "next": { "told": "refused", "failed": "TellMara" }
+    },
+    "TellMara": {
+      "does": "Tells Mara what went wrong.",
+      "done": "Mara has the news.",
+      "next": { "told": "stopped", "failed": "unreported" }
+    }
+  },
+  "ends": {
+    "refunded": "The money is paid back and the customer knows.",
+    "refused": "The customer knows why not.",
+    "stopped": "Mara has to look at it.",
+    "unreported": "Something went wrong and Mara could not be reached."
+  }
+}
