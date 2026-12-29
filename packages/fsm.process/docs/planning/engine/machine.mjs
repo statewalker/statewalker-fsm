@@ -6,6 +6,6 @@ import { bundleCli } from "../../../scripts/cli.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 process.env.PLANNING_ENGINE = here;
-const out = fileURLToPath(new URL("../../../tmp/cli/planning.mjs", import.meta.url));
+const out = fileURLToPath(new URL(`../../../tmp/cli/${process.env.PLANNING_BUNDLE ?? "planning"}.mjs`, import.meta.url));
 if (!process.env.PLANNING_BUILT || !existsSync(out)) await bundleCli(out, `${here}machine.ts`);
 if (process.argv[2] !== "build") await import(pathToFileURL(out).href);

@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AgentAdapter, createAgents } from "../../../src/agents/index.ts";
+import { checkSchema } from "../../../src/definitions/index.ts";
 import { buildLibrary, singleUserPolicy } from "../../../src/index.ts";
 import {
   CLAUDE_TIERS,
@@ -54,6 +55,86 @@ const state: State = json("machine.json") ?? {
 };
 const keep = () => save("machine.json", state);
 
+/**
+ * A lean adapter over the same command line. The engine's own one gives every state's outputs as a tool with that
+ * state's schema: the list of tools differs from state to state, and with it the whole conversation falls out of the
+ * prompt cache. Here the tools are always the same; the outputs are asked for in words and checked by code.
+ */
+const lean: AgentAdapter = {
+  tiers: CLAUDE_TIERS,
+  async *run(call, { signal }) {
+    const name = call.agent.session as string | undefined;
+    const kept = `session-${call.source.run}-${call.source.instance}-${name}.json`;
+    const had = name ? (json(kept) as { id: string; usd: number } | undefined) : undefined;
+    const id = had?.id ?? randomUUID();
+    if (name && !had) save(kept, { id, usd: 0 });
+    const tools = call.ownTools.join(",");
+    // what every call says alike, then what this state asks
+    let prompt = `${call.system?.trim() ?? ""}\n\n${call.prompt.trim()}\n\n## Your result\n\nEnd your last message with one fenced block \`\`\`json that holds the outputs, an object of this JSON Schema:\n\n${JSON.stringify(call.outputs)}\n`;
+    let resumed = had !== undefined;
+    let usd = had?.usd ?? 0;
+    let costUsd = 0;
+    for (let i = 0; i < 3; i++) {
+      // biome-ignore format: one flag and its value a line reads no better
+      const args = ["-p", "--model", String(call.agent.model ?? MODEL), "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--tools", tools, "--allowedTools", tools, "--permission-mode", "dontAsk", "--append-system-prompt", process.env.PLANNING_RULES ?? "", ...(resumed ? ["--resume", id] : ["--session-id", id])];
+      const r = await claude(args, prompt, signal);
+      if (!r) throw new Error("the agent gave no result");
+      if (r.is_error) throw new Error(`the agent failed: ${r.result ?? r.subtype}`);
+      costUsd += r.total_cost_usd - usd;
+      usd = r.total_cost_usd;
+      if (name) save(kept, { id, usd });
+      const block = [...String(r.result).matchAll(/```(?:json)?\s*\n([\s\S]*?)\n\s*```/g)].at(
+        -1,
+      )?.[1];
+      let problems: string[];
+      try {
+        const outputs = JSON.parse(block ?? String(r.result));
+        problems = checkSchema(call.outputs, outputs);
+        if (!problems.length) {
+          yield { type: "result", outputs, usage: { costUsd } };
+          return;
+        }
+      } catch (e) {
+        problems = [(e as Error).message];
+      }
+      resumed = true;
+      prompt = `The block with the outputs is missing or wrong: ${problems.join("; ")}. Give only the block, put right.`;
+    }
+    throw new Error("the agent gave no outputs that fit");
+  },
+};
+/** One call of the command line; its last line, the result. */
+function claude(
+  args: string[],
+  prompt: string,
+  signal?: AbortSignal,
+  label?: string,
+): Promise<Json> {
+  return new Promise((done, fail) => {
+    const p = spawn("claude", args, {
+      env: { ...process.env, ...(label ? { EV_LABEL: label } : {}) },
+    });
+    let out = "";
+    const stop = () => {
+      p.kill("SIGTERM");
+      fail(signal?.reason ?? new Error("stopped"));
+    };
+    signal?.addEventListener("abort", stop, { once: true });
+    p.stdout.on("data", (b) => {
+      out += b;
+    });
+    p.on("close", () => {
+      signal?.removeEventListener("abort", stop);
+      const last = out
+        .split("\n")
+        .filter((l) => l.includes('"type":"result"'))
+        .at(-1);
+      done(last ? JSON.parse(last) : undefined);
+    });
+    p.stdin.end(prompt);
+  });
+}
+
 /** The adapter of a step's check: a shell command in the user's folder. */
 const command: AgentAdapter = {
   async *run(call, { signal }) {
@@ -93,9 +174,10 @@ const host = await createNodeHost({
           tmpDir: file("control"),
           sessionsDir: file("control/sessions"),
         }),
+        lean,
         command,
       },
-      default: "agent",
+      default: process.env.PLANNING_ADAPTER ?? "lean",
       tiers: { small: MODEL, normal: MODEL, big: MODEL },
     }),
 });
@@ -119,24 +201,23 @@ async function publish(library: Record<string, string>) {
 async function writePlan(why: string): Promise<Plan> {
   const session = randomUUID();
   const schema = readFileSync(join(HERE, "plan.schema.json"), "utf8");
-  let prompt = `${readFileSync(join(HERE, "planner.md"), "utf8")}\n<request>\n${state.request}\n</request>\n${why}`;
+  let prompt = `${readFileSync(join(HERE, "planner.md"), "utf8")}\n<request>\n${state.request}\n</request>\n${why}\nEnd your last message with one fenced block \`\`\`json that holds the plan, an object of this JSON Schema:\n\n${JSON.stringify(JSON.parse(schema))}\n`;
   for (let i = 0; i < 4; i++) {
-    const tools = "Read,Bash,Glob,Grep";
+    const tools = "Read,Write,Edit,Bash,Glob,Grep";
     // biome-ignore format: one flag and its value a line reads no better
-    const args = ["-p", "--model", MODEL, "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--tools", tools, "--allowedTools", tools, "--permission-mode", "dontAsk", "--json-schema", schema, ...(i ? ["--resume", session] : ["--session-id", session])];
-    const said = await new Promise<string>((done) => {
-      const p = spawn("claude", args, { env: { ...process.env, EV_LABEL: "planner" } });
-      let out = "";
-      p.stdout.on("data", (b) => (out += b));
-      p.on("close", () => done(out));
-      p.stdin.end(prompt);
-    });
-    const last = said
-      .split("\n")
-      .filter((l) => l.includes('"type":"result"'))
-      .at(-1);
-    const plan = last && (JSON.parse(last).structured_output as Plan | undefined);
-    const problems = plan ? planProblems(plan) : ["there was no plan in your answer"];
+    const args = ["-p", "--model", MODEL, "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--tools", tools, "--allowedTools", tools, "--permission-mode", "dontAsk", "--append-system-prompt", process.env.PLANNING_RULES ?? "", ...(i ? ["--resume", session] : ["--session-id", session])];
+    const said = String((await claude(args, prompt, undefined, "planner"))?.result ?? "");
+    const block = [...said.matchAll(/```(?:json)?\s*\n([\s\S]*?)\n\s*```/g)].at(-1)?.[1];
+    let plan: Plan | undefined;
+    let misfit = ["there was no plan in your answer"];
+    try {
+      const given = JSON.parse(block ?? said);
+      misfit = checkSchema(JSON.parse(schema), given);
+      if (!misfit.length) plan = given;
+    } catch (e) {
+      misfit = [(e as Error).message];
+    }
+    const problems = plan ? planProblems(plan) : misfit;
     if (plan && !problems.length) problems.push(...(await publish(planLibrary(plan))));
     state.plans++;
     save(`plan-${state.plans}.json`, { plan, problems });

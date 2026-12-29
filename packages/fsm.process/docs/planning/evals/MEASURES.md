@@ -58,3 +58,9 @@ Two runs each: 9 prompts, 4 sides, 2 runs, 72 runs on the normal tier. The same 
 ## Before this was written
 
 Pilots on the small tier (all sides) and of side a on the normal tier were run to find faults in the harness and the keys. They are not scored. What they changed is listed in the results.
+
+## Changed after the first runs, before the runs that count for c and d
+
+1. **The adapter of c and d.** The first runs showed that the engine's own command line adapter gives each state's outputs as a tool with that state's schema. The list of tools then differs from state to state, the whole conversation falls out of the prompt cache, and every step pays for it again. This is a cost of the adapter and not of the idea. c and d therefore got a lean adapter (`lean` in `engine/machine.ts`): the same tools always, the outputs asked for in words and checked by code. All runs of c and d are made with it. One run each of the first half with the engine's own adapter is kept as `results/normal-own-adapter.jsonl`.
+2. **A key was unfair**: `wrong-first` asked for a product called `AB-1:X`, and nothing in the material says that a colon may be in a name. It is now `AB-1-B`. All runs are scored again from what they left (`collect.mjs`).
+3. **A second unfair check**: in `change` the prompt does not say whether unknown products sold to test customers are listed. Both are now right.

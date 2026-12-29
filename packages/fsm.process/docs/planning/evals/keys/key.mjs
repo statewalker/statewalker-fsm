@@ -137,10 +137,15 @@ const keys = {
     rmSync(dir, { recursive: true, force: true });
     const sum = {};
     const unknown = [];
+    const unknownOfTest = [];
     for (const x of rows) {
       const c = customers.find((y) => y.id === x.customer);
-      if (c.test || x.quantity < 0) continue;
+      if (x.quantity < 0) continue;
       const p = products.find((y) => y.id === x.product);
+      if (c.test) {
+        if (!p) unknownOfTest.push(x.id);
+        continue;
+      }
       if (!p) {
         unknown.push(x.id);
         continue;
@@ -174,8 +179,11 @@ const keys = {
       { name: "sales counted without returns and test customers", ok: col(1) === wanted(1) },
       { name: "revenue, written as asked", ok: col(2) === wanted(2) },
       {
-        name: "unknown products in the last line, without returns and test customers",
-        ok: last === `Unknown products: ${unknown.sort((a, b) => a - b).join(", ")}`,
+        name: "unknown products in the last line, without returns",
+        ok: [unknown, [...unknown, ...unknownOfTest]].some(
+          // whether those of test customers are listed is not said
+          (ids) => last === `Unknown products: ${ids.sort((a, b) => a - b).join(", ")}`,
+        ),
       },
       {
         name: "nothing about HTML left in the tool",

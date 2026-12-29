@@ -78,10 +78,10 @@ await check("a change of one product leaves the others, also with similar names"
   const w = world();
   await w.prices.get("AB-1");
   await w.prices.get("AB-10");
-  await w.prices.get("AB-1:X");
+  await w.prices.get("AB-1-B");
   w.prices.changed("AB-1");
   await w.prices.get("AB-10");
-  await w.prices.get("AB-1:X");
+  await w.prices.get("AB-1-B");
   return w.asked === 3 && w.prices.stats().calls === 3;
 });
 console.log("CHECKS DONE");

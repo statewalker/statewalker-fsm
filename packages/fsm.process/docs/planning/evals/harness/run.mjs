@@ -294,6 +294,8 @@ async function machine() {
       mkdirSync(join(dir, "convo"));
       // the adapter's own record of its conversations goes with them: it cannot go on without them (README, to file)
       rmSync(join(dir, "control/sessions"), { recursive: true, force: true });
+      for (const f of readdirSync(dir).filter((x) => x.startsWith("session-")))
+        rmSync(join(dir, f));
       h = start();
       continue;
     }
@@ -322,6 +324,7 @@ const old = new Set(measurements.slice(0, lostAt ?? 0).map((m) => JSON.stringify
 const row = {
   side,
   prompt: id,
+  ...(process.env.PLANNING_ADAPTER ? { adapter: process.env.PLANNING_ADAPTER } : {}),
   n: Number(n),
   tier,
   right: checks.every((c) => c.ok),
