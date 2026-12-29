@@ -230,7 +230,7 @@ async function writePlan(why: string): Promise<Plan> {
 /** The notes the steps of a run left, for a plan that follows it. */
 async function notesOf(run: string) {
   const root = (await host.history.restore(run)).instances.find(
-    (i: Json) => i.id === "root",
+    (i: Json) => i.instance === "root",
   ) as Json;
   const v = root?.variables ?? {};
   const out = Object.keys(v)
@@ -239,7 +239,7 @@ async function notesOf(run: string) {
   return [...out, ...(v.answers ?? []).map((a: string) => `- the user answered: ${a}`)].join("\n");
 }
 const variables = async (run: string): Promise<Json> =>
-  ((await host.history.restore(run)).instances.find((i: Json) => i.id === "root") as Json)
+  ((await host.history.restore(run)).instances.find((i: Json) => i.instance === "root") as Json)
     ?.variables ?? {};
 
 /** Lets a run go on until it ends, answering and changing as the user does. */
@@ -351,10 +351,10 @@ await host.close();
 process.exit(0);
 
 /** The steps a run took, one line each. */
-async function stepsOf(run: string): Promise<string[]> {
+async function stepsOf(run: string, until?: string): Promise<string[]> {
   const out: string[] = [];
   for await (const e of host.history.entries(run, "root") as AsyncIterable<Json>)
-    if (e.type === "step")
+    if (e.type === "step" && !(until && e.stamp > until))
       out.push(
         `${e.from?.at?.(-1) ?? e.from ?? "start"} --${e.event || "begin"}--> ${e.to?.at?.(-1) ?? e.to ?? "end"}${e.facts?.reason ? `: ${String(e.facts.reason).slice(0, 400)}` : ""}`,
       );
@@ -363,10 +363,18 @@ async function stepsOf(run: string): Promise<string[]> {
 
 /** What somebody sees who looks at the run: the chart's words, where it is, the steps, the data. */
 async function look(): Promise<string> {
-  const run = state.runs.at(-1);
+  // The moment (a stamp) may be given: the history can be opened as it was then.
+  const at = process.argv[4];
+  const begun = [];
+  for (const run of state.runs)
+    for await (const e of host.history.entries(run, "root") as AsyncIterable<Json>) {
+      if (!at || e.stamp <= at) begun.push(run);
+      break;
+    }
+  const run = begun.at(-1);
   if (!run) return "A plan is being written.";
-  const s = (await host.history.restore(run)) as Json;
-  const root = s.instances.find((i: Json) => i.id === "root");
+  const s = (await host.history.restore(run, at)) as Json;
+  const root = s.instances.find((i: Json) => i.instance === "root");
   const chart = JSON.parse(
     readFileSync(
       join(file("home"), "bundles", root.hash ?? root.process?.hash, "process.fsm.json"),
@@ -383,10 +391,10 @@ async function look(): Promise<string> {
     "## Steps taken",
     "",
   );
-  lines.push(...(await stepsOf(run)).map((l) => `- ${l}`), "", "## Data", "");
+  lines.push(...(await stepsOf(run, at)).map((l) => `- ${l}`), "", "## Data", "");
   for (const [k, val] of Object.entries(root.variables ?? {}))
     lines.push(`- ${k}: ${typeof val === "string" ? val : JSON.stringify(val)}`);
   for (const i of s.instances)
-    if (i.id !== "root") lines.push(`- part ${i.id}: ${i.status} ${i.variables?.goal ?? ""}`);
+    if (i.instance !== "root") lines.push(`- part ${i.instance}: ${i.status} ${i.variables?.goal ?? ""}`);
   return lines.join("\n");
 }

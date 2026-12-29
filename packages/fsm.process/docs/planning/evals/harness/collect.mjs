@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// collect.mjs [root] [name]: scores every finished run again from what it left, and writes results/<name|tier>.jsonl.
+// collect.mjs [root] [name]: scores every finished run again from what it left, and writes results/<tier>[-<name>].jsonl.
 // So a key that was at fault is put right for all sides alike without running an agent again.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -30,6 +30,7 @@ for (const tier of readdirSync(root)) {
       });
       const cost = costOf(dir, tier);
       const { checks: _, ...rest } = row;
+      if (side < "c") delete rest.adapter;
       const now = {
         ...rest,
         right: checks.every((c) => c.ok),
@@ -44,7 +45,7 @@ for (const tier of readdirSync(root)) {
   const order = (r) => `${r.prompt} ${r.side} ${r.n}`;
   rows.sort((a, b) => (order(a) < order(b) ? -1 : 1));
   writeFileSync(
-    join(HERE, `../results/${process.argv[3] ?? tier}.jsonl`),
+    join(HERE, `../results/${tier}${process.argv[3] ? `-${process.argv[3]}` : ""}.jsonl`),
     rows.map((r) => `${JSON.stringify(r)}\n`).join(""),
   );
 }

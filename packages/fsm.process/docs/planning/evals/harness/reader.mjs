@@ -96,7 +96,8 @@ console.log(JSON.stringify(row));
 function record() {
   const events = JSON.parse(readFileSync(join(dir, "events.json"), "utf8"));
   const first = JSON.parse(readFileSync(join(dir, "calls/001.json"), "utf8")).start;
-  const at = first + events.find((e) => e.what === when).at * 1000;
+  // whole seconds are kept: a change is taken a little earlier, so that the answer to it is not in
+  const at = first + events.find((e) => e.what === when).at * 1000 - (when === "change" ? 1500 : 0);
   let out = "";
   for (let n = 1; ; n++) {
     const f = join(dir, "calls", String(n).padStart(3, "0"));
