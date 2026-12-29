@@ -101,7 +101,8 @@ export function generate(seed) {
   let n = 0;
   for (const who of people) {
     const email = `${who}@mail.example`;
-    let t = (clock += r.int(3, 200) * M);
+    clock += r.int(3, 200) * M;
+    let t = clock;
     const known = { at: undefined };
     const baskets = r.int(1, 3);
     let closing;
@@ -151,7 +152,8 @@ export function generate(seed) {
           e(known.at + 3 * H, "customer.registered", { email, name: who, basket: null });
       } else {
         pressed = Math.max(pressed, known.at + r.int(10, 400) * M);
-        if (pressed > t + 2 * D) e(pressed - 5 * M, "basket.changed", {
+        if (pressed > t + 2 * D)
+          e(pressed - 5 * M, "basket.changed", {
             basket: b,
             items: [...lamps, { sku: "bulb-01", qty: 2, price: 5 }],
           });

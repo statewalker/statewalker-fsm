@@ -1,0 +1,128 @@
+[
+ {
+  "by": "roles",
+  "grave": true,
+  "source": "\"We make the document `result` and tell the hall `result`.\"",
+  "course": "A vote closes with a quorum (any motion, either meeting). closeVote queues the document with key `result:<motion>` and then the hall message with the same key `result:<motion>`. Both are sent with env.emit(\"post.out\", o, o.key), and an id is emitted only once. So the second one, the hall message, is dropped. The document is made, but the hall is never told any result.",
+  "place": "scripts.mjs closeVote: document(s, `result:${id}`, …) and tell(s, `result:${id}`, …); the emit by o.key in scripts.assembly"
+ },
+ {
+  "by": "roles",
+  "grave": true,
+  "source": "\"Until the invitation goes out, the maker may change the text\"; \"After the invitation the maker may still change the text ... We then make the document `agenda` anew and send `agenda-changed` to all members.\"",
+  "course": "A motion has text A. After the invitation, and more than 15 days before the meeting, the maker changes it to B: agenda and agenda-changed go out. Still in time, the maker changes it back to A. A is already in m.texts, so this is treated as a repeated report. No new agenda is made and nobody gets agenda-changed, so the members keep B although the maker has replaced it. A late return to an earlier text also gets no change-too-late.",
+  "place": "scripts.mjs on[\"motion.changed\"]: m.texts.includes(p.text)"
+ },
+ {
+  "by": "roles",
+  "grave": true,
+  "source": "\"A member's newest proxy takes the place of an older one\"; \"A proxy can be taken back until the meeting opens.\"",
+  "course": "m1 gives a proxy to m2, then a newer one to m3. The first report (to m2) is then delivered a second time. Only the current holder is compared, so the old proxy replaces the newer one, and m3 can no longer vote for m1. In the same way, give, take back, then the give delivered again brings the withdrawn proxy back to life. Not even a repeat with the same event id is recognised.",
+  "place": "scripts.mjs on[\"proxy.given\"]: the only duplicate check is old.to === to"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "\"The giver gets `proxy-accepted` or `proxy-refused`.\"",
+  "course": "m1 gives a proxy to m2, who already holds two: proxy-refused. Later, in the same phase, m1 tries m2 again and is refused again (m2 is still full, or it is now less than 48 hours before the meeting, which is a different reason). The key [to, phase] is already set, so m1 gets no answer to the new proxy.",
+  "place": "scripts.mjs on[\"proxy.given\"]: refused[what] with what = [to, s.phase]"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "\"A proxy can be taken back until the meeting opens.\"; \"every member with a vote who is in the room\"",
+  "course": "m1's member.joined is reported late. m1's proxy.given is held in s.waiting, but the following proxy.takenBack is not held and is dropped. When the join is heard, the proxy is accepted and stays in force although m1 took it back. Likewise, member.arrived is held but member.wentHome is not, so a member who has gone home is put in the room and counted for the quorum.",
+  "place": "scripts.mjs on[\"proxy.takenBack\"] and on[\"member.wentHome\"] do not use unknown(); replay in on[\"member.joined\"]"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "\"A member who will not come may give their vote to another member.\"",
+  "course": "m2 has joined, but the report of it is late. m1's proxy to m2 arrives first. The program waits for an unknown giver but not for an unknown holder, so m1 gets proxy-refused and has no proxy, even after m2's join is heard.",
+  "place": "scripts.mjs on[\"proxy.given\"]: unknown() is applied to `from` only; isMember(s, to)"
+ },
+ {
+  "by": "roles",
+  "grave": false,
+  "source": "\"If somebody corrects them before they are signed, we make `minutes` anew and give the chair the task again.\"",
+  "course": "Before signing, the minutes are corrected to text X, then to text Y, then back to X. The third correction is taken for a repeat of the first: no new minutes are made and the chair is not asked again. The chair signs minutes that still carry Y.",
+  "place": "scripts.mjs on[\"minutes.corrected\"]: min.corrections[p.text]"
+ },
+ {
+  "by": "storylines",
+  "grave": true,
+  "source": "\"We make the document `result` and tell the hall `result`.\"",
+  "course": "A vote closes with a quorum. closeVote queues the document and the hall message under the same key, `result:<motion>`. Both are sent on with env.emit(\"post.out\", o, o.key), and the same id is sent only once. The document goes out first, so the hall message is dropped. The hall is never told the result of any vote.",
+  "place": "scripts.mjs, closeVote: `document(s, `result:${id}`, ...)` and `tell(s, `result:${id}`, ...)`; the emit loop in scripts.assembly"
+ },
+ {
+  "by": "storylines",
+  "grave": true,
+  "source": "\"The maker may also withdraw the motion, until the meeting opens. Then any member who supported it may take it over, also until the meeting opens.\" / \"A motion whose maker leaves us is treated as withdrawn at that moment, before and after the invitation.\"",
+  "course": "A motion has two supporters. Before the invitation its maker withdraws it or leaves. The invitation goes out before anyone has taken it over, and invite() turns it from `withdrawn` into `out`. A supporter then takes it over, well before the meeting opens. takeOver ignores this because the status is not `withdrawn`. No `motion-stands` is sent, and the motion is never voted on.",
+  "place": "scripts.mjs, invite: `if (m.status === \"withdrawn\") m.status = \"out\";`, and takeOver"
+ },
+ {
+  "by": "storylines",
+  "grave": true,
+  "source": "\"Until the invitation goes out, the maker may change the text\" / \"After the invitation the maker may still change the text ... We then make the document `agenda` anew and send `agenda-changed` to all members.\"",
+  "course": "The maker changes text A to B, and members get `agenda-changed`. Still in time, the maker changes it back to A. Because A is already in m.texts, the change is ignored as a repeat. No new agenda and no `agenda-changed` follow, so the members keep B although the maker's text is A. A return to an earlier text after the deadline also gets no `change-too-late`.",
+  "place": "scripts.mjs, on[\"motion.changed\"]: `m.texts.includes(p.text)`"
+ },
+ {
+  "by": "storylines",
+  "grave": false,
+  "source": "\"If the chair has not signed 14 days after the last time we asked, we ask once more (`sign-minutes`), and so on.\" / \"When the minutes are signed they get `your-task`.\"",
+  "course": "A motion passes at the first meeting and another is left for the second. The chair has not signed the first minutes when the second meeting is closed, which is usually before the first 14-day re-ask falls due. close() overwrites s.minutes. The first minutes are never asked for again or sent to the members, and the person responsible for the motion passed at the first meeting never gets `your-task` or `task-overdue`. Note that `minutes.signed` only ever refers to the last closed meeting, and the source does not say what then happens to the older minutes.",
+  "place": "scripts.mjs, close: `s.minutes = { meeting, ... }`"
+ },
+ {
+  "by": "storylines",
+  "grave": false,
+  "source": "\"The giver gets `proxy-accepted` or `proxy-refused`.\"",
+  "course": "A member gives a proxy to X, who already holds two, and gets `proxy-refused`. Later, after the 48-hour deadline but before the meeting opens, they give a proxy to X again. It is refused for a different reason, lateness. The refusal is remembered only by holder and phase, so the giver gets no answer to this new proxy. The same happens to any later retry to the same holder that is refused for a new reason.",
+  "place": "scripts.mjs, on[\"proxy.given\"]: `const what = JSON.stringify([to, s.phase]); if (refused[what]) return;`"
+ },
+ {
+  "by": "limits",
+  "grave": true,
+  "source": "\"If the chair has not signed 14 days after the last time we asked, we ask once more (sign-minutes), and so on.\" / \"When the minutes are signed they get your-task.\"",
+  "course": "The first meeting passes motion t1 and leaves t2 undecided, so there is a second meeting. The chair is slow and has not signed the first minutes when the second meeting is closed, 14 days later. s.minutes is replaced by the second meeting's record. The first minutes are never asked for again and never sent to members, and t1's responsible person never gets your-task or task-overdue. A later minutes.signed counts only for the second minutes. Because the signature event always refers to the last closed meeting, the program has to deal with the unsigned first minutes at or before the second close, and it does not.",
+  "place": "close(): `s.minutes = { meeting, ... }` overwrites the unsigned record; timers() askAgain and on[\"minutes.signed\"] see only that one"
+ },
+ {
+  "by": "limits",
+  "grave": true,
+  "source": "\"A proxy can be taken back until the meeting opens.\" / \"A member's newest proxy takes the place of an older one\"",
+  "course": "m1 gives a proxy to m2, takes it back, and the first proxy.given is then reported again. No proxy is stored any more, so the repeat is accepted as new. m2 can vote for m1 and m1 counts for the quorum, although m1 took the proxy back. The same happens after give to m2, then give to m3, then the m2 report again: the older proxy replaces the newer one.",
+  "place": "on[\"proxy.given\"]: a repeat is recognised only by comparing with the proxy currently held (`old.to === to && !old.takenBack`)"
+ },
+ {
+  "by": "limits",
+  "grave": true,
+  "source": "\"After the invitation the maker may still change the text of a motion ... We then make the document agenda anew and send agenda-changed to all members. Later changes are refused with change-too-late.\"",
+  "course": "A motion's text is A. After the invitation the maker changes it to B, and members get agenda-changed. The maker then changes it back to A. Because A is already in m.texts, the event is dropped: no new agenda and no agenda-changed, so members believe B is being voted on. If the return to A comes after the 15-day limit, the maker does not even get change-too-late.",
+  "place": "on[\"motion.changed\"]: `m.texts.includes(p.text)` compares with every earlier text, not just the current one"
+ },
+ {
+  "by": "limits",
+  "grave": false,
+  "source": "\"The maker may also withdraw the motion, until the meeting opens. Then any member who supported it may take it over\"",
+  "course": "Supporter m2 sends motion.takenOver while the maker has not withdrawn anything. It does not count then, but it is stored. Weeks later the maker withdraws, and m2 is made maker at once: all members get motion-withdrawn and then motion-stands, and the motion stays on the agenda, although m2 did not ask to take it over after the withdrawal.",
+  "place": "takeOver() sets `m.pendingTaker` on a live motion that was never withdrawn; withdraw() applies it, however old it is"
+ },
+ {
+  "by": "limits",
+  "grave": false,
+  "source": "\"The giver gets proxy-accepted or proxy-refused.\"",
+  "course": "m1 offers a proxy to m2, who already holds two, and gets proxy-refused. Later, but still in the same phase, m1 offers m2 a proxy again, now less than 48 hours before the meeting, so it is refused for a different reason. m1 gets no answer to this new proxy.",
+  "place": "on[\"proxy.given\"]: the `refused[what]` key is only [holder, phase]"
+ },
+ {
+  "by": "limits",
+  "grave": false,
+  "source": "\"If somebody corrects them before they are signed, we make minutes anew and give the chair the task again.\"",
+  "course": "A correction sets a passage to text X, a second correction sets it to Y, and a third puts it back to X before signing. The third is ignored because X was seen before. The minutes are not made anew and the chair is not asked again, so the chair signs the version with Y.",
+  "place": "on[\"minutes.corrected\"]: `get(min.corrections, p.text)`"
+ }
+]

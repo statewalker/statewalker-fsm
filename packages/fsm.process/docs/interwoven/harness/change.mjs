@@ -12,7 +12,10 @@ const root = join(import.meta.dirname, "..");
 const small = process.env.SMALL ? `-small-${process.env.SMALL}` : "";
 async function change(name) {
   const [proc, id] = name.split("/");
-  const form = id.split(/-(?=\d+$)/)[0].replace("+", "").replace("small-", "");
+  const form = id
+    .split(/-(?=\d+$)/)[0]
+    .replace("+", "")
+    .replace("small-", "");
   const old = join(root, "made", proc, id);
   const out = join(root, "made", proc, `${id}-changed${small}`);
   if (existsSync(join(out, "made.json"))) return console.log(`${name}: is changed`);
@@ -31,7 +34,12 @@ async function change(name) {
     "--disallowedTools",
     "Read(//home/**),Read(//root/**)",
   ];
-  const r = await claude(`change ${name}${small}`, prompt, { cwd: dir, args: tools, budget: 2, tier: small ? "small" : "normal" });
+  const r = await claude(`change ${name}${small}`, prompt, {
+    cwd: dir,
+    args: tools,
+    budget: 2,
+    tier: small ? "small" : "normal",
+  });
   mkdirSync(out, { recursive: true });
   const lines = { added: 0, removed: 0 };
   for (const x of files) {

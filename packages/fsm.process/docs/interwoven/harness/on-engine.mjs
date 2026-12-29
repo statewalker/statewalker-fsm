@@ -45,6 +45,7 @@ export function libraryOf(play) {
         move: {
           kind: "choice",
           options: moves.map((value) => ({ value, label: value })),
+          // biome-ignore lint/suspicious/noTemplateCurlyInString: the engine's own form of a text with a value
           message: '${has(vars.keeps) ? vars.keeps : "{}"}',
           schema: {
             type: "object",

@@ -106,17 +106,18 @@ const cast = ({ event }) => ({ loan: event.payload.loan ?? event.payload.id });
 export const C = {
   Asked: {
     cast,
-    play: async ({ on, call }) =>
-      on.loan.state === "-"
-        ? (await mail(call, "ask", on.loan.id), { outcome: "asked", keeps: { loan: { n: 0 } } })
-        : {},
+    play: async ({ on, call }) => {
+      if (on.loan.state !== "-") return {};
+      await mail(call, "ask", on.loan.id);
+      return { outcome: "asked", keeps: { loan: { n: 0 } } };
+    },
   },
   Silent: {
     cast,
-    play: async ({ on, call }) => (
-      await mail(call, `remind${on.loan.n + 1}`, on.loan.id),
-      { keeps: { loan: { n: on.loan.n + 1 } } }
-    ),
+    play: async ({ on, call }) => {
+      await mail(call, `remind${on.loan.n + 1}`, on.loan.id);
+      return { keeps: { loan: { n: on.loan.n + 1 } } };
+    },
   },
   Allowed: {
     cast,

@@ -47,7 +47,9 @@ export function generate(seed, rules = {}) {
     });
     const base = Math.min(sent + 2 * H, date - 22 * D);
     const helpers = others.slice(0, r.pick([1, 2, 2, 3, 3, 3]));
-    helpers.forEach((h, k) => e(base + (k + 1) * 25 * M, "motion.supported", { motion: t, by: h }));
+    helpers.forEach((h, k) => {
+      e(base + (k + 1) * 25 * M, "motion.supported", { motion: t, by: h });
+    });
     if (r.chance(0.2)) e(base + 5 * M, "motion.supported", { motion: t, by });
     if (r.chance(0.2)) e(base + 90 * M, "motion.supported", { motion: t, by: helpers[0] });
     if (r.chance(0.2)) e(base + 100 * M, "motion.changed", { motion: t, by, text: "Second text." });
@@ -301,12 +303,14 @@ export async function keep(c, _seen, run) {
   };
   const after = (t, short) => {
     let x = t;
-    if (r.chance(0.4))
+    if (r.chance(0.4)) {
+      x += r.int(5, 40) * H;
       events.push({
-        at: (x += r.int(5, 40) * H),
+        at: x,
         type: "minutes.corrected",
         payload: { text: "A name was wrong." },
       });
+    }
     x += short ? r.int(10, 60) * H : r.pick([2 * D, 9 * D, 17 * D, 31 * D]) + 3 * H;
     events.push({ at: x, type: "minutes.signed", payload: {} });
     if (r.chance(0.3))

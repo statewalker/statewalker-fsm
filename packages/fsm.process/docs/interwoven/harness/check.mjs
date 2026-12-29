@@ -124,7 +124,11 @@ export function check(p, events, code) {
         for (const [f, values] of Object.entries(may.length ? (s.facts ?? {}) : {}))
           for (const v of values)
             if (!may.some((o) => !o.given?.[f] || o.given[f].includes(v)))
-              say(`${id}|${text(s)}|${v}`, `scene ${id}: no outcome when ${f} is ${v} and ${text(s)}`, way);
+              say(
+                `${id}|${text(s)}|${v}`,
+                `scene ${id}: no outcome when ${f} is ${v} and ${text(s)}`,
+                way,
+              );
         if (may.length > 1)
           for (const o of may)
             if (!o.if)

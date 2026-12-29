@@ -33,12 +33,17 @@ export const kindOf = (f) =>
 function settled(c, r) {
   if (r.broken.length || r.problems.length) return false;
   const heard = c.seen.heard;
-  const asked = c.seen.records.find((x) => x.input?.kind === "invitation" || x.input?.data?.kind === "invitation")?.at;
+  const asked = c.seen.records.find(
+    (x) => x.input?.kind === "invitation" || x.input?.data?.kind === "invitation",
+  )?.at;
   const early = heard.some(
     (e) =>
       e.type === "motion.withdrawn" &&
       e.at < (asked ?? Infinity) &&
-      heard.some((t) => t.type === "motion.takenOver" && t.payload.motion === e.payload.motion && t.at >= e.at),
+      heard.some(
+        (t) =>
+          t.type === "motion.takenOver" && t.payload.motion === e.payload.motion && t.at >= e.at,
+      ),
   );
   if (early) return true;
   const twice = new Set();
@@ -77,8 +82,13 @@ export async function scoreAll(process, folder, from, n, changed) {
 export function sum(rows) {
   const kinds = {};
   for (const r of rows) {
-    for (const k of new Set([...r.faults.map(kindOf), ...r.broken.map((b) => `BROKEN ${b.rule}`)]))
-      (kinds[k] ??= []).push(r.id);
+    for (const k of new Set([
+      ...r.faults.map(kindOf),
+      ...r.broken.map((b) => `BROKEN ${b.rule}`),
+    ])) {
+      kinds[k] ??= [];
+      kinds[k].push(r.id);
+    }
   }
   const count = (f) => rows.filter(f).length;
   return {

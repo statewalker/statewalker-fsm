@@ -23,7 +23,10 @@ const FORM = {
 };
 const strip = (code) => code; // the maker's own comments stay: they are part of what one gets to read
 export function material(process, id, only) {
-  const form = id.split(/-(?=\d+$)/)[0].replace("+", "").replace("small-", "");
+  const form = id
+    .split(/-(?=\d+$)/)[0]
+    .replace("+", "")
+    .replace("small-", "");
   const f = RUNTIMES[form];
   const files = only ? [f.more] : [f.more, f.file].filter(Boolean);
   const body = files
@@ -104,7 +107,12 @@ ${JSON.stringify(got, null, 1)}`;
 async function whole(n, name, prompt, schema, opt) {
   let r;
   for (let i = 0; i < 3; i++) {
-    r = await ask(name, i ? `${prompt}\n\nAnswer for all ${n} cases.${"!".repeat(i - 1)}` : prompt, schema, opt);
+    r = await ask(
+      name,
+      i ? `${prompt}\n\nAnswer for all ${n} cases.${"!".repeat(i - 1)}` : prompt,
+      schema,
+      opt,
+    );
     if (!n || r.value.cases.length === n) return r;
   }
   throw new Error(`${name}: ${r.value.cases.length} of ${n} cases marked`);
@@ -155,7 +163,9 @@ async function one(name) {
     };
     if (cases.length) {
       const s = await ask(`stuck ${tag}`, stuck(m, cases), CASES, { tier });
-      const mk = await whole(cases.length, `markstuck ${tag}`,
+      const mk = await whole(
+        cases.length,
+        `markstuck ${tag}`,
         markCases(
           stuckKey.map(({ id: i, about, question, key: kk }) => ({
             case: i,
