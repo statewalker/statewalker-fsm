@@ -8,9 +8,10 @@ import { pathToFileURL } from "node:url";
 import { casesOf, load, score, wanted } from "./cases.mjs";
 import { RUNTIMES } from "./runtimes.mjs";
 
-export async function design(folder) {
+/** `fresh`: a module of its own, so that what a design keeps in the module's memory does not reach the next case. */
+export async function design(folder, fresh = "") {
   const [form, f] = Object.entries(RUNTIMES).find(([, r]) => existsSync(join(folder, r.file)));
-  const code = await import(pathToFileURL(resolve(folder, f.file)).href);
+  const code = await import(pathToFileURL(resolve(folder, f.file)).href + fresh);
   return {
     form,
     runtime: f.runtime(code, f.more && JSON.parse(readFileSync(join(folder, f.more), "utf8"))),
@@ -57,9 +58,9 @@ export async function scoreAll(process, folder, from, n, changed) {
   const p = await load(process);
   const rules = changed ? p.CHANGED : undefined;
   const cases = await casesOf(p, from, n, rules);
-  const { runtime } = await design(folder);
   const rows = [];
   for (const c of cases) {
+    const { runtime } = await design(folder, `?case=${c.scenario.id}`);
     const r = await score(p, c, runtime);
     if (process === "assembly") r.settled = r.right || settled(c, r);
     if (r.settled === false && changed) {
