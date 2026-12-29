@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// table.mjs <results file>: the rows of one file as Markdown tables, by prompt and by side.
+// table.mjs <results file> [n]: the rows of one file as Markdown tables, by prompt and by side; the first n runs only.
 import { readFileSync } from "node:fs";
 
 const rows = readFileSync(process.argv[2], "utf8")
   .trim()
   .split("\n")
-  .map((l) => JSON.parse(l));
+  .map((l) => JSON.parse(l))
+  .filter((r) => Number(r.n) <= Number(process.argv[3] ?? 99));
 const sides = [...new Set(rows.map((r) => r.side))].sort();
 const prompts = [...new Set(rows.map((r) => r.prompt))];
 const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;

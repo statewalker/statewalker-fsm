@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// run.mjs <a|b|c|d|e> <prompt> <n> [tier]: one run of one side on one prompt, scored (see ../MEASURES.md).
+// run.mjs <a|b|c|d|e|f> <prompt> <n> [tier]: one run of one side on one prompt, scored (see ../MEASURES.md).
 //   a  a plain agent   b  an agent that keeps a plan in plan.md   c  the fixed frame   d  a plan made for the prompt
 // Everything happens in /var/tmp/ev/runs/<tier>/<side>/<prompt>-<n>/; the row goes to ../results/<tier>.jsonl.
 import { spawn, spawnSync } from "node:child_process";
@@ -188,6 +188,7 @@ async function plain() {
   let first = true;
   let say = prompt;
   let last = "";
+  let checked = 0;
   for (;;) {
     // biome-ignore format: one flag and its value a line reads no better
     const args = ["-p", "--model", MODEL, "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--tools", TOOLS, "--allowedTools", TOOLS, "--permission-mode", "dontAsk", "--append-system-prompt", RULES + ({ b: PLAN, e: NOTES }[side] ?? ""), ...(first ? ["--session-id", session] : ["--resume", session])];
@@ -244,8 +245,35 @@ async function plain() {
       say = user.change;
       continue;
     }
+    if (side === "f" && ++checked < 3) {
+      const found = await critic(last);
+      if (found) {
+        say = `Somebody who did not make this checked it and says it does not hold yet. Put it right:\n\n${found}`;
+        continue;
+      }
+    }
     return { event: "done", answer: last };
   }
+}
+
+/** Side f: the critic of the fixed frame as one more call, without a state machine. What is wrong, or undefined. */
+async function critic(said) {
+  const words = readFileSync(join(HERE, "../../engine/frame/Frame/prompts/Check.md"), "utf8");
+  const say = `${words}\n<request>\n${prompt}\n</request>\n<answer>\n${said}\n</answer>\n\nEnd with one line: RIGHT, or WRONG: and what does not hold, with how to see it.`;
+  // biome-ignore format: one flag and its value a line reads no better
+  const args = ["-p", "--model", MODEL, "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--tools", TOOLS, "--allowedTools", TOOLS, "--permission-mode", "dontAsk", "--session-id", randomUUID()];
+  const p = spawn("claude", args, { env: { ...env, EV_LABEL: "critic" } });
+  let out = "";
+  p.stdout.on("data", (b) => {
+    out += b;
+  });
+  p.stdin.end(say);
+  await new Promise((r) => p.on("close", r));
+  const line = out.split("\n").filter((l) => l.includes('"type":"result"'));
+  const result = line.length ? String(JSON.parse(line.at(-1)).result) : "";
+  const wrong = /WRONG:[\s\S]*/.exec(result)?.[0];
+  note("checked", { wrong: wrong ?? "" });
+  return wrong;
 }
 
 async function machine() {
