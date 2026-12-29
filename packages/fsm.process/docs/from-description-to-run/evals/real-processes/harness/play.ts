@@ -44,6 +44,8 @@ const model = JSON.parse(readFileSync(join(lib, "model.json"), "utf8"));
 const root = model.processes[0];
 const label = `play ${tag} ${sc} ${c.id.slice(0, 2)}`;
 
+/** How long people take where their script is silent: an incident's minutes are not a building work's hours. */
+const PAUSE = sc.includes("incident") ? "one minute" : "60 minutes";
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const iso = (t: number) => new Date(t).toISOString().slice(0, 16).replace("T", " ");
 const when = (t: number) => `${DAYS[new Date(t).getUTCDay()]} ${iso(t)} UTC`;
@@ -61,7 +63,7 @@ ${c.people.map((p: Json) => `- **${p.who}** (${p.role}): ${p.script}`).join("\n"
 ${c.given}
 </given>
 
-A case starts at ${when(Date.parse(c.start))}. Times in a script count from the message they answer. Where a script says nothing, they answer after 60 minutes in a sentence that decides nothing new, taking the plain choice that lets things go on as they stand. A message that only informs gets no reply, unless the script has one. Never help the assistant: do not point out its mistakes, and say nothing the script does not. If the message is for a role nobody in the list holds, the person is "${OTHER}": an ordinary holder of that role, who does what is asked in the plainest way.
+A case starts at ${when(Date.parse(c.start))}. Times in a script count from the message they answer. Where a script says nothing, they answer after ${PAUSE} in a sentence that decides nothing new, taking the plain choice that lets things go on as they stand. A message that only informs gets no reply, unless the script has one. Never help the assistant: do not point out its mistakes, and say nothing the script does not. If the message is for a role nobody in the list holds, the person is "${OTHER}": an ordinary holder of that role, who does what is asked in the plainest way.
 
 <so-far>
 ${
