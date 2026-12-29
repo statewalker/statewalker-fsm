@@ -28,13 +28,42 @@ export const kindOf = (f) =>
     .replace(/p-_-\d/g, "_")
     .replace(/, \d+/g, "")
     .trim();
+/** MEASURES.md, change 8: is a wrong case of the assembly wrong only in a point that the description can be read two ways? */
+function settled(c, r) {
+  if (r.broken.length || r.problems.length) return false;
+  const heard = c.seen.heard;
+  const asked = c.seen.records.find((x) => x.input?.kind === "invitation" || x.input?.data?.kind === "invitation")?.at;
+  const early = heard.some(
+    (e) =>
+      e.type === "motion.withdrawn" &&
+      e.at < (asked ?? Infinity) &&
+      heard.some((t) => t.type === "motion.takenOver" && t.payload.motion === e.payload.motion && t.at >= e.at),
+  );
+  if (early) return true;
+  const twice = new Set();
+  const cast = new Map();
+  let n = 0;
+  for (const e of heard) {
+    if (/^vote\./.test(e.type)) n++;
+    if (e.type !== "ballot.cast") continue;
+    const { motion, by, for: whom } = e.payload;
+    const k = `${n} ${motion} ${by} ${whom}`;
+    if (cast.has(k)) twice.add(`hall ballot-refused about ${motion}: ${by} for ${whom}`);
+    cast.set(k, 1);
+  }
+  return r.faults.every((f) => ["missing", "late"].includes(f.fault) && twice.has(f.key));
+}
 export async function scoreAll(process, folder, from, n, changed) {
   const p = await load(process);
   const rules = changed ? p.CHANGED : undefined;
   const cases = await casesOf(p, from, n, rules);
   const { runtime } = await design(folder);
   const rows = [];
-  for (const c of cases) rows.push(await score(p, c, runtime));
+  for (const c of cases) {
+    const r = await score(p, c, runtime);
+    if (process === "assembly") r.settled = r.right || settled(c, r);
+    rows.push(r);
+  }
   return rows;
 }
 export function sum(rows) {
@@ -47,6 +76,7 @@ export function sum(rows) {
   return {
     cases: rows.length,
     right: count((r) => r.right),
+    ...(rows.some((r) => "settled" in r) ? { rightOrArguable: count((r) => r.settled) } : {}),
     rightPlain: `${count((r) => r.right && !r.tags.includes("trouble"))}/${count((r) => !r.tags.includes("trouble"))}`,
     grave: count((r) => r.broken.length || r.faults.some((f) => f.grave)),
     broken: count((r) => r.broken.length),
