@@ -977,7 +977,10 @@ export function completeness(m0: Model): Item[] {
               .filter((x) => x.id !== f.id && r.has(x.id) && reach(p, x.id).has(f.id))
               .flatMap((x) => writesOf(p, x)),
           );
-          const showsLoop = [...loopWrites].some((c) => new RegExp(`\\b${c}\\b`).test(shown));
+          // a message that reads the shared facts shows them as they are now
+          const showsLoop =
+            shown.includes("facts/") ||
+            [...loopWrites].some((c) => new RegExp(`\\b${c}\\b`).test(shown));
           if (!reason && !showsLoop && loopWrites.size)
             add(
               "reopen-why",

@@ -1,0 +1,183 @@
+{
+"title": "A night market",
+"roles": [
+ {"id":"organiser","kind":"person","starts":true,"description":"Holds the market: invites the cooks, proposes the price, says who stays out, opens or cancels.","src":"An organiser holds a night market"},
+ {"id":"cook","kind":"person","many":4,"description":"A cook invited by name.","src":"invites a few cooks by name"},
+ {"id":"caretaker","kind":"person","description":"Looks after the square: power, problems, agreement on the price.","src":"the caretaker of the square"},
+ {"id":"anybody","kind":"person","assumed":true,"description":"Whoever notices a problem with the square.","src":"Anybody may report a problem"}
+],
+"facts": [
+ {"name":"replies","form":"value","per":"cook","description":"Whether a cook comes and what they will cook.","fields":{"name":{"type":"string","description":"The cook."},"comes":{"type":"boolean","description":"Whether they come."},"dish":{"type":"string","description":"What they will cook."},"why":{"type":"string","description":"What they said."}},"writtenBy":["Cook"],"concerns":["Market"],"tells":[{"role":"organiser","text":"${it.name} ${it.comes ? \"comes and cooks \" + it.dish : \"does not come: \" + it.why}"}],"untold":{"roles":["cook","caretaker","anybody"],"why":"It changes nothing for them."},"src":"whether they come and what they will cook"},
+ {"name":"capacity","form":"value","description":"How many stalls the square can carry.","fields":{"stalls":{"type":"integer","description":"The number of stalls."}},"writtenBy":["Stalls","LowerStalls"],"concerns":["Market"],"tells":[{"role":"organiser","text":"The square can carry ${it.stalls} stalls."}],"untold":{"roles":["cook","caretaker","anybody"],"why":"The organiser decides what follows; a cook who stays out is told then."},"src":"says how many stalls it can carry"},
+ {"name":"leftOut","form":"value","per":"cook","description":"A cook stays out.","fields":{"name":{"type":"string","description":"The cook."}},"writtenBy":["Market"],"concerns":["Cook"],"tells":[{"role":"cook","who":"it.name","text":"The square cannot carry every cook who comes: the organiser has decided that you stay out of the night market."}],"untold":{"roles":["organiser","caretaker","anybody"],"why":"The organiser decided it; the caretaker's number is unchanged."},"src":"the organiser says who stays out"},
+ {"name":"price","form":"value","description":"The price of the shared ticket, agreed by both.","fields":{"price":{"type":"number","description":"The ticket price."},"note":{"type":"string","description":"What the caretaker wrote beside agreeing."}},"writtenBy":["Price"],"concerns":["Market"],"tells":[{"role":"organiser","text":"The caretaker agreed: the shared ticket costs ${it.price}. ${it.note}"}],"untold":{"roles":["cook","caretaker","anybody"],"why":"The caretaker agreed it; cooks have no part in it."},"src":"the price only holds once the caretaker has agreed"},
+ {"name":"problems","form":"list","description":"A problem with the square.","fields":{"what":{"type":"string","description":"What is wrong."}},"writtenBy":["Report"],"concerns":["Market"],"tells":[{"role":"organiser","text":"A problem with the square: ${it.what}. The market does not open until it is mended."}],"untold":{"roles":["cook","caretaker"],"why":"The caretaker is asked to mend it; cooks hear how the market ends."},"src":"Anybody may report a problem with the square"},
+ {"name":"mended","form":"value","per":"problem","description":"The caretaker has mended a problem.","fields":{"note":{"type":"string","description":"What was done."}},"writtenBy":["Mend"],"concerns":["Market"],"tells":[{"role":"organiser","text":"The caretaker mended a problem: ${it.note}"}],"untold":{"roles":["cook","caretaker","anybody"],"why":"The caretaker did it; cooks hear how the market ends."},"src":"The caretaker mends each one and says so"},
+ {"name":"verdict","form":"value","firstWins":true,"description":"Whether the market opens: settled once.","fields":{"open":{"type":"boolean","description":"Opened, or cancelled."},"why":{"type":"string","description":"Why."}},"writtenBy":["Market","Stalls","Price","CallOff"],"concerns":["Market","Cook","Stalls","Price","Mend"],"tells":[{"role":"cook","forEach":"params.cooks","who":"item.name","text":"The night market on ${params.evening} at ${params.square} ${it.open ? \"opens\" : \"is cancelled\"}: ${it.why}"},{"role":"caretaker","text":"The night market on ${params.evening} ${it.open ? \"opens\" : \"is cancelled\"}: ${it.why}"}],"untold":{"roles":["organiser","anybody"],"why":"The organiser is told at the end; whoever reported a problem has nothing more to do."},"src":"The market opens or is cancelled"}
+],
+"conditions": [
+ {"id":"settled","says":"It is settled whether the market opens.","fact":"verdict"},
+ {"id":"calledOff","says":"The market is cancelled.","fact":"verdict","when":"!it.open"},
+ {"id":"isLeftOut","says":"This cook stays out.","fact":"leftOut","of":"params.id"},
+ {"id":"capacityKnown","says":"The number of stalls is known.","fact":"capacity"},
+ {"id":"tooMany","says":"Every cook has answered and more come than the square can carry.","when":"has(facts.capacity.stalls) && params.cooks.all(c, c.id in facts.replies) && size(params.cooks.filter(c, c.id in facts.replies && facts.replies[c.id].comes && !(c.id in facts.leftOut))) > facts.capacity.stalls"},
+ {"id":"notTooMany","says":"No more cooks come than the square can carry.","when":"has(facts.capacity.stalls) && size(params.cooks.filter(c, c.id in facts.replies && facts.replies[c.id].comes && !(c.id in facts.leftOut))) <= facts.capacity.stalls"},
+ {"id":"ready","says":"The stalls, the price and the square are ready.","when":"has(facts.capacity.stalls) && params.cooks.all(c, c.id in facts.replies) && size(params.cooks.filter(c, c.id in facts.replies && facts.replies[c.id].comes && !(c.id in facts.leftOut))) <= facts.capacity.stalls && has(facts.price.price) && facts.problems.all(p, string(p.n) in facts.mended)"},
+ {"id":"notReady","says":"A problem is open, or more cooks come than the square can carry.","when":"facts.problems.exists(p, !(string(p.n) in facts.mended)) || (has(facts.capacity.stalls) && size(params.cooks.filter(c, c.id in facts.replies && facts.replies[c.id].comes && !(c.id in facts.leftOut))) > facts.capacity.stalls)"}
+],
+"doors": [
+ {"id":"Report","role":"anybody","about":"Report a problem with the square.","message":"Use this to report a problem with the square (a lamp is out, a drain is blocked).","fields":[{"name":"what","type":"string","description":"What is wrong.","example":"A lamp is out."}],"shares":[{"fact":"problems","value":{"what":"answer.what"}}],"until":"settled","src":"Anybody may report a problem with the square at any time"},
+ {"id":"LowerStalls","role":"caretaker","about":"The square can carry fewer stalls.","message":"Use this only to lower the number of stalls, when a cable fails.","fields":[{"name":"stalls","type":"integer","description":"The new, lower number.","minimum":0,"example":1}],"shares":[{"fact":"capacity","value":{"stalls":"answer.stalls < facts.capacity.stalls ? answer.stalls : facts.capacity.stalls"}}],"from":"capacityKnown","until":"settled","src":"The caretaker may lower that number later, when a cable fails"},
+ {"id":"CallOff","role":"organiser","about":"Cancel the market.","message":"Use this only to cancel the market.","fields":[{"name":"why","type":"string","description":"Why.","example":"A storm is forecast."}],"shares":[{"fact":"verdict","value":{"open":"false","why":"\"The organiser cancelled it: \" + answer.why"}}],"until":"settled","src":"Until then the organiser may cancel it"}
+],
+"duties": [
+ {"role":"organiser","duty":"Proposes the price.","step":"Price/Propose","src":"the organiser proposes"},
+ {"role":"organiser","duty":"Says who stays out.","step":"Market/Cull","src":"the organiser says who stays out"},
+ {"role":"organiser","duty":"Opens the market.","step":"Market/Open","src":"the organiser opens the market"},
+ {"role":"organiser","duty":"May cancel.","step":"CallOff","src":"the organiser may cancel it"},
+ {"role":"cook","duty":"Says whether they come and what they cook.","step":"Cook/Ask","src":"Each cook is asked"},
+ {"role":"cook","duty":"May drop out until the market opens.","step":"Cook/Stay","src":"may drop out at any time"},
+ {"role":"cook","duty":"Learns which way it ended and why.","step":"verdict","src":"learns which and why"},
+ {"role":"cook","duty":"Learns at once that they stay out.","step":"leftOut","src":"learns that at once"},
+ {"role":"caretaker","duty":"Says how many stalls.","step":"Stalls/Check","src":"says how many stalls"},
+ {"role":"caretaker","duty":"May lower the number.","step":"LowerStalls","src":"may lower that number later"},
+ {"role":"caretaker","duty":"Agrees the price or not.","step":"Price/Agree","src":"once the caretaker has agreed"},
+ {"role":"caretaker","duty":"Mends each problem and says so.","step":"Mend/Fix","src":"mends each one and says so"},
+ {"role":"caretaker","duty":"Learns which way it ended and why.","step":"verdict","src":"and the caretaker, learns which and why"},
+ {"role":"anybody","duty":"May report a problem.","step":"Report","src":"Anybody may report a problem"}
+],
+"processes": [
+{
+ "name":"Market","description":"Prepare a night market until it opens or is cancelled.","outcome":"The market is open or cancelled, and everybody concerned knows why.","goal":"The cooks can sell on a safe square, or nobody waits for a market that is not held.","src":"An organiser holds a night market on a square",
+ "acceptance":[
+  {"says":"The market opens only when the organiser opens it.","by":"Open","when":"it ends opened","src":"the organiser opens the market"},
+  {"says":"It opens only with the stalls, the price and the square ready and no problem open.","by":"Gather","when":"it ends opened","src":"The market does not open while a problem is open"},
+  {"says":"Every cook who was asked and the caretaker are told which way it ended and why.","by":"Settle","when":"it ends opened","src":"learns which and why"},
+  {"says":"A cook who stays out is told at once.","by":"Strike","when":"more cooks come than the square can carry","src":"a cook who stays out learns that at once"}],
+ "parameters":[
+  {"name":"evening","schema":{"type":"string"},"description":"The evening of the market.","example":"2030-06-21"},
+  {"name":"square","schema":{"type":"string"},"description":"The square.","example":"Market Square"},
+  {"name":"cooks","schema":{"type":"array","items":{"type":"object"}},"description":"The invited cooks, at most four: each with a short id and their name.","example":[{"id":"ada","name":"Ada Berg"},{"id":"tom","name":"Tom Lind"}]}],
+ "cells":[
+  {"name":"strike","kind":"var","schema":{"type":"string"},"description":"The cook the organiser leaves out."},
+  {"name":"why","kind":"var","schema":{"type":"string"},"description":"Why the organiser cancels."}],
+ "phases":[{"id":"Preparing","description":"Get the cooks' answers, the stalls, the price and the square ready, then open or cancel.","outcome":"It is settled whether the market opens.","goal":"The market is held only when everything it needs is there.","acceptance":[{"says":"It is settled once: opened by the organiser.","by":"Settle","when":"it ends opened"}],"src":"Each cook is asked at the same time",
+  "alongside":[
+   {"process":"Cook","forEach":"params.cooks","itemKey":"item.id","atMost":4,"parameters":{"id":"item.id","name":"item.name","evening":"params.evening","square":"params.square"}},
+   {"process":"Stalls","parameters":{"square":"params.square","evening":"params.evening"}},
+   {"process":"Price","parameters":{"evening":"params.evening"}},
+   {"process":"Mend","each":"problems","atMost":6,"parameters":{"n":"string(item.n)","what":"item.what"}}],
+  "reacts":[{"on":"calledOff","event":"wasCalledOff","description":"The market is cancelled.","to":"cancelled"}],
+  "steps":["Gather","Cull","Strike","Open","Settle","Abandon"]}],
+ "steps":[
+  {"id":"Gather","kind":"wait","description":"Wait until everything is ready or too many cooks come.","outcome":"Everything is ready, or somebody must stay out.","src":"When the stalls, the price and the square are ready",
+   "reacts":[{"on":"tooMany","event":"overfull","description":"More cooks come than the square can carry.","reason":"\"More cooks come than the square can carry.\"","to":"Cull"},{"on":"ready","event":"allReady","description":"The stalls, the price and the square are ready.","reason":"\"Everything is ready.\"","to":"Open"}],"next":{}},
+  {"id":"Cull","kind":"form","role":"organiser","description":"Say which cook stays out.","outcome":"strike holds the cook who stays out.","goal":"No more cooks come than the square can carry.","acceptance":[{"says":"The organiser named a cook who was coming, or cancelled.","by":"Cull"}],"src":"the organiser says who stays out","reads":["why?"],"writes":["strike","why"],
+   "form":{"kind":"questions","message":"The square carries ${facts.capacity.stalls} stalls, and these cooks come: ${join(params.cooks.filter(c, c.id in facts.replies && facts.replies[c.id].comes && !(c.id in facts.leftOut)).map(c, c.name + \" [\" + c.id + \"]\"), \", \")}. Who stays out? Give their id. (One at a time; decline to cancel the market.) ${has(vars.why) ? vars.why : \"\"}","fields":[{"name":"cook","type":"string","description":"The id of the cook who stays out.","example":"tom"}]},
+   "answers":[
+    {"event":"chosen","description":"The organiser said who stays out.","when":"params.cooks.exists(c, c.id == answer.cook && c.id in facts.replies && facts.replies[c.id].comes && !(c.id in facts.leftOut))","set":{"strike":"answer.cook"},"message":"Name one of the cooks who are still coming."},
+    {"event":"gaveUp","description":"The organiser cancelled the market.","declined":true,"set":{"why":"\"Too many cooks come for the square.\""}}],
+   "ignores":["ready","notReady"],"reacts":[{"on":"notTooMany","event":"fitsNow","description":"No more cooks come than the square can carry.","to":"Gather"}],
+   "next":{"chosen":"Strike","gaveUp":"Abandon"}},
+  {"id":"Strike","kind":"share","description":"Tell that the cook stays out.","outcome":"leftOut holds the cook who stays out.","src":"a cook who stays out learns that at once","reads":["strike"],"share":[{"fact":"leftOut","of":"vars.strike","value":{"name":"params.cooks.filter(c, c.id == vars.strike)[0].name"}}],"event":"isStruck","next":{"isStruck":"Gather"}},
+  {"id":"Open","kind":"form","role":"organiser","description":"Open the market, or cancel it.","outcome":"why holds what the organiser wrote beside their choice.","goal":"The market starts when the organiser says so.","acceptance":[{"says":"The organiser saw the cooks and the price and opened or cancelled.","by":"Open"}],"src":"the organiser opens the market","reads":["why?"],"writes":["why"],
+   "form":{"kind":"choice","message":"Everything is ready for ${params.evening}: ${join(params.cooks.filter(c, c.id in facts.replies && facts.replies[c.id].comes && !(c.id in facts.leftOut)).map(c, c.name + \" (\" + facts.replies[c.id].dish + \")\"), \", \")}; the ticket costs ${facts.price.price}. Open the market? ${has(vars.why) ? vars.why : \"\"}","options":[{"value":"open","label":"Open the market"},{"value":"cancel","label":"Cancel it"}]},
+   "answers":[
+    {"event":"goAhead","description":"The organiser opened the market.","when":{"choice":"open"},"set":{"why":"has(answer.comment) ? answer.comment : \"\""}},
+    {"event":"cancelAsked","description":"The organiser cancelled the market.","when":{"choice":"cancel"},"set":{"why":"has(answer.comment) ? answer.comment : \"\""}},
+    {"event":"cancelAsked","description":"The organiser cancelled the market.","declined":true,"set":{"why":"\"\""}}],
+   "reacts":[{"on":"notReady","event":"unready","description":"Something is no longer ready.","to":"Gather"}],
+   "next":{"goAhead":"Settle","cancelAsked":"Abandon"}},
+  {"id":"Settle","kind":"share","description":"Make the opening certain.","outcome":"The market is open, unless it was cancelled first.","src":"the organiser opens the market","reads":["why"],"share":[{"fact":"verdict","value":{"open":"true","why":"\"The stalls, the price and the square are ready. \" + vars.why"}}],"event":"isOpen","lost":{"event":"tooLate","description":"It was cancelled first."},"next":{"isOpen":"opened","tooLate":"cancelled"}},
+  {"id":"Abandon","kind":"share","description":"Cancel the market.","outcome":"The market is cancelled, unless it was settled before.","src":"Until then the organiser may cancel it","reads":["why?"],"share":[{"fact":"verdict","value":{"open":"false","why":"\"The organiser cancelled it. \" + (has(vars.why) ? vars.why : \"\")"}}],"event":"isOff","lost":{"event":"alreadyOff","description":"It was settled before."},"next":{"isOff":"cancelled","alreadyOff":"cancelled"}}],
+ "ends":[
+  {"event":"opened","description":"The market is open.","src":"The market opens","tells":[{"role":"organiser","text":"The market is open, and everybody is told."}],"untold":{"roles":["cook","caretaker","anybody"],"why":"Told as soon as it is settled (verdict)."}},
+  {"event":"cancelled","description":"The market is cancelled.","src":"or is cancelled","success":false,"tells":[{"role":"organiser","text":"The market is cancelled: ${facts.verdict.why}"}],"untold":{"roles":["cook","caretaker","anybody"],"why":"Told as soon as it is settled (verdict)."}}]
+},
+{
+ "name":"Cook","description":"Get one cook's answer and hold their place.","outcome":"It is known whether the cook comes.","goal":"The organiser knows who sells.","src":"Each cook is asked",
+ "acceptance":[{"says":"The cook answered, or four days passed and counted as no.","by":"Ask","src":"No answer within four days counts as no"}],
+ "parameters":[{"name":"id","schema":{"type":"string"},"description":"The cook's id.","example":"ada"},{"name":"name","schema":{"type":"string"},"description":"The cook's name.","example":"Ada Berg"},{"name":"evening","schema":{"type":"string"},"description":"The evening.","example":"2030-06-21"},{"name":"square","schema":{"type":"string"},"description":"The square.","example":"Market Square"}],
+ "cells":[{"name":"comes","kind":"var","schema":{"type":"boolean"},"description":"Whether the cook comes."},{"name":"dish","kind":"var","schema":{"type":"string"},"description":"What they cook."},{"name":"why","kind":"var","schema":{"type":"string"},"description":"What they said."}],
+ "reacts":[{"on":"settled","event":"isSettled","description":"It is settled whether the market opens: nothing is asked any more.","to":"over"},{"on":"isLeftOut","event":"leftOutNow","description":"The organiser left this cook out.","to":"stayedOut"}],
+ "steps":[
+  {"id":"Ask","kind":"form","role":"cook","who":"params.name","description":"Say whether you come and what you will cook.","outcome":"comes, dish and why hold the answer.","goal":"The organiser can count this cook.","acceptance":[{"says":"The answer says whether the cook comes, and a yes says what they cook.","by":"Ask"}],"src":"whether they come and what they will cook","writes":["comes","dish","why"],
+   "form":{"kind":"questions","message":"${params.name}, do you come to the night market at ${params.square} on ${params.evening}, and what will you cook? No answer within four days counts as no.","fields":[{"name":"comes","type":"boolean","description":"Whether you come.","example":true},{"name":"dish","type":"string","description":"What you will cook.","required":false,"example":"Dumplings"}]},
+   "answers":[
+    {"event":"accepted","description":"The cook comes.","when":"answer.comes && has(answer.dish) && trim(answer.dish) != \"\"","set":{"comes":"true","dish":"answer.dish","why":"\"\""}},
+    {"event":"refused","description":"The cook does not come.","when":{"comes":false},"set":{"comes":"false","dish":"\"\"","why":"\"They said no.\""}},
+    {"event":"refused","description":"The cook does not come.","declined":true,"set":{"comes":"false","dish":"\"\"","why":"\"They declined.\""}}],
+   "deadline":{"after":"4d","event":"silent","description":"Four days passed without an answer.","set":{"comes":"false","dish":"\"\"","why":"\"No answer within four days.\""}},
+   "next":{"accepted":"Note","refused":"Note","silent":"Note"}},
+  {"id":"Note","kind":"share","description":"Note the answer.","outcome":"replies holds the cook's answer.","src":"No answer within four days counts as no","reads":["comes","dish","why"],"share":[{"fact":"replies","of":"params.id","value":{"name":"params.name","comes":"vars.comes","dish":"vars.dish","why":"vars.why"}}],"event":"isKnown","next":{"isKnown":"Coming"}},
+  {"id":"Coming","kind":"decision","description":"Route by the answer.","outcome":"Whether the cook holds a place: yes on holds, none on stays.","src":"A cook who said yes may drop out","reads":["comes"],"branches":[{"event":"holds","description":"The decision read that the cook comes.","when":"vars.comes","example":{"comes":true}},{"event":"stays","description":"The decision read that the cook does not come.","when":"true","example":{"comes":false}}],"next":{"holds":"Stay","stays":"answered"}},
+  {"id":"Stay","kind":"form","role":"cook","who":"params.name","description":"Drop out, if you no longer come.","outcome":"why holds the reason for dropping out.","goal":"The organiser does not count on a cook who will not be there.","acceptance":[{"says":"A cook who drops out says so before the market opens.","by":"Stay"}],"src":"may drop out at any time until the market opens","writes":["why","comes"],"noLimit":"The cook need not say anything; the market does not wait for them.",
+   "form":{"kind":"questions","message":"${params.name}, you are coming on ${params.evening}. Use this only if you drop out.","fields":[{"name":"why","type":"string","description":"Why you drop out.","example":"My van broke down."}]},
+   "answers":[{"event":"droppedOut","description":"The cook dropped out.","set":{"why":"answer.why","comes":"false"}},{"event":"kept","description":"The cook did not drop out.","declined":true}],
+   "next":{"droppedOut":"Withdraw","kept":"Stay"}},
+  {"id":"Withdraw","kind":"share","description":"Note that the cook dropped out.","outcome":"replies says the cook does not come.","src":"A cook who said yes may drop out","reads":["dish","why"],"share":[{"fact":"replies","of":"params.id","value":{"name":"params.name","comes":"false","dish":"vars.dish","why":"vars.why"}}],"event":"isGone","next":{"isGone":"dropped"}}],
+ "ends":[{"event":"answered","description":"The cook does not come.","src":"counts as no"},{"event":"dropped","description":"The cook dropped out.","src":"may drop out"},{"event":"stayedOut","description":"The cook stays out.","src":"who stays out"},{"event":"over","description":"The market was settled before.","src":"The market opens or is cancelled"}]
+},
+{
+ "name":"Stalls","description":"Get the number of stalls the square can carry.","outcome":"The number of stalls is known, or the market is cancelled.","goal":"The organiser knows how many cooks fit.","src":"the caretaker of the square checks the power supply",
+ "acceptance":[{"says":"The number comes from the caretaker's own check.","by":"Check","src":"checks the power supply"}],
+ "parameters":[{"name":"square","schema":{"type":"string"},"description":"The square.","example":"Market Square"},{"name":"evening","schema":{"type":"string"},"description":"The evening.","example":"2030-06-21"}],
+ "cells":[{"name":"stalls","kind":"var","schema":{"type":"integer"},"description":"The number of stalls."}],
+ "reacts":[{"on":"settled","event":"isSettled","description":"The market is settled.","to":"over"}],
+ "steps":[
+  {"id":"Check","kind":"form","role":"caretaker","description":"Check the power supply and say how many stalls it can carry.","outcome":"stalls holds the number.","goal":"The organiser knows how many cooks fit.","acceptance":[{"says":"The caretaker gave a number of stalls, or refused.","by":"Check"}],"src":"says how many stalls it can carry","writes":["stalls"],"noLimit":"Without the number the market cannot be held; the organiser may cancel at any time.",
+   "form":{"kind":"questions","message":"Check the power supply of ${params.square} for ${params.evening}: how many stalls can it carry? Declining cancels the market.","fields":[{"name":"stalls","type":"integer","description":"How many stalls.","minimum":0,"example":1}]},
+   "answers":[{"event":"gaveNumber","description":"The caretaker said how many.","set":{"stalls":"answer.stalls"}},{"event":"noNumber","description":"The caretaker gave no number.","declined":true}],
+   "next":{"gaveNumber":"Post","noNumber":"NoStalls"}},
+  {"id":"Post","kind":"share","description":"Note the number of stalls.","outcome":"capacity holds the number.","src":"says how many stalls it can carry","reads":["stalls"],"share":[{"fact":"capacity","value":{"stalls":"vars.stalls"}}],"event":"isPosted","next":{"isPosted":"counted"}},
+  {"id":"NoStalls","kind":"share","description":"Cancel the market.","outcome":"The market is cancelled, unless it was settled before.","src":"(assumed) without a number of stalls no market","share":[{"fact":"verdict","value":{"open":"false","why":"\"The caretaker gave no number of stalls.\""}}],"event":"isOff","lost":{"event":"alreadyOff","description":"It was settled before."},"next":{"isOff":"over","alreadyOff":"over"}}],
+ "ends":[{"event":"counted","description":"The number is known.","src":"says how many stalls it can carry"},{"event":"over","description":"The market was settled.","src":"The market opens or is cancelled"}]
+},
+{
+ "name":"Price","description":"Set the price of the shared ticket, organiser and caretaker together.","outcome":"The price is agreed, or the market is cancelled.","goal":"The ticket has a price both stand behind.","src":"The price of the shared ticket is set by the organiser and the caretaker together",
+ "acceptance":[{"says":"The price holds only once the caretaker agreed.","by":"Agree.consented","when":"it ends agreed","src":"the price only holds once the caretaker has agreed"}],
+ "parameters":[{"name":"evening","schema":{"type":"string"},"description":"The evening.","example":"2030-06-21"}],
+ "cells":[{"name":"price","kind":"var","schema":{"type":"number"},"description":"The proposed price."},{"name":"objection","kind":"var","schema":{"type":"string"},"description":"Why the caretaker does not agree."},{"name":"remark","kind":"var","schema":{"type":"string"},"description":"What the caretaker wrote beside agreeing."}],
+ "reacts":[{"on":"settled","event":"isSettled","description":"The market is settled.","to":"over"}],
+ "steps":[
+  {"id":"Propose","kind":"form","role":"organiser","description":"Propose the price of the shared ticket.","outcome":"price holds the proposal.","goal":"The caretaker has a price to judge.","acceptance":[{"says":"The organiser proposed a price, or cancelled.","by":"Propose"}],"src":"the organiser proposes","reads":["objection?"],"writes":["price"],
+   "form":{"kind":"questions","message":"Propose the price of the shared ticket for ${params.evening}. ${has(vars.objection) ? vars.objection : \"\"} Declining cancels the market.","fields":[{"name":"price","type":"number","description":"The ticket price.","minimum":0,"example":12}]},
+   "answers":[{"event":"proposed","description":"The organiser proposed a price.","set":{"price":"answer.price"}},{"event":"noPrice","description":"The organiser proposed no price.","declined":true}],
+   "next":{"proposed":"Agree","noPrice":"NoPrice"}},
+  {"id":"Agree","kind":"form","role":"caretaker","description":"Agree to the proposed price, or not.","outcome":"objection holds what the caretaker wrote against it, empty on agreement.","goal":"The price holds with both behind it.","acceptance":[{"says":"The caretaker agreed to the price or did not.","by":"Agree"}],"src":"once the caretaker has agreed","reads":["price"],"writes":["objection","remark"],"noLimit":"The price only holds with the caretaker's agreement; the organiser may cancel at any time.",
+   "form":{"kind":"approval","message":"The organiser proposes ${vars.price} for the shared ticket. Do you agree?"},
+   "answers":[
+    {"event":"consented","description":"The caretaker agreed to the price.","when":{"decision":"approve"},"set":{"objection":"\"\"","remark":"has(answer.comment) ? answer.comment : \"\""}},
+    {"event":"disagreed","description":"The caretaker did not agree.","when":{"decision":"reject"},"set":{"objection":"\"The caretaker did not agree: \" + (has(answer.comment) ? answer.comment : \"\")"}},
+    {"event":"disagreed","description":"The caretaker did not agree.","declined":true,"set":{"objection":"\"The caretaker did not agree.\""}}],
+   "next":{"consented":"Hold","disagreed":"Propose"}},
+  {"id":"Hold","kind":"share","description":"Make the price hold.","outcome":"price holds the agreed price.","src":"the price only holds once the caretaker has agreed","reads":["price","remark"],"share":[{"fact":"price","value":{"price":"vars.price","note":"vars.remark"}}],"event":"isHeld","next":{"isHeld":"agreed"}},
+  {"id":"NoPrice","kind":"share","description":"Cancel the market.","outcome":"The market is cancelled, unless it was settled before.","src":"Until then the organiser may cancel it","share":[{"fact":"verdict","value":{"open":"false","why":"\"The organiser proposed no price.\""}}],"event":"isOff","lost":{"event":"alreadyOff","description":"It was settled before."},"next":{"isOff":"over","alreadyOff":"over"}}],
+ "ends":[{"event":"agreed","description":"The price is agreed.","src":"the price only holds once the caretaker has agreed"},{"event":"over","description":"The market was settled.","src":"The market opens or is cancelled"}]
+},
+{
+ "name":"Mend","description":"Mend one reported problem.","outcome":"The problem is mended, or the market is settled.","goal":"The square is fit for the market.","src":"The caretaker mends each one and says so",
+ "acceptance":[{"says":"The caretaker said the problem is mended.","by":"Fix","src":"mends each one and says so"}],
+ "parameters":[{"name":"n","schema":{"type":"string"},"description":"The problem's number.","example":"1"},{"name":"what","schema":{"type":"string"},"description":"What is wrong.","example":"A lamp is out."}],
+ "cells":[{"name":"note","kind":"var","schema":{"type":"string"},"description":"What was done."}],
+ "reacts":[{"on":"settled","event":"isSettled","description":"The market is settled.","to":"over"}],
+ "steps":[
+  {"id":"Fix","kind":"form","role":"caretaker","description":"Mend the problem and say so.","outcome":"note holds what was done.","goal":"The market can open without this problem.","acceptance":[{"says":"The caretaker said what was done.","by":"Fix"}],"src":"mends each one and says so","writes":["note"],"noLimit":"The market does not open while a problem is open; the organiser may cancel at any time.",
+   "form":{"kind":"questions","message":"Mend this problem and say so when it is done: ${params.what}","fields":[{"name":"note","type":"string","description":"What you did.","example":"Replaced the lamp."}]},
+   "answers":[{"event":"fixed","description":"The caretaker mended the problem.","set":{"note":"answer.note"}},{"event":"notYet","description":"The caretaker did not mend it yet.","declined":true}],
+   "next":{"fixed":"Done","notYet":"Fix"}},
+  {"id":"Done","kind":"share","description":"Say that it is mended.","outcome":"mended holds what was done.","src":"mends each one and says so","reads":["note"],"share":[{"fact":"mended","of":"params.n","value":{"note":"vars.note"}}],"event":"isMended","next":{"isMended":"mended"}}],
+ "ends":[{"event":"mended","description":"The problem is mended.","src":"mends each one"},{"event":"over","description":"The market was settled.","src":"The market opens or is cancelled"}]
+}
+],
+"questions": [
+ {"id":"freedPlace","question":"When a place frees up (a cook drops out) after somebody was left out, does the cook who stayed out come back?","options":["No, they stay out","Yes, they are asked back"],"default":"No, they stay out","src":"the organiser says who stays out"},
+ {"id":"silentCaretaker","question":"What if the caretaker never gives the number, answers on the price or mends a problem?","options":["The market waits; the organiser may cancel","It is cancelled after a time limit"],"default":"The market waits; the organiser may cancel","src":"Until then the organiser may cancel it"}
+],
+"assumptions": [
+ {"what":"Whoever reports a problem is one role, anybody.","why":"The source says anybody may report."},
+ {"what":"The number of stalls can only go down after the check.","why":"The source speaks of lowering only."},
+ {"what":"Who stays out is asked once every cook has answered, one cook at a time.","why":"Only then is it known how many come."},
+ {"what":"A caretaker who gives no number cancels the market.","why":"No market can be held without it."}
+]
+}

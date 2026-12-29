@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { answerValue, type GenPath, outcomeRow, type Row } from "./artifacts.ts";
+import { answerValue, type GenPath, kebab, outcomeRow, type Row } from "./artifacts.ts";
 import {
   type Json,
   listAt,
@@ -118,6 +118,8 @@ export async function explore(
   }
   const by = new Map<string, Json>(built.bundles.map((x: Json) => [x.manifest.hash, x]));
   const byName = new Map(m.processes.map((p) => [p.name, p]));
+  const keysOf = (p: Process) => p.steps.filter((s) => s.kind === "form").map((s) => kebab(s.id));
+  const shared = new Set(m.processes.slice(1).flatMap(keysOf));
   const root = m.processes[0];
   const count = new Map<string, number>();
   const wanted = new Set(
@@ -297,6 +299,8 @@ export async function explore(
         (refused.get(x.at) ?? 0) * 20 +
         (calm && x.how === "decline" ? 1 : 0) +
         random() * (calm ? 4 : 2);
+      const answered = (x: Way) =>
+        w.acts.filter((a) => a !== "clock" && a.instance === x.open.instance).length;
       const now = w.acts.length;
       for (const x of ways)
         chance(x.at, { acts: w.acts.slice(), thing: { at: x.at, instance: x.open.instance } });
@@ -335,9 +339,15 @@ export async function explore(
         if (!pick) break;
       } else if (goal?.lean && now === goal.acts.length) {
         const those = ways.filter((x) => goal.lean!.has(x.open.process.name.replace(/^Door/, "")));
-        pick = those.sort((a, b) => score(a) - score(b))[0] ?? ways[0];
+        // what is said unasked is the likeliest to be missed
+        const last = (x: Way) => (x.open.door ? 0 : 100) + score(x);
+        pick = those.sort((a, b) => last(a) - last(b))[0] ?? ways[0];
       } else if (plain)
-        pick = asks.find((x) => x.how === "answer" && !refused.get(x.at)) ?? asks[0];
+        pick =
+          asks
+            .filter((x) => x.how === "answer" && !refused.get(x.at))
+            // everybody answers once before anybody does a second time
+            .sort((a, b) => answered(a) - answered(b))[0] ?? asks[0];
       else {
         const doors = random() < (calm ? 0.12 : 0.35);
         const all = ways.filter((x) => (x.open.door ? doors && !w.went.includes(x.at) : true));
@@ -381,7 +391,9 @@ export async function explore(
         if (!findings.includes(f)) findings.push(f);
         continue;
       }
-      const request = `${o.instance === "root" ? "" : `${o.instance}/${o.step.id}/`}${o.key}`;
+      // a key another process has too would name its form as well
+      const alone = o.instance === "root" && !shared.has(o.key);
+      const request = `${alone ? "" : `${o.instance}/${o.step.id}/`}${o.key}`;
       w.answers.push(
         pick.how === "decline"
           ? { request, decline: "Declined on a generated path." }

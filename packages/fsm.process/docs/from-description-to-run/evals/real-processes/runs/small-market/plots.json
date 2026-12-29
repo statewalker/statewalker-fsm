@@ -1,0 +1,64 @@
+{
+ "roles": [
+  {"id": "organiser", "kind": "person", "goal": "Hold the market with the cooks the square can carry at an agreed price.", "behaviour": "Invites, proposes the price, says who stays out, opens or cancels; never opens with a problem open."},
+  {"id": "cook", "kind": "person", "goal": "Sell their food at the market.", "behaviour": "Says whether they come and what they cook; may drop out until the market opens."},
+  {"id": "caretaker", "kind": "person", "goal": "Keep the square safe.", "behaviour": "Says how many stalls it carries, may lower it, agrees the price or not, mends problems."},
+  {"id": "anybody", "kind": "person", "goal": "See problems of the square mended.", "behaviour": "Reports a problem at any time; decides nothing."}
+ ],
+ "plots": [
+  {"id": "cook", "life": "Cook", "about": "One cook's place at the market.", "starts": "asked", "rests": ["staying", "out", "over"], "moves": [
+   {"event": "accepts", "from": "asked", "to": "coming", "by": "cook"},
+   {"event": "declines", "from": "asked", "to": "staying", "by": "cook"},
+   {"event": "dropsOut", "from": "coming", "to": "out", "by": "cook"},
+   {"event": "isLeftOut", "from": "coming", "to": "out", "by": "organiser"},
+   {"event": "closes", "from": ["asked", "coming"], "to": "over", "by": "cook"}]},
+  {"id": "stalls", "life": "Stalls", "about": "How many stalls the square carries.", "starts": "unchecked", "rests": ["over"], "moves": [
+   {"event": "counts", "from": "unchecked", "to": "known", "by": "caretaker"},
+   {"event": "lowers", "from": "known", "to": "known", "by": "caretaker"},
+   {"event": "cannot", "from": "unchecked", "to": "over", "by": "caretaker"},
+   {"event": "closes", "from": ["unchecked", "known"], "to": "over", "by": "caretaker"}]},
+  {"id": "price", "life": "Price", "about": "The price of the shared ticket.", "starts": "unproposed", "rests": ["over"], "moves": [
+   {"event": "proposes", "from": "unproposed", "to": "proposed", "by": "organiser"},
+   {"event": "refuses", "from": "proposed", "to": "unproposed", "by": "caretaker"},
+   {"event": "agrees", "from": "proposed", "to": "over", "by": "caretaker"},
+   {"event": "abandons", "from": "unproposed", "to": "over", "by": "organiser"},
+   {"event": "closes", "from": ["unproposed", "proposed"], "to": "over", "by": "organiser"}]},
+  {"id": "mend", "life": "Mend", "about": "One problem with the square.", "starts": "none", "rests": ["mended", "over"], "moves": [
+   {"event": "reported", "from": "none", "to": "open", "by": "anybody"},
+   {"event": "mends", "from": "open", "to": "mended", "by": "caretaker"},
+   {"event": "closes", "from": ["none", "open"], "to": "over", "by": "caretaker"}]},
+  {"id": "market", "life": "Market", "about": "The market itself.", "starts": "preparing", "rests": ["opened", "cancelled"], "moves": [
+   {"event": "leavesOut", "from": "preparing", "to": "preparing", "by": "organiser"},
+   {"event": "opens", "from": "preparing", "to": "opened", "by": "organiser"},
+   {"event": "cancels", "from": "preparing", "to": "cancelled", "by": "organiser"}]}
+ ],
+ "scenes": [
+  {"id": "Invite", "on": ["cook"], "says": "A cook answers or four days pass.", "fact": "replies", "outcomes": [
+   {"event": "accepted", "says": "The cook comes.", "moves": ["cook.accepts"]},
+   {"event": "declined", "says": "The cook does not come.", "moves": ["cook.declines"]}]},
+  {"id": "DropOut", "on": ["cook"], "says": "A cook who said yes drops out.", "fact": "replies", "outcomes": [
+   {"event": "droppedOut", "says": "The cook dropped out.", "moves": ["cook.dropsOut"]}]},
+  {"id": "Check", "on": ["caretaker"], "says": "The caretaker says how many stalls the square carries.", "fact": "capacity", "outcomes": [
+   {"event": "counted", "says": "The number of stalls is known.", "moves": ["stalls.counts"]},
+   {"event": "lowered", "says": "The number is lowered.", "moves": ["stalls.lowers"]}]},
+  {"id": "LeaveOut", "on": ["organiser", "cook"], "says": "The organiser says who stays out.", "fact": "leftOut", "outcomes": [
+   {"event": "leftOut", "says": "A cook stays out.", "moves": ["market.leavesOut", "cook.isLeftOut?"]}]},
+  {"id": "Bargain", "on": ["organiser", "caretaker"], "says": "The organiser proposes and the caretaker answers.", "outcomes": [
+   {"event": "proposed", "says": "A price is proposed.", "moves": ["price.proposes"]},
+   {"event": "refused", "says": "The caretaker does not agree.", "moves": ["price.refuses"]}]},
+  {"id": "Agree", "on": ["caretaker"], "says": "The caretaker agrees the price.", "fact": "price", "outcomes": [
+   {"event": "agreed", "says": "The price holds.", "moves": ["price.agrees"]}]},
+  {"id": "Report", "on": ["anybody"], "says": "Somebody reports a problem.", "fact": "problems", "outcomes": [
+   {"event": "reported", "says": "A problem is open.", "moves": ["mend.reported"]}]},
+  {"id": "Mending", "on": ["caretaker"], "says": "The caretaker mends a problem.", "fact": "mended", "outcomes": [
+   {"event": "mended", "says": "The problem is mended.", "moves": ["mend.mends"]}]},
+  {"id": "Decide", "on": ["organiser", "cook", "caretaker", "anybody"], "says": "The market is opened or cancelled.", "fact": "verdict", "outcomes": [
+   {"event": "opened", "says": "The market is open.", "moves": ["market.opens", "cook.closes?", "stalls.closes?", "price.closes?", "mend.closes?"], "then": "opened"},
+   {"event": "cancelled", "says": "The organiser cancelled it.", "moves": ["market.cancels", "cook.closes?", "stalls.closes?", "price.closes?", "mend.closes?"], "then": "cancelled"},
+   {"event": "noStalls", "says": "The caretaker gave no number of stalls.", "moves": ["stalls.cannot", "market.cancels", "cook.closes?", "price.closes?", "mend.closes?"], "then": "cancelled"},
+   {"event": "noPrice", "says": "The organiser proposed no price.", "moves": ["price.abandons", "market.cancels", "cook.closes?", "stalls.closes?", "mend.closes?"], "then": "cancelled"}]}
+ ],
+ "ends": [{"event": "opened", "description": "The market opens."}, {"event": "cancelled", "description": "The market is cancelled."}],
+ "given": [],
+ "data": []
+}

@@ -1063,6 +1063,13 @@ export function ${ph.id}(ctx: StateContext) {
           description: "The last notice shown.",
         },
         {
+          name: "shownBefore",
+          kind: "var",
+          own: true,
+          schema: { type: "integer" },
+          description: "The last notice shown before what is new now.",
+        },
+        {
           name: "readTo",
           kind: "var",
           own: true,
@@ -1090,7 +1097,7 @@ export function ${ph.id}(ctx: StateContext) {
               event: "news",
               description: "There is something to tell.",
               when: `${notices}.exists(x, ${mine} && x.n > ${upto("readTo")})`,
-              set: { shownTo: last },
+              set: { shownBefore: upto("readTo"), shownTo: last },
             },
           ],
           next: { news: "Told" },
@@ -1105,7 +1112,7 @@ export function ${ph.id}(ctx: StateContext) {
           src: "(engine)",
           form: {
             kind: "questions",
-            message: `${many ? `For \${${unread}[0].who}: y` : "Y"}ou are told:\n- \${join(${unread}.map(x, x.text), "\\n- ")}${isLead ? "" : "\n\nNothing has to be decided here. Write what you want to say to it, if anything."}`,
+            message: `${many ? `For \${${unread}[0].who}: y` : "Y"}ou are told:\n- \${join(${unread}.filter(x, x.n > ${upto("shownBefore")}).map(x, x.text), "\\n- ")}\${${unread}.exists(x, x.n <= ${upto("shownBefore")}) ? "\\n\\nTold before, and not yet read:\\n- " + join(${unread}.filter(x, x.n <= ${upto("shownBefore")}).map(x, x.text), "\\n- ") : ""}${isLead ? "" : "\n\nNothing has to be decided here. Write what you want to say to it, if anything."}`,
             fields: isLead
               ? [{ name: "read", type: "boolean", description: "Read.", required: false }]
               : [
@@ -1130,12 +1137,21 @@ export function ${ph.id}(ctx: StateContext) {
               set: { readTo: "vars.shownTo", reply: '""' },
             },
           ],
+          // who has not read the last news is told the next at once
+          heard: [
+            {
+              event: "more",
+              description: "There is more to tell: all that is unread is shown together.",
+              when: `${notices}.exists(x, ${mine} && x.n > ${upto("shownTo")})`,
+              set: { shownBefore: upto("shownTo"), shownTo: last },
+            },
+          ],
           deadline: {
             after: "3d",
             event: "leftOpen",
             description: "They have not read it: it is shown again with the next news.",
           },
-          next: { read: "Note", putAside: "Note", leftOpen: "Left" },
+          next: { more: "Told", read: "Note", putAside: "Note", leftOpen: "Left" },
         } as Step,
         {
           id: "Left",
@@ -1149,7 +1165,7 @@ export function ${ph.id}(ctx: StateContext) {
               event: "more",
               description: "There is more to tell: all that is unread is shown together.",
               when: `${notices}.exists(x, ${mine} && x.n > ${upto("shownTo")})`,
-              set: { shownTo: last },
+              set: { shownBefore: upto("shownTo"), shownTo: last },
             },
           ],
           next: { more: "Told" },

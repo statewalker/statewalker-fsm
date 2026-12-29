@@ -153,7 +153,13 @@ export function findingsOf(m: Model, logs: Logs, items: Item[] = completeness(m)
       const p = m.processes.find((x) => x.name === at[0]);
       const s = p?.steps.find((x) => x.id === at.at(-1));
       const phase = p && phaseOf(p, at.at(-1)!);
-      if (p?.generated || s?.own || phase?.kept || (s?.kind === "wait" && f.rule === "rule-gap"))
+      if (
+        p?.generated ||
+        s?.own ||
+        phase?.kept ||
+        (s?.kind === "wait" && f.rule === "rule-gap") ||
+        (s?.heard?.length && f.rule === "rule-no-case")
+      )
         f.to = "note";
     }
   // a stage of the source that goes round stays a phase, however much data crosses it
