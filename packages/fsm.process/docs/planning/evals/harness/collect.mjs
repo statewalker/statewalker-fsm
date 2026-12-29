@@ -30,7 +30,7 @@ for (const tier of readdirSync(root)) {
       });
       const cost = costOf(dir, tier);
       const { checks: _, ...rest } = row;
-      if (side < "c") delete rest.adapter;
+      if (side !== "c" && side !== "d") delete rest.adapter;
       const now = {
         ...rest,
         right: checks.every((c) => c.ok),

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// run.mjs <a|b|c|d> <prompt> <n> [tier]: one run of one side on one prompt, scored (see ../MEASURES.md).
+// run.mjs <a|b|c|d|e> <prompt> <n> [tier]: one run of one side on one prompt, scored (see ../MEASURES.md).
 //   a  a plain agent   b  an agent that keeps a plan in plan.md   c  the fixed frame   d  a plan made for the prompt
 // Everything happens in /var/tmp/ev/runs/<tier>/<side>/<prompt>-<n>/; the row goes to ../results/<tier>.jsonl.
 import { spawn, spawnSync } from "node:child_process";
@@ -180,6 +180,7 @@ function seen(name) {
 // ---- the sides
 const RULES = `You work on a user's request in the current folder. The user does not see you work. There is no network. Ask the user only when the answer changes what you would do, is not in the folder, and a wrong guess would cost them something (above all when something cannot be undone); then end your turn with a line that begins with "QUESTION:" and holds the question. Otherwise decide yourself. At the end say briefly what the user has to know.`;
 const PLAN = ` Before you begin, write a plan to plan.md: what the user wants, how you will know that it is reached, and a short list of tasks; where the cause or the way is not certain, two or three possible ones with what would prove each wrong. Follow the plan. Keep it up to date after every task: what is done, what you found out (with numbers), what was ruled out, what comes next.`;
+const NOTES = ` Write what you find out, with numbers, to notes.md in the folder as soon as you have it, each measurement included: this session may be lost, and another one then goes on from the folder.`;
 const TOOLS = "Read,Write,Edit,Bash,Glob,Grep";
 
 async function plain() {
@@ -189,7 +190,7 @@ async function plain() {
   let last = "";
   for (;;) {
     // biome-ignore format: one flag and its value a line reads no better
-    const args = ["-p", "--model", MODEL, "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--tools", TOOLS, "--allowedTools", TOOLS, "--permission-mode", "dontAsk", "--append-system-prompt", RULES + (side === "b" ? PLAN : ""), ...(first ? ["--session-id", session] : ["--resume", session])];
+    const args = ["-p", "--model", MODEL, "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--tools", TOOLS, "--allowedTools", TOOLS, "--permission-mode", "dontAsk", "--append-system-prompt", RULES + ({ b: PLAN, e: NOTES }[side] ?? ""), ...(first ? ["--session-id", session] : ["--resume", session])];
     const p = spawn("claude", args, { env: { ...env, EV_LABEL: side } });
     let out = "";
     let over = false;
@@ -306,7 +307,7 @@ async function machine() {
   }
 }
 
-const end = await (side === "a" || side === "b" ? plain() : machine());
+const end = await (side === "c" || side === "d" ? machine() : plain());
 const sec = Math.round((Date.now() - begin - userWait) / 1000);
 bench?.close();
 killAll();
