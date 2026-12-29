@@ -35,6 +35,19 @@ Six people give a direction, not a proof. A result that hangs on one person is r
 - Each fault belongs to one process, so the kinds of fault cannot be compared with each other.
 - An AI that answers the questions tests the questions, not the claim about people.
 
+## Tried on AI readers first
+
+`pilot.mjs` gave each of the nine pairs of form and process to two fresh AI readers (normal tier; $3.40 with the rerun of what was put right, which had full points). Sixteen of the 18 had full points, in every form. The questions can be answered from the material, and for an AI the form makes no difference on processes of this size. Two things were put right before any person took part:
+
+- Invoices, the fault: in the detailed form nothing said that the limit should be 1000, so both readers called the limit a decision of the company. The question now names the rule, in all forms.
+- The record of the script showed amounts as text. It now shows them as they were.
+
+Three parts of the key held two claims each; they now hold one.
+
+## What it does not test
+
+Each of these processes has one case, one life and fits into one program. The test says nothing about a system where several lives are interwoven (a basket, an account, a payment, a delivery) and the logic lies in many handlers. That needs a comparison of its own.
+
 ## Files
 
-`questions.json` the questions, `KEY.md` the answers, `plant.mjs` the faults, `build.mjs` and `page.html` the page.
+`questions.json` the questions, `KEY.md` the answers, `plant.mjs` the faults, `build.mjs`, `chart.ts` and `page.html` the page, `test-page.html.gz` the page as built, `pilot.mjs` the trial on AI readers. To build again, run the cases with `../harness/run.mjs` (`UNTIL=<hours>` leaves a case open).

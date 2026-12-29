@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Which form can people work with?</title>
+<style>
+:root { --ink:#1c2430; --soft:#5b6675; --line:#d6dce4; --bg:#f5f6f8; --card:#fff; --mark:#0b5cad; --warm:#fff4d6; }
+* { box-sizing: border-box; }
+body { margin:0; font:15px/1.5 system-ui, sans-serif; color:var(--ink); background:var(--bg); }
+button, input, textarea { font:inherit; color:inherit; }
+button { padding:8px 16px; border:1px solid var(--mark); border-radius:6px; background:var(--mark); color:#fff; cursor:pointer; }
+button.plain { background:none; color:var(--mark); border-color:var(--line); }
+button.plain[aria-pressed=true] { background:var(--mark); color:#fff; }
+button:disabled { opacity:.45; cursor:default; }
+:focus-visible { outline:3px solid #7fb2ea; outline-offset:1px; }
+.sheet { max-width:680px; margin:40px auto; padding:0 20px; }
+.work { display:grid; grid-template-columns:minmax(0,1fr) 380px; height:100vh; }
+.form { overflow:auto; padding:16px 20px; }
+.ask { overflow:auto; padding:20px; background:var(--card); border-left:1px solid var(--line); }
+h1 { font-size:24px; line-height:1.25; } h2 { font-size:18px; margin:0 0 6px; } h3 { font-size:15px; margin:0; }
+.soft { color:var(--soft); }
+.tabs { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; align-items:center; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; margin:0 0 10px; }
+.card.on { border-color:var(--mark); box-shadow:0 0 0 1px var(--mark); }
+pre { margin:8px 0 0; font:12.5px/1.5 ui-monospace, monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
+pre.code { white-space:pre; overflow:auto; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; }
+pre.code i { display:inline-block; width:3em; color:#98a2b0; font-style:normal; user-select:none; }
+table { width:100%; border-collapse:collapse; background:var(--card); }
+th, td { text-align:left; vertical-align:top; padding:6px 8px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+td:first-child { white-space:nowrap; } td button.plain { padding:3px 8px; text-align:left; overflow-wrap:normal; } dd, pre { white-space:pre-wrap; } tr.open td { background:var(--warm); }
+.chart { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:8px; margin-bottom:12px; overflow:auto; }
+.chart svg { display:block; max-width:100%; height:auto; max-height:560px; margin:auto; }
+.chart > * { --state-border-color:#5b6675; --state-label-color:#1c2430; --transition-line-color:#6d7b8c; --transition-label-color:#1c2430; }
+.chart.wide svg { min-width:1700px; max-height:none; }
+label.pick { display:flex; gap:8px; padding:8px 10px; border:1px solid var(--line); border-radius:6px; margin:6px 0; cursor:pointer; }
+label.pick:has(:checked) { border-color:var(--mark); background:#eef5fc; }
+textarea { width:100%; min-height:150px; padding:8px; border:1px solid #9aa5b3; border-radius:6px; }
+input[type=text] { padding:7px 9px; border:1px solid #9aa5b3; border-radius:6px; min-width:0; }
+fieldset { border:0; padding:0; margin:16px 0; } legend { font-weight:600; padding:0; }
+.scale { display:flex; flex-wrap:wrap; gap:6px 14px; } .note { background:var(--warm); padding:8px 12px; border-radius:6px; }
+dl { display:grid; grid-template-columns:max-content 1fr; gap:2px 12px; margin:6px 0 0; } dt { color:var(--soft); } dd { margin:0; overflow-wrap:anywhere; }
+summary { cursor:pointer; color:var(--mark); }
+@media (max-width:900px) { .work { display:block; height:auto; } .ask { border:0; border-top:1px solid var(--line); } }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>/*CHART*/</script>
+<script type="application/json" id="data">"DATA"</script>
+<script>
+const DATA = JSON.parse(document.getElementById("data").textContent);
+// form, process and order are mixed: each row is one person
+const ROWS = [
+  [["script","refunds"],["coarse","invoices"],["detailed","tickets"]],
+  [["coarse","tickets"],["detailed","refunds"],["script","invoices"]],
+  [["detailed","invoices"],["script","tickets"],["coarse","refunds"]],
+  [["detailed","tickets"],["coarse","invoices"],["script","refunds"]],
+  [["script","invoices"],["detailed","refunds"],["coarse","tickets"]],
+  [["coarse","refunds"],["script","tickets"],["detailed","invoices"]],
+];
+const FORM = {
+  script: ["Program", "One program does the whole process. Its steps are kept, so it can wait for days and go on after a stop. The record of a case lists the steps it has done."],
+  coarse: ["Chart with programs inside", "The chart shows the main stages and the ways between them. Click a stage to see what it is for and the program that does its work. Questions to people, reminders and deadlines are in the stage itself. The record of a case lists the stages it went through."],
+  detailed: ["Detailed chart", "Every step of the process is a box in a chart. A box can hold a chart of its own: click it. Each box has its call or question, its results and where each result leads. The record of a case lists the boxes it went through."],
+};
+const app = document.getElementById("app");
+const el = (tag, props = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props))
+    if (v === undefined || v === null || v === false) continue;
+    else if (k.startsWith("on")) n[k] = v;
+    else n.setAttribute(k, v === true ? "" : v);
+  n.append(...kids.flat().filter((x) => x !== undefined && x !== null && x !== false));
+  return n;
+};
+const show = (...kids) => { app.replaceChildren(...kids); scrollTo(0, 0); };
+const url = new URLSearchParams(location.search);
+let person = Number(url.get("p")) || 0;
+const KEY = () => `forms-test-${person}`;
+let state;
+const load = () => { try { return JSON.parse(localStorage.getItem(KEY())); } catch { return null; } };
+const save = () => { try { localStorage.setItem(KEY(), JSON.stringify(state)); } catch {} };
+
+function radios(name, options, value, pick, scale) {
+  return el("div", { class: scale ? "scale" : "" }, options.map((o, i) => el("label", { class: scale ? "" : "pick" },
+    el("input", { type: "radio", name, value: i, checked: value === i, onchange: () => pick(i) }), " ", el("span", {}, o))));
+}
+const field = (legend, ...kids) => el("fieldset", {}, el("legend", {}, legend), kids);
+
+function start() {
+  if (person < 1 || person > 6) {
+    return show(el("div", { class: "sheet" }, el("h1", {}, "Which form can people work with?"),
+      el("p", {}, "Choose the number you were given. Nobody else should use the same one."),
+      el("div", { class: "tabs" }, [1,2,3,4,5,6].map((n) => el("button", { class: "plain", onclick: () => { person = n; start(); } }, String(n))))));
+  }
+  state = load() ?? { person, at: 0, background: {}, answers: [], ratings: [], started: null };
+  if (state.started) return go();
+  const go1 = el("button", { disabled: true, onclick: () => { state.started = new Date().toISOString(); save(); go(); } }, "Start");
+  const b = state.background;
+  const ready = () => { go1.disabled = b.programs === undefined || b.charts === undefined; };
+  show(el("div", { class: "sheet" }, el("h1", {}, "Which form can people work with?"),
+    el("p", {}, "You will see three processes of three small companies. Each is written down in another form. For each one there are five tasks. The forms are being tested, not you."),
+    el("ul", {}, el("li", {}, "It takes about an hour. You can stop between two processes; your answers are kept in this browser."),
+      el("li", {}, "The time of each task is measured. Work at your normal speed and give up after about eight minutes: say what you know."),
+      el("li", {}, "Use only this page: no AI and no notes from somewhere else."),
+      el("li", {}, "Nothing is sent anywhere. At the end you save a file and hand it over.")),
+    field("How often do you read or write programs?", radios("programs", ["Never", "Now and then", "Most weeks"], b.programs, (v) => { b.programs = v; ready(); })),
+    field("Have you worked with flow charts or state charts?", radios("charts", ["Never", "A little", "Often"], b.charts, (v) => { b.charts = v; ready(); })),
+    go1));
+}
+
+const TASKS = 5;
+function go() {
+  const round = Math.floor(state.at / (TASKS + 2)), step = state.at % (TASKS + 2);
+  if (round >= 3) return finish();
+  const [form, process] = ROWS[person - 1][round];
+  const d = DATA[process];
+  if (step === 0) return show(el("div", { class: "sheet" }, el("p", { class: "soft" }, `Process ${round + 1} of 3`), el("h1", {}, d.title),
+    el("p", {}, d.people), el("h2", {}, `The form: ${FORM[form][0].toLowerCase()}`), el("p", {}, FORM[form][1]),
+    el("p", {}, "Take up to three minutes to look around when the first task opens. That counts as part of the first task."),
+    el("button", { onclick: next }, "Open the process")));
+  if (step === TASKS + 1) return rate(round, form, process);
+  task(round, form, process, d.questions[step - 1], step);
+}
+function next() { state.at++; save(); go(); }
+
+function task(round, form, process, q, step) {
+  const from = performance.now();
+  let hidden = 0, since = null;
+  const away = () => { if (document.hidden) since = performance.now(); else if (since) { hidden += performance.now() - since; since = null; } };
+  document.addEventListener("visibilitychange", away);
+  const a = { round, form, process, question: q.id };
+  const done = el("button", { disabled: true, onclick: () => {
+    document.removeEventListener("visibilitychange", away);
+    a.seconds = Math.round((performance.now() - from - hidden) / 1000);
+    state.answers.push(a); next();
+  } }, "Next");
+  const ready = () => { done.disabled = (a.pick === undefined && !a.text?.trim()) || a.sure === undefined; };
+  show(el("div", { class: "work" },
+    el("section", { class: "form", "aria-label": "The process" }, viewer(form, DATA[process], q)),
+    el("section", { class: "ask", "aria-label": "The task" }, el("p", { class: "soft" }, `Process ${round + 1} of 3, task ${step} of ${TASKS}`),
+      q.version === "changed" && el("p", { class: "note" }, "This is the changed version of the process, not the one you saw before."),
+      el("p", {}, el("strong", {}, q.text)),
+      q.options ? radios("answer", q.options, undefined, (v) => { a.pick = v; ready(); })
+        : el("textarea", { "aria-label": "Your answer", oninput: (e) => { a.text = e.target.value; ready(); } }),
+      field("How sure are you?", radios("sure", ["Guessed", "Not very", "Fairly", "Certain"], undefined, (v) => { a.sure = v; ready(); }, true)),
+      done)));
+}
+
+function viewer(form, d, q) {
+  const f = d.forms[form], body = f[q.version ?? "today"];
+  const box = el("div");
+  const views = { process: "The process", ...(q.case ? { case: q.case === "open" ? `The open case: ${d.open}` : "The case of the complaint" } : {}) };
+  const tabs = Object.entries(views).map(([k, name]) => el("button", { class: "plain", "aria-pressed": "false", onclick: () => pick(k) }, name));
+  function pick(k, target) {
+    for (const [i, t] of tabs.entries()) t.setAttribute("aria-pressed", String(Object.keys(views)[i] === k));
+    box.replaceChildren(k === "case" ? record(form, f[q.case], (s) => pick("process", s)) : FORMS[form](body, target));
+  }
+  setTimeout(() => pick(q.case ? "case" : "process"));
+  return [el("h2", {}, d.title), el("div", { class: "tabs" }, tabs), box];
+}
+
+const lines = (code, from = 1) => el("pre", { class: "code" }, code.split("\n").flatMap((l, i) => [el("i", {}, String(i + from)), `${l}\n`]));
+const pairs = (o) => el("dl", {}, Object.entries(o).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, typeof v === "string" ? v : JSON.stringify(v))]));
+
+const FORMS = {
+  script: (f) => lines(f.code),
+  coarse(f, target) {
+    const fr = f.frame, cards = {};
+    const focus = (k) => { for (const [n, c] of Object.entries(cards)) c.classList.toggle("on", n === k); cards[k]?.scrollIntoView({ block: "start", behavior: "smooth" }); };
+    const ways = (s) => ({ ...s.next, ...(s.late ? { [`no answer after ${s.late.after}`]: s.late.to } : {}) });
+    const chart = drawn({ key: "Process", transitions: [["", "*", fr.start], ...Object.entries(fr.states).flatMap(([k, s]) => Object.entries(ways(s)).map(([e, to]) => [k, e, to]))],
+      states: [...Object.keys(fr.states), ...Object.keys(fr.ends)].map((key) => ({ key })) }, focus);
+    for (const [k, s] of Object.entries(fr.states))
+      cards[k] = el("article", { class: "card" }, el("h3", {}, k), el("div", {}, s.does), el("div", { class: "soft" }, `Done when: ${s.done}`),
+        s.asks && pairs({ "asks": fr.people[s.asks].is, "question": s.message, ...(s.choices ? { answers: Object.entries(s.choices).map(([a, b]) => `${a}: ${b}`).join("; ") } : {}),
+          ...(s.remind ? { "reminder after": Array.isArray(s.remind) ? s.remind.join(", ") : `every ${s.remind.every}` } : {}),
+          ...(s.late ? { "no answer after": `${s.late.after}: goes to ${s.late.to}` } : {}), ...(s.keep ? { "keeps the words as": s.keep } : {}) }),
+        el("div", {}, "Then: ", Object.entries(ways(s)).map(([e, to]) => `${e} → ${to}`).join(", ")),
+        f.code[k] && el("details", {}, el("summary", {}, "Program of this stage"), lines(f.code[k])));
+    if (target) setTimeout(() => focus(target));
+    return el("div", {}, chart, Object.values(cards),
+      el("article", { class: "card" }, el("h3", {}, "Ends"), pairs(fr.ends)),
+      el("article", { class: "card" }, el("h3", {}, "What a case keeps"), pairs(fr.keeps)),
+      el("details", { class: "card" }, el("summary", {}, "Program parts shared by the stages"), lines(f.code[""])));
+  },
+  detailed(f, target) {
+    const box = el("div"), byKey = {}, parent = {};
+    const walk = (s, p) => { byKey[s.key] = s; parent[s.key] = p; for (const c of s.states) walk(c, s.key); };
+    walk(f.chart, null);
+    let rest = false;
+    const quiet = (k) => /Pause$|Stopped/.test(k);
+    const open = (k, at) => {
+      const s = byKey[k], cards = {};
+      const trail = []; for (let x = k; x; x = parent[x]) trail.unshift(x);
+      const focus = (n) => {
+        if (!byKey[n] || n === k) return;
+        if (byKey[n].states.length && n !== at) return open(n);
+        for (const [m, c] of Object.entries(cards)) c.classList.toggle("on", m === n);
+        cards[n]?.scrollIntoView({ block: "start", behavior: "smooth" });
+      };
+      const kids = s.states.filter((c) => rest || !quiet(c.key));
+      const moves = (s.transitions ?? []).map((t) => (Array.isArray(t) ? t : [t.from, t.event, t.to])).filter((t) => rest || !(quiet(t[0]) || quiet(t[2])));
+      for (const c of kids) {
+        const to = (e) => { const m = (s.transitions ?? []).find((t) => t[0] === c.key && t[1] === e); return m ? m[2] || `leaves ${k}` : null; };
+        cards[c.key] = el("article", { class: "card" }, el("h3", {}, c.key), el("div", {}, c.description), el("div", { class: "soft" }, `Outcome: ${c.outcome ?? ""}`),
+          c.states.length ? el("p", {}, el("button", { class: "plain", onclick: () => open(c.key) }, `Open its ${c.states.length} boxes`)) : null,
+          c.call && pairs({ call: c.call.operation, with: c.call.input }), c.work && c.work !== c.description && el("div", {}, c.work),
+          (c.asks ?? []).map((a) => pairs({ asks: (a.to ?? []).join(", "), question: a.message, ...(a.options ? { answers: a.options.map((o) => `${o.value}: ${o.label ?? ""}`).join("; ") } : {}), ...(a.schema ? { "fields": a.schema } : {}) })),
+          c.after && pairs({ "after a time": Object.entries(c.after).map(([t, e]) => `${t}: ${e}`).join(", ") }),
+          c.events.length ? el("details", { open: c.key === at }, el("summary", {}, `Results (${c.events.length})`), el("table", {}, el("thead", {}, el("tr", {}, ["Result", "When", "Sets", "Then"].map((h) => el("th", {}, h)))),
+            el("tbody", {}, c.events.map((e) => el("tr", {}, el("td", {}, e.event), el("td", {}, e.description, e.when && el("pre", {}, e.when)), el("td", {}, e.set ? pairs(e.set) : ""), el("td", {}, to(e.event) ?? "")))))) :
+            el("div", {}, "Then: ", (s.transitions ?? []).filter((t) => t[0] === c.key && (rest || !quiet(t[2]))).map((t) => `${t[1]} → ${t[2] || `leaves ${k}`}`).join(", ")));
+      }
+      const find = el("input", { type: "text", list: "boxes", placeholder: "Name of a box", "aria-label": "Go to a box", onchange: (e) => { const n = e.target.value; if (byKey[n]) open(parent[n] ?? n, n); } });
+      box.replaceChildren(
+        el("div", { class: "tabs" }, trail.map((n, i) => el("button", { class: "plain", "aria-pressed": String(i === trail.length - 1), onclick: () => open(n) }, n)), find,
+          el("label", {}, el("input", { type: "checkbox", checked: rest, onchange: (e) => { rest = e.target.checked; open(k); } }), " Show the pauses and stops too")),
+        el("datalist", { id: "boxes" }, Object.keys(byKey).map((n) => el("option", { value: n }))),
+        drawn({ key: k, transitions: moves, states: kids.map((c) => ({ key: c.key })) }, focus),
+        ...(k !== f.chart.key ? [] : [el("details", { class: "card" }, el("summary", {}, "What the process starts with"), pairs(Object.fromEntries(Object.entries(f.parameters).map(([n, p]) => [n, `${p.description ?? ""}${p.default !== undefined ? ` Default: ${p.default}` : ""}`]))))]),
+        ...Object.values(cards));
+      if (at) setTimeout(() => focus(at));
+      else box.scrollIntoView({ block: "start" });
+    };
+    if (target && byKey[target]) { if (quiet(target)) rest = true; open(parent[target] ?? target, target); } else open(f.chart.key);
+    return box;
+  },
+};
+
+function drawn(config, focus) {
+  const box = el("div", { class: config.transitions.length > 20 ? "chart wide" : "chart" });
+  try {
+    const c = drawChart(config, focus);
+    for (const d of c.querySelectorAll("details")) d.open = true;
+    box.append(c);
+  } catch (e) { box.append(`The chart cannot be drawn: ${e.message}`); }
+  return box;
+}
+
+function record(form, r, openState) {
+  const head = (...h) => el("thead", {}, el("tr", {}, h.map((x) => el("th", {}, x))));
+  const inner = (steps) => el("table", {}, head("Time", "Step", "Result"), el("tbody", {}, steps.map((s) => el("tr", { class: s.open ? "open" : "" }, el("td", {}, s.at || "now"), el("td", {}, s.step), el("td", {}, s.result)))));
+  const began = el("div", { class: "card" }, el("h3", {}, "Started with"), pairs(r.began));
+  if (form === "script") return el("div", {}, began, inner(r.steps));
+  return el("div", {}, began,
+    el("table", {}, head("Time", form === "coarse" ? "Stage" : "Box", "What happened"), el("tbody", {}, r.steps.map((s, i) => {
+      const last = i === r.steps.length - 1 && !s.ended;
+      return el("tr", { class: last ? "open" : "" }, el("td", {}, s.at),
+        el("td", {}, el("button", { class: "plain", onclick: () => openState(s.state) }, s.path.join(" › "))),
+        el("td", {}, s.asked && el("div", {}, "Asked: ", s.asked), s.reminded && el("div", {}, `Reminders mailed: ${s.reminded.join(", ")}`), s.answer && el("div", {}, "Answer: ", s.answer),
+          s.kept && pairs(s.kept), s.left && el("div", {}, `Result: ${s.left}`), s.ended && el("div", {}, `The case ended: ${s.ended}`), last && el("strong", {}, "The case is here now."),
+          s.inner && el("details", {}, el("summary", {}, "Steps inside"), inner(s.inner))));
+    }))));
+}
+
+function rate(round, form, process) {
+  const r = { round, form, process };
+  const done = el("button", { disabled: true, onclick: () => { state.ratings.push(r); next(); } }, "Next");
+  const ready = () => { done.disabled = r.trust === undefined || r.change === undefined; };
+  const scale = ["Not at all", "Hardly", "Somewhat", "Mostly", "Fully"];
+  show(el("div", { class: "sheet" }, el("p", { class: "soft" }, `Process ${round + 1} of 3 is done`), el("h1", {}, "How was this form?"),
+    field("I would let this process run with my name on it.", radios("trust", scale, undefined, (v) => { r.trust = v; ready(); }, true)),
+    field("I could change this process myself, or tell somebody exactly what to change.", radios("change", scale, undefined, (v) => { r.change = v; ready(); }, true)),
+    done));
+}
+
+function finish() {
+  const forms = ROWS[person - 1].map(([f]) => f);
+  const out = el("button", { onclick: () => {
+    state.finished ??= new Date().toISOString(); save();
+    const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: "application/json" })), download: `answers-${person}.json` });
+    a.click();
+  } }, "Save my answers");
+  show(el("div", { class: "sheet" }, el("h1", {}, "Two last questions"),
+    field("Which form would you want for a process you are responsible for?", radios("best", forms.map((f, i) => `${FORM[f][0]} (${DATA[ROWS[person - 1][i][1]].title.toLowerCase()})`), forms.indexOf(state.best), (v) => { state.best = forms[v]; save(); })),
+    field("Why? What got in your way?", el("textarea", { "aria-label": "Why", oninput: (e) => { state.why = e.target.value; save(); } }, state.why ?? "")),
+    out, el("p", { class: "soft" }, "The file holds your answers, your times and the number you chose. Hand it to the person who invited you.")));
+}
+start();
+</script>
+</body>
+</html>
