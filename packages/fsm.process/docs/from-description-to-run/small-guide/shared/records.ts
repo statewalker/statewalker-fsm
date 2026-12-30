@@ -5,8 +5,21 @@ import { FILES, type Records } from "./rules.ts";
 // biome-ignore lint/suspicious/noExplicitAny: handlers are not typed
 type Any = any;
 const WATCH = ["clock", ...FILES.map((f) => `shared:/${f}.json`)];
+/** What each file held last, read. Every waiting process looks at all files at each change, and most have not changed. */
+const last = new Map<string, { text: string; value: Any }>();
+/** Of the triggers only, which change nothing; a handler reads for itself (`load`). */
 const seen = (d: View): Records =>
-  Object.fromEntries(FILES.map((f) => [f, JSON.parse(d.get(`shared:/${f}.json`) ?? "{}")]));
+  Object.fromEntries(
+    FILES.map((f) => {
+      const text = d.get(`shared:/${f}.json`) ?? "{}";
+      let was = last.get(f);
+      if (was?.text !== text) {
+        was = { text, value: JSON.parse(text) };
+        last.set(f, was);
+      }
+      return [f, was.value];
+    }),
+  );
 /** Which event comes, from the records and the process's own variables. */
 export const when = (
   vars: string[],
