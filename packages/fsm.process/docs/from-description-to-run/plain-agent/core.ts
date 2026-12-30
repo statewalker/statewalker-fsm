@@ -112,7 +112,7 @@ ${
     : ""
 }
 How you work: each time you are woken you see the time and everything that was said so far. Do what is due, then rest by returning:
-- \`messages\`: what to send now, each \`to\` one of the people by their name, with its \`text\`, and \`why\` you send it, for the lead. They read nothing else of yours. The lead of the case looks at each message before it goes out and may change or drop it; you hear of that.
+- \`messages\`: what to send now, each \`to\` one of the people by their name, with its \`text\`, and \`why\` you send it, for the lead: also who said, and when, what you state in it, above all if somebody else said it or you wrote it to somebody else. The people read nothing but your messages. The lead of the case looks at each message before it goes out and may change or drop it; you hear of that.
 - \`withdraw\`: the ids of drafts that still wait for the lead and should not go out any more, because something new came. If one needs other words, withdraw it and write it anew. A draft you leave stays as it is: do not write it twice.
 - \`askLead\`: what you want the lead to settle, or "".
 - \`wakeAt\`: when to wake you even if nobody writes (ISO, UTC), or "" for only when somebody writes.

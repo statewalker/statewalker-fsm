@@ -453,11 +453,11 @@ async function agent() {
       }
       await Promise.all(
         s.drafts.map(async (d) => {
-          const before = talk(k.log, d.to).slice(-4000) || "Nothing yet.";
+          // The lead has the whole page before them: what somebody else said often is what a draft rests on.
           const x = await leadSends(
             d.to,
             d.text,
-            `${d.why}\n\nWhat was said with them before:\n${before}`,
+            `${d.why}\n\nEverything said so far, with everybody:\n${talk(k.log)}`,
           );
           add({ kind: x.do, draft: d.id, text: x.text, why: x.why });
           if (x.do === "send") sent.push({ to: d.to, text: x.text || d.text });

@@ -52,7 +52,7 @@ The counts for the lead and the cost are of the whole play, not only of the part
 
 - During the first pair I raised the money limit of the guide's play only, while it ran. That was unfair. The pair does not count, and the second had one limit, set before and not touched.
 - A play cost $5 to more than $6.44, not the $3 estimated: this process has many people and long prompts. So the money ended after two pairs.
-- Cost: $35.42 in all. Up to step 3 $7.18, with one pilot pair (estimate $3); step 4 $28.22 (limit $30).
+- Cost of the test: $35.42 in all, without the later rehearsal. Up to step 3 $7.18, with one pilot pair (estimate $3); step 4 $28.22 (limit $30).
 
 ## What this does and does not show
 
@@ -65,6 +65,9 @@ The counts for the lead and the cost are of the whole play, not only of the part
 ## What to do next
 
 **Accepted by the owner on 30 December 2026**, points 1, 2 and 4. The plain agent as a tool for a real case: [../../plain-agent](../../plain-agent/README.md).
+
+
+**Rehearsal of that tool**, `security/c2/plays/agent-1`: $8.89 with a limit of $8 (the last batch went over it), so there was no money left for judges within the $9 allowed. Read by the author only. What it showed is in the README of the tool.
 
 1. **Go on with the plain agent**, with the plan, the owner's answers, the whole conversation and a lead who sends every message.
 2. **Keep from the guide** what does not depend on its program: the interview and the plan with its check, which find gaps in a process before it runs; and the lead's page.

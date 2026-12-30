@@ -5,7 +5,9 @@ One agent reads everything that was said, proposes what to write, and says when 
 ## State
 
 - Built, with tests that call no model, and shaken with a stand-in for the model.
-- **Not yet played with a real model in this form.** What did well in the test was its forerunner. Four things differ: the agent gets the whole log each time instead of keeping a conversation; it can withdraw a draft that a new message has overtaken; it is told to look at what somebody wrote last before saying that they did not answer; and the lead sees beside a draft what was said with that person (in the test they sometimes took out true sentences, because they could not see where these came from).
+- **Rehearsed once** with a real model (`security/c2`, 30 December 2026, $8.89): cut off at its money limit just after the announcement, on its right way. By my own reading, not a blind judge's: 9 of 12 facts held, none broken, 3 not reached or not to be seen; no grave mistake of the agent. One untrue message went out at the end, because the acted lead changed a true draft ("the announcement is out") into an untrue one ("the embargo still holds").
+- **The lead was the weak point.** They changed 16 of 86 drafts and several times took out what was true, such as that the distributor had been told already. They saw only what was said with the person the draft was for. Since then the agent has to say where a statement comes from, and the page also shows what others wrote last. **That change is not played yet.**
+- What differs from its forerunner in the test: the agent gets the whole log each time instead of keeping a conversation; it can withdraw a draft that a new message has overtaken; it is told to look at what somebody wrote last before saying that they did not answer; and the lead sees beside a draft what was said with that person (in the test they sometimes took out true sentences, because they could not see where these came from).
 - Not used on a real case.
 
 ## How to use it
