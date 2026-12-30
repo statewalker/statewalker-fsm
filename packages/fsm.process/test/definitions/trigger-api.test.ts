@@ -179,4 +179,9 @@ describe("snapshotPlan: what the engine reads for a trigger's view", () => {
       { keys: ["var:a"], folders: ["file:/inbox"], kinds: ["child"] },
     );
   });
+
+  it("lists all files, or all shared data, as the root folder", () => {
+    // `shared:` is no data key: the run failed with `not a data key: shared:` (#539).
+    expect(snapshotPlan(["shared:/*", "file:/*"]).folders).toEqual(["shared:/", "file:/"]);
+  });
 });

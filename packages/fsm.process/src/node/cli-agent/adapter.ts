@@ -15,6 +15,7 @@ import {
   eventStream,
 } from "../../agents/index.ts";
 import type { AgentUsage } from "../../core/index.ts";
+import { checkSchema } from "../../definitions/index.ts";
 import {
   AGENT_ENV,
   encodeMcpConfig,
@@ -131,6 +132,8 @@ const addUsage = (sum: AgentUsage, more: AgentUsage | undefined) => {
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
+const hasValues = (v: Record<string, unknown> | undefined) => Object.keys(v ?? {}).length > 0;
+
 /** The CLI agent adapter. */
 export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapter {
   const opts: CliAdapterOptions = typeof options === "string" ? { preset: options } : options;
@@ -161,14 +164,25 @@ export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapte
     emit: (event: AgentEvent) => void,
     signal: AbortSignal,
   ): Promise<AgentResult> {
+    // The latest valid submission, else the last one, whose problems the state then reports. One
+    // without values says nothing: it never replaces a valid one with values (statewalker-fsm#540).
     let submitted: Record<string, unknown> | undefined;
+    let valid = false;
     const submit: AgentTool = {
       name: SUBMIT_TOOL,
       description:
         "Gives the step's outputs, an object of the declared schema. Call it once, at the end.",
       inputSchema: call.outputs,
       async run(input) {
-        submitted = structuredClone(input);
+        const problems = checkSchema(call.outputs, input);
+        const kept = valid && (problems.length > 0 || (hasValues(submitted) && !hasValues(input)));
+        if (!kept) submitted = structuredClone(input);
+        if (problems.length) {
+          throw new Error(
+            `the outputs do not match the schema (${problems.join("; ")})${kept ? "; the earlier valid outputs are kept" : ""}`,
+          );
+        }
+        valid = true;
         return "ok";
       },
     };
@@ -251,7 +265,14 @@ export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapte
         );
       }
       await dir.syncBack();
-      const outputs = submitted ?? final.outputs ?? {};
+      // The CLI's own valid output, when it has values, wins over a submission that is invalid or
+      // has none.
+      const finalWins =
+        !(valid && hasValues(submitted)) &&
+        final.outputs !== undefined &&
+        hasValues(final.outputs) &&
+        !checkSchema(call.outputs, final.outputs).length;
+      const outputs = (finalWins ? final.outputs : (submitted ?? final.outputs)) ?? {};
       return {
         outputs: isObject(outputs) ? outputs : {},
         ...(final.summary ? { summary: final.summary } : {}),

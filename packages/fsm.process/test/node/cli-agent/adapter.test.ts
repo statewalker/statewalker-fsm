@@ -10,7 +10,7 @@ import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AgentCall, AgentEvent, AgentTool } from "../../../src/agents/index.ts";
 import { agentAdapterSuite } from "../../../src/conformance/index.ts";
-import type { RunFiles } from "../../../src/core/index.ts";
+import type { JsonSchema, RunFiles } from "../../../src/core/index.ts";
 import { cliAdapter, expandTemplate } from "../../../src/node/cli-agent/adapter.ts";
 
 const FAKE = fileURLToPath(new URL("../../../scripts/fake-agent.mjs", import.meta.url));
@@ -278,6 +278,85 @@ describe("cliAdapter", () => {
       call([{ submit: { answer: "first" } }, { submit: { answer: "ok" } }]),
     );
     expect(events.at(-1)).toEqual({ type: "result", outputs: { answer: "ok" } });
+  });
+
+  describe("several submissions (#540)", () => {
+    const outputs: JsonSchema = {
+      type: "object",
+      properties: { answer: { type: "string" } },
+      required: ["answer"],
+      additionalProperties: false,
+    };
+    // Nothing is required here, so an empty submission is a valid one.
+    const optional: JsonSchema = { type: "object", properties: { answer: { type: "string" } } };
+    const result = async (steps: Record<string, unknown>[], schema = outputs) =>
+      (await run(byStdin(), call(steps, { outputs: schema }))).at(-1);
+
+    it.each([
+      ["empty", {}],
+      ["of a wrong type", { answer: 42 }],
+      ["with an unknown field", { answer: "x", extra: 1 }],
+    ])("keeps a valid one over a later one that is %s, and tells the agent", async (_, later) => {
+      const events = await run(
+        byStdin(),
+        call([{ submit: { answer: "first" } }, { submit: later }], { outputs }),
+      );
+      expect(events.at(-1)).toEqual({ type: "result", outputs: { answer: "first" } });
+      const refused = events.find(
+        (e) => e.type === "tool" && e.name === "submit_outputs" && "error" in e,
+      );
+      expect(refused).toMatchObject({ error: expect.stringMatching(/\$\.answer|\$\.extra/) });
+    });
+
+    it("keeps the latest valid one", async () => {
+      const steps = [
+        { submit: { answer: "first" } },
+        { submit: {} },
+        { submit: { answer: "new" } },
+      ];
+      expect(await result(steps)).toEqual({ type: "result", outputs: { answer: "new" } });
+    });
+
+    it("keeps the last one when none is valid, for the state to report", async () => {
+      const steps = [{ submit: { answer: 1 } }, { submit: { other: "x" } }];
+      expect(await result(steps)).toEqual({ type: "result", outputs: { other: "x" } });
+    });
+
+    it("keeps values over a later empty one, also where nothing is required", async () => {
+      const steps = [{ submit: { answer: "first" } }, { submit: {} }];
+      expect(await result(steps, optional)).toEqual({
+        type: "result",
+        outputs: { answer: "first" },
+      });
+    });
+
+    it("keeps the values of a refused submission over an empty final output", async () => {
+      const adapter = cliAdapter({
+        cmd: [process.execPath, FAKE],
+        stdin: true,
+        parser: () => (line) => (line === "end" ? [{ type: "final", outputs: {} }] : []),
+      });
+      const closed: JsonSchema = { ...optional, additionalProperties: false };
+      const steps = [{ submit: { answer: "x", note: "y" } }, { print: "end" }];
+      const events = await run(adapter, call(steps, { outputs: closed }));
+      expect(events.at(-1)).toEqual({ type: "result", outputs: { answer: "x", note: "y" } });
+    });
+
+    it("takes the CLI's own valid output over an empty submission, not over one with values", async () => {
+      const adapter = cliAdapter({
+        cmd: [process.execPath, FAKE],
+        stdin: true,
+        parser: () => (line) =>
+          line === "end" ? [{ type: "final", outputs: { answer: "at the end" } }] : [],
+      });
+      const last = async (submit: Record<string, unknown>) =>
+        (await run(adapter, call([{ submit }, { print: "end" }], { outputs: optional }))).at(-1);
+      expect(await last({})).toEqual({ type: "result", outputs: { answer: "at the end" } });
+      expect(await last({ answer: "submitted" })).toEqual({
+        type: "result",
+        outputs: { answer: "submitted" },
+      });
+    });
   });
 
   it("fails the call when the agent exits with an error, with its stderr", async () => {
