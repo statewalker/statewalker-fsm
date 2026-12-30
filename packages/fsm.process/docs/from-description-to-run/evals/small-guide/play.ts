@@ -1,9 +1,10 @@
-// play.ts <guide|plain> <case folder> <run>: one case played by one side. Acted people, an acted lead who sees a draft and
+// play.ts <guide|plain|agent> <case folder> <run>: one case played by one side. Acted people, an acted lead who sees a draft and
 // why it was written, a simulated clock; all of that is the same for both sides. The case folder holds case.json
 // ({ start, given, people: [{ who, role, script }], events, facts }), cast.json and opening.json (made by prepare.ts).
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { act, type Case, question, stateOf, talk, turned } from "../../plain-agent/core.ts";
 import { check, read, when, whyText, write } from "../../small-guide/agents.ts";
 import { ask, list, obj, spent, text } from "../../small-guide/ask.ts";
 import { type Json, openGuide } from "../../small-guide/guide.ts";
@@ -419,9 +420,69 @@ Write short and friendly, give times in UTC, and make up nothing.`;
   return over() ? "cut off" : "stopped: it waits for nothing";
 }
 
+/** The plain agent as it is made for a real case (../../plain-agent): the same core, and a lead who sees what its page shows. */
+async function agent() {
+  const people = Object.fromEntries(
+    Object.entries(cast).map(([p, x]) => [p, x.roles.join(", ") || p]),
+  );
+  const k: Case = { source, answers, plan, log: [{ at: now, kind: "start", text: "", people }] };
+  const add = (x: Json) => k.log.push(act(k.log, now, x));
+  let turns = 0; // at one moment
+  while (!over()) {
+    let s = stateOf(k.log);
+    if (s.unseen || (s.wakeAt ?? Number.POSITIVE_INFINITY) <= now) {
+      if (++turns > 6) return "stopped: it does not come to rest";
+      const r = await paid("side", () => ask({ label: label("agent"), ...question(k, now) }));
+      k.log.push(turned(k, r, now));
+      s = stateOf(k.log);
+      const sent: { to: string; text: string }[] = [];
+      for (const q of s.questions) {
+        const a = await paid("lead", () =>
+          ask({
+            label: label("lead"),
+            system: LEAD,
+            schema: obj({ answer: text }),
+            prompt: `It is ${when(now)}. The assistant asks you: ${q.text}\n\nWhat was said so far:\n${talk(k.log).slice(-6000)}\n\nAnswer in one or two sentences.`,
+          }),
+        );
+        note("lead", `asked "${q.text.slice(0, 300)}": ${a.answer}`, {
+          do: "settle",
+          asked: "agent",
+        });
+        add({ kind: "answer", question: q.id, text: a.answer });
+      }
+      await Promise.all(
+        s.drafts.map(async (d) => {
+          const before = talk(k.log, d.to).slice(-4000) || "Nothing yet.";
+          const x = await leadSends(
+            d.to,
+            d.text,
+            `${d.why}\n\nWhat was said with them before:\n${before}`,
+          );
+          add({ kind: x.do, draft: d.id, text: x.text, why: x.why });
+          if (x.do === "send") sent.push({ to: d.to, text: x.text || d.text });
+        }),
+      );
+      await deliver(sent);
+      if (s.ended) {
+        const x = await leadCloses(s.ended.text);
+        if (x.close) return s.ended.text;
+        add({ kind: "keep", text: x.why });
+      }
+      writeFileSync(join(out, "case.json"), `${JSON.stringify(k.log, null, 1)}\n`);
+      continue;
+    }
+    const got = onward(s.wakeAt ?? Number.POSITIVE_INFINITY);
+    if (!got) return "stopped: it waits for nothing";
+    turns = 0;
+    for (const x of got) add({ kind: "from", from: x.from, text: x.text });
+  }
+  return "cut off";
+}
+
 const began = Date.now();
 note("start", c.given);
-const end = await (side === "guide" ? guide() : plain());
+const end = await (side === "guide" ? guide() : side === "agent" ? agent() : plain());
 note("end", end);
 const leads = log.filter((e) => e.kind === "lead");
 const row = {

@@ -57,6 +57,21 @@ export async function answer(o) {
       })),
       dropPlanned: !d(8),
     };
+  if (p.withdraw) {
+    const waits = [...o.prompt.matchAll(/^- draft (\S+),/gm)].map((m) => m[1]);
+    return {
+      messages: Array.from({ length: d(3) }, () => ({
+        to: pick(p.messages.items.properties.to.enum),
+        text: `Text ${++nth}.`,
+        why: "so",
+      })),
+      withdraw: waits.filter(() => !d(3)),
+      askLead: d(8) ? "" : "What now?",
+      wakeAt: d(5) ? new Date(t + (d(50) - 2) * 36e5).toISOString() : "",
+      ended: d(30) ? "" : "It is over.",
+    };
+  }
+  if (p.answer) return { answer: "Go on." };
   if (p.lines) return { lines: Array.from({ length: d(4) }, () => line(o)), why: "so" };
   if (p.close) return { close: !d(3), why: "so" };
   if (p.do)

@@ -62,7 +62,9 @@ The counts for the lead and the cost are of the whole play, not only of the part
 - I had seen the answer key of the process while designing (see the design).
 - The guide was cut off, so nothing is known of its last part.
 
-## What to do next (a proposal)
+## What to do next
+
+**Accepted by the owner on 30 December 2026**, points 1, 2 and 4. The plain agent as a tool for a real case: [../../plain-agent](../../plain-agent/README.md).
 
 1. **Go on with the plain agent**, with the plan, the owner's answers, the whole conversation and a lead who sends every message.
 2. **Keep from the guide** what does not depend on its program: the interview and the plan with its check, which find gaps in a process before it runs; and the lead's page.
