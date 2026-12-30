@@ -203,6 +203,12 @@ The two lost messages of `side3` ("I am going to appeal", the access notice) wou
 
 More forms made the compiler's own runs slower. Its files in memory were made faster to pay for that: over the three party-wall models, 141 runs in the time given against 154 before, and the same number of steps with an event no run sent (39).
 
+## Added after the third run: a rule for those who disagree
+
+In all three runs one "no" sent the matter straight to somebody who decided for both; in `side3` six of the ten grave mistakes came from that step. The interview had answered that a third decides what the two "cannot agree on", and the writer took the first no for that. The guide now says: the no goes back with its reasons to whoever proposed, who changes it or stands by it, for a limited number of rounds; only then does somebody decide for them, found as the source says, who sees both sides; and whoever is told the result hears that they differed. Where the source does not ask for these rounds, they are marked as assumed and put to the owner.
+
+An engine test shows that a model written by hand after the rule does this (`test/formalize3/disagree.test.ts`). **Whether the writer follows the rule is not known: no model call was made.** No check finds a model that ignores it.
+
 ## Money
 
 $39.54 of $40: small trial $1.46, the two runs $21.08, experts $0.29, judges $2.91, plays $9.81, judges of the plays $1.28, evaluator $2.72. Each call is in `costs.tsv`.
