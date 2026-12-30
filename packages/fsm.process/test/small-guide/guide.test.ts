@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planNamed, play } from "./helpers.ts";
+import { type Json, planNamed, play } from "./helpers.ts";
 
 const TALK = { Hanna: ["host"], Gus: ["guest"], Cara: ["caretaker"] };
 const BOAT = {
@@ -272,5 +272,90 @@ describe("the small guide", () => {
     await p.restart();
     expect(p.to("Cara")).toHaveLength(1);
     expect(p.sent).toHaveLength(new Set(p.sent.map((s) => s.to + s.text)).size);
+  });
+});
+
+describe("a case never stands still unseen", () => {
+  const plan = (needs: Json): Json => ({
+    name: "Two days",
+    about: "A day is chosen, and may be chosen again.",
+    roles: [{ id: "chief", says: "Chooses." }],
+    facts: [
+      {
+        id: "free",
+        kind: "yes",
+        says: "The hall is free.",
+        mayBeSaidBy: ["chief"],
+        again: true,
+        tell: [],
+        nobody: "own",
+      },
+      {
+        id: "sooner",
+        kind: "yes",
+        says: "It is to be sooner.",
+        mayBeSaidBy: ["chief"],
+        again: true,
+        tell: [],
+        nobody: "own",
+        moves: { Day: "Choose" },
+      },
+      {
+        id: "day",
+        kind: "date",
+        says: "The day.",
+        mayBeSaidBy: ["chief"],
+        again: true,
+        tell: [],
+        nobody: "own",
+      },
+      {
+        id: "done",
+        kind: "yes",
+        says: "It is done.",
+        mayBeSaidBy: ["chief"],
+        tell: [],
+        nobody: "own",
+      },
+    ],
+    storylines: [
+      {
+        id: "Day",
+        says: "The day",
+        stages: [
+          {
+            id: "Choose",
+            needs,
+            asks: "chief",
+            ask: "Which day?",
+            until: "day",
+            limit: { after: "2d", remind: 1 },
+            rounds: 3,
+          },
+        ],
+      },
+    ],
+    ends: [{ id: "over", says: "It is done.", when: "done" }],
+    rules: [],
+  });
+  it("what a stage builds on still counts after going back", async () => {
+    const p = await play(plan("free"), { Ada: ["chief"] });
+    await p.says("Ada", "The hall is free.", yes("free"));
+    await p.says("Ada", "20 March.", at("2027-03-20"));
+    await p.says("Ada", "Sooner, please.", yes("sooner"));
+    expect(p.to("Ada").at(-1)).toMatch(/Which day/);
+    expect((await p.records()).lines.Day.is).toBe("open");
+  });
+  it("asks the lead when nothing is due and nobody owes anything, once for each time", async () => {
+    const p = await play(plan("free"), { Ada: ["chief"] });
+    await p.says("Ada", "Good morning.", { kind: "unclear", why: "?" });
+    const [q] = await p.desk();
+    await p.act({ do: "settle", desk: q?.id, lines: [] });
+    const [still] = await p.desk();
+    expect(still).toMatchObject({ kind: "stuck", waiting: "Day" });
+    expect(p.g.wake()).toBe(Number.POSITIVE_INFINITY);
+    await p.act({ do: "settle", desk: still?.id, lines: [yes("free", { kind: "fact" })] });
+    expect(p.to("Ada").at(-1)).toMatch(/Which day/);
+    expect(await p.desk()).toEqual([]);
   });
 });

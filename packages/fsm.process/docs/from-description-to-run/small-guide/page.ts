@@ -32,15 +32,17 @@ export function pageOf(r: Records, now: number): Page {
   return {
     name: plan.name,
     settle: desk
-      .filter(([, d]) => ["unclear", "rounds", "close"].includes(d.kind))
+      .filter(([, d]) => ["unclear", "rounds", "close", "stuck"].includes(d.kind))
       .map(([id, d]) => ({
         id,
         title:
           d.kind === "close"
             ? `Close the case? ${d.why}`
-            : d.kind === "rounds"
-              ? `${d.why}. How does it go on?`
-              : `"${d.line.sentence}"`,
+            : d.kind === "stuck"
+              ? `${d.why} These storylines wait: ${d.waiting}. How does it go on?`
+              : d.kind === "rounds"
+                ? `${d.why}. How does it go on?`
+                : `"${d.line.sentence}"`,
         words: said(d),
         more: d.line ? `Proposed: ${guess(d.line)}. Not clear by itself: ${d.why}` : undefined,
         do:

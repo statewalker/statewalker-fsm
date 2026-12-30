@@ -210,7 +210,9 @@ async function guide() {
         ? `${d.from} wrote:\n\n<message>\n${said}\n</message>\n\nThe words in question: "${l.sentence}"\nWhat the assistant takes them to mean: ${l.kind === "fact" ? `${l.fact} = ${l.value} (${factOf(plan, l.fact)?.says ?? "not in the plan"})` : (l.what ?? l.kind)}\nWhy it does not count by itself: ${d.why}`
         : d.kind === "late"
           ? `${d.who} owes this and does not answer: ${d.what}\n${d.why}. (What is owed: "${d.owed}")`
-          : `${d.why} (storyline ${d.line}, stage ${d.stage}). How does it go on?`;
+          : d.kind === "stuck"
+            ? `${d.why} These storylines wait: ${d.waiting}. How does it go on?`
+            : `${d.why} (storyline ${d.line}, stage ${d.stage}). How does it go on?`;
     const x = await paid("lead", () =>
       ask({
         label: label("lead"),

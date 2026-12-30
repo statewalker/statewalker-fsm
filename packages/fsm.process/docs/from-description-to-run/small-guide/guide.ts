@@ -139,10 +139,17 @@ export async function openGuide({
     }
     if (failed.length) throw new Error(failed.splice(0).join("\n"));
     const bad = run.snapshot().filter((i: Json) => i.status === "failed");
-    if (bad.length)
-      throw new Error(
-        `a process failed: ${bad.map((i: Json) => `${i.process} ${JSON.stringify(i.variables)} ${JSON.stringify(i.end ?? "")}`).join("; ")}`,
-      );
+    if (bad.length) {
+      // The engine's own word for it: the facts of the last step.
+      const why: string[] = [];
+      for (const i of bad) {
+        let last: Json;
+        for await (const e of history.entries(name, i.instance) as AsyncIterable<Json>)
+          if (e.facts || e.step?.facts) last = e;
+        why.push(`${i.process}: ${JSON.stringify(last?.facts ?? last?.step?.facts ?? "")}`);
+      }
+      throw new Error(`a process failed: ${why.join("; ")}`);
+    }
   }
   await rest();
   return {
@@ -163,7 +170,11 @@ export async function openGuide({
       await rest();
     },
     /** When something is due next, if nobody writes. */
-    wake: () => clock.alarm ?? Number.POSITIVE_INFINITY,
+    wake: () =>
+      // The ear of the case has a limit of ten years; that is nothing that is due.
+      (clock.alarm ?? Number.POSITIVE_INFINITY) > now() + 5 * 365 * 864e5
+        ? Number.POSITIVE_INFINITY
+        : (clock.alarm as number),
     closed: () => run.snapshot().find((i: Json) => i.instance === "root")?.status === "completed",
     dump: () =>
       run

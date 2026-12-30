@@ -23,7 +23,7 @@ const CASTS: Json = {
 /** Few by default, for the time a test may take; SEEDS=1,40 STEPS=25,25 looks further. */
 const STEPS = (process.env.STEPS ?? "12,5").split(",").map(Number) as [number, number];
 // Two plans an agent wrote, from an onboarding checklist and an incident runbook.
-const MADE = ["onboarding", "incident"];
+const MADE = ["onboarding", "incident", "security"];
 const planOf = (name: string): Json => {
   if (!MADE.includes(name)) return planNamed(name);
   const at = `../../docs/from-description-to-run/evals/small-guide/${name}/plan.json`;
@@ -92,6 +92,11 @@ async function anything(name: string, seed: number) {
     expect(Object.values<Json>(now.inbox).every((e) => e.settled)).toBe(true);
     if (p.g.closed()) break;
     for (const who of Object.keys(cast)) expect(toTell(now, who)).toEqual([]);
+    // with nothing due the lead has a question, or was the last to speak
+    if (p.g.wake() === Number.POSITIVE_INFINITY) {
+      const last = now.inbox[Math.max(...Object.keys(now.inbox).map(Number))];
+      expect((await p.desk()).length > 0 || ["lead", "start"].includes(last.kind)).toBe(true);
+    }
     // it never waits for nothing: something is due, or the lead has a question, or a stage waits for a fact of the plan
     for (const id of Object.keys(now.owed).filter((x) => isOwed(now, x)))
       expect(

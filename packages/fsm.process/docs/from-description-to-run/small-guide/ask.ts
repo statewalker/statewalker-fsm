@@ -32,7 +32,10 @@ type Ask = {
   cwd?: string;
   tools?: string;
 };
+/** With FAKE=<a module> its `answer` stands in for the model: a play for nothing, to try the program. */
+const stand = process.env.FAKE ? await import(process.env.FAKE) : undefined;
 export async function ask(o: Ask): Promise<Json> {
+  if (stand) return stand.answer(o);
   for (let n = 1; ; n++)
     try {
       return await once(o);

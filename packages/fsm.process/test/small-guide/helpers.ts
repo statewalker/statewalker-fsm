@@ -32,6 +32,8 @@ export async function play(
     files,
     now: () => now,
     act: async (op: string, input: Json, r: Json): Promise<Json> => {
+      if (process.env.SLOW)
+        await new Promise((ok) => setTimeout(ok, Math.random() * Number(process.env.SLOW)));
       if (op === "read") return { lines: readings.shift() ?? [] };
       const d = r.drafts[input.draft];
       const items = d.items.map((i: string) => r.post[i]);

@@ -22,7 +22,7 @@ export const Ready = when(
       const s = stage(r, v);
       return (
         s?.asks &&
-        holds(s.needs, r, reached, r.lines[v.line].since) &&
+        holds(s.needs, r, reached) &&
         holds(s.until, r, reached, r.lines[v.line].since) &&
         next(r, v, reached)
       );
@@ -30,7 +30,8 @@ export const Ready = when(
   ],
   [
     "begun",
-    (r, v, reached) => stage(r, v) && holds(stage(r, v).needs, r, reached, r.lines[v.line].since),
+    // What a stage builds on counts whenever it was said, also after going back; only its own answers are asked anew.
+    (r, v, reached) => stage(r, v) && holds(stage(r, v).needs, r, reached),
   ],
 );
 export const Open = when(

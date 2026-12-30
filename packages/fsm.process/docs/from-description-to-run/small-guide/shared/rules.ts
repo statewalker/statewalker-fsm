@@ -375,6 +375,37 @@ export function endOf(r: Records, reached: (t: number) => boolean): string | und
   if (!end) return;
   if (Object.keys(r.cast).some((p) => toTell(r, p).length)) return;
   if (Object.keys(r.owed).some((o) => isOwed(r, o))) return;
-  if (Object.values(r.desk).some((d) => !d.closed && !d.quiet && d.kind !== "close")) return;
+  if (Object.values(r.desk).some((d) => !d.closed && !d.quiet && !CASE.includes(d.kind))) return;
   return end.id;
+}
+/** The questions about the case as a whole. */
+export const CASE = ["close", "stuck"];
+/** Nothing more will happen by itself: nobody owes anything, nothing is unsaid or open, no time is waited for, and it is no
+ *  end. Gives the storylines that wait. The lead has to hear of it: a case must never stand still unseen. */
+export function stuck(r: Records, reached: (t: number) => boolean): string[] | undefined {
+  const plan = planOf(r);
+  if (!plan || !allRead(r) || !Object.values(r.inbox).some((e) => e.kind !== "start")) return;
+  if (Object.keys(r.cast).some((p) => toTell(r, p).length)) return;
+  if (Object.keys(r.owed).some((o) => isOwed(r, o))) return;
+  if (Object.values(r.drafts).some((d) => !d.is)) return;
+  if (Object.values(r.desk).some((d) => !d.closed && !d.quiet && !CASE.includes(d.kind))) return;
+  let later = false;
+  const see = (t: number) => {
+    const now = reached(t);
+    if (!now) later = true;
+    return now;
+  };
+  const waiting: string[] = [];
+  for (const { id } of plan.storylines) {
+    const l = r.lines[id];
+    if (!l) return; // it has not begun yet
+    if (l.is === "over") continue;
+    const s = stageOf(plan, id, l.stage);
+    if (!s || l.is === "open") {
+      if (!s || stageDone(r, id, see)) return; // it is just going on
+    } else if (holds(s.needs, r, see)) return;
+    waiting.push(id);
+  }
+  for (const end of plan.ends) if (holds(end.when, r, see)) return;
+  return later ? undefined : waiting;
 }
