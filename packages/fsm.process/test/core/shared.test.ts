@@ -221,3 +221,42 @@ describe("shared data", () => {
     }
   });
 });
+
+describe("a trigger that watches a whole root (#539)", () => {
+  it.each([
+    ["shared:/", "all.txt"],
+    ["file:/", "own.txt"],
+  ])("lists %s, and sees a file written there", async (root, name) => {
+    const files = library(
+      [
+        { key: "Write", events: { done: "Done." }, outputs: { files: [{ path: "own.txt" }] } },
+        { key: "Check", events: { found: "It is there." } },
+      ],
+      [
+        ["", "*", "Write"],
+        ["Write", "done", "Check"],
+        ["Check", "found", ""],
+      ],
+      {
+        "handlers/actions/write.ts": [
+          `export async function Write(ctx: any) {`,
+          `  await ctx.files.write("own.txt", "one");`,
+          `  await ctx.shared.write("all.txt", "one");`,
+          `}`,
+          ``,
+        ].join("\n"),
+        "triggers/write.ts": `export const Write = { watch: [], observe: () => "done" };\n`,
+        "triggers/check.ts": [
+          `export const Check = {`,
+          `  watch: ["${root}*"],`,
+          `  observe: (d: any) => (d.list("${root}").some((e: any) => e.name === "${name}") ? "found" : undefined),`,
+          `};`,
+          ``,
+        ].join("\n"),
+      },
+    );
+    const setup = await engineFor(files);
+    const run = await setup.engine.start({ process: setup.hash, actor: user });
+    expect((await run.finished).event).toBe("found");
+  });
+});

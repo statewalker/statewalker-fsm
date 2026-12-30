@@ -159,8 +159,11 @@ export function snapshotPlan(watch: readonly DataKey[]): {
   for (const w of watch) {
     if (w === "clock" || w.startsWith("state:")) continue;
     if (w.endsWith(":*")) kinds.push(w.slice(0, -2));
-    else if (w.endsWith("/*")) folders.push(w.slice(0, -2));
-    else keys.push(w);
+    else if (w.endsWith("/*")) {
+      // The root's folder is `file:/`, not `file:`, which is no key (statewalker-fsm#539).
+      const folder = w.slice(0, -2);
+      folders.push(folder.endsWith(":") ? `${folder}/` : folder);
+    } else keys.push(w);
   }
   return { keys, folders, kinds };
 }
