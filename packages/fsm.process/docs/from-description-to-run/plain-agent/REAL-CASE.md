@@ -18,6 +18,8 @@ It fits if all of this is true:
 
 Good examples: welcoming a new colleague, a talk by a guest, a small event, an order that needs two approvals, planning a workshop.
 
+**Chosen: welcoming a new colleague.** The draft of the text, the consent and the commands are in [welcome/START.md](welcome/START.md).
+
 ## 2. Choose the lead
 
 They know the process and are leading this case anyway. They need about 5 minutes more for each message, and a computer with this repository and a signed-in Claude Code. The case stays on that computer, apart from what goes to the model's provider.
@@ -90,7 +92,8 @@ One case can show that the agent is not good enough. It can not show that it is 
 
 ## What is still needed
 
-- [ ] The process, and its text
+- [x] The process: welcoming a new colleague
+- [ ] Its text, corrected by the lead
 - [ ] The lead
 - [ ] The consent of everybody in it
 - [ ] The day on which the folder is deleted
