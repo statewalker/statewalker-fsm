@@ -1821,8 +1821,10 @@ const agents = createAgents({
 - **Tools over MCP**: for the length of the call, the call's tools and `submit_outputs` are served
   as the MCP server `fsm` (Streamable HTTP on 127.0.0.1, JSON responses, a bearer token). The
   agent gets `FSM_MCP_URL`, `FSM_MCP_TOKEN` and `FSM_AGENT_DIR` in its environment.
-- **The outputs** are the last `submit_outputs` call's input, else the CLI's own structured output
-  (the preset parser's), else `{}`.
+- **The outputs** are the latest `submit_outputs` call's input that matches the declared outputs. A
+  later call that is invalid or empty does not replace it, and the agent is told why a call was
+  refused. Without a valid call that has values: the CLI's own structured output (the preset
+  parser's) when valid, else the last call's input, else the CLI's output, else `{}`.
 - **Events**: stdout lines through the preset's parser (each line is text by default); the
   served tool calls are reported by the adapter.
 - **Ending**: a non-zero exit fails the call with the tail of stderr. The call's signal kills the
