@@ -12,6 +12,12 @@ export type Case = {
   source: string;
   answers: { question: string; answer: string }[];
   plan?: Json;
+  /** The lead leads the case as always and writes to people themselves; what the agent proposes is only compared. */
+  alongside?: boolean;
+  /** The most the agent may cost, in dollars. */
+  limit?: number;
+  /** The day on which the folder is to be deleted. */
+  deleteBy?: string;
   log: Entry[];
 };
 export type Turn = {
@@ -51,7 +57,8 @@ export function stateOf(log: Entry[]): State {
       if (e.askLead) s.questions.push({ id: `${n}.q`, at: e.at, text: e.askLead });
       if (e.ended) s.ended = { id: `${n}.end`, at: e.at, text: e.ended };
     }
-    if (e.kind === "send" || e.kind === "drop") s.drafts = s.drafts.filter((d) => d.id !== e.draft);
+    if (["send", "drop", "mark"].includes(e.kind))
+      s.drafts = s.drafts.filter((d) => d.id !== e.draft);
     if (e.kind === "answer") s.questions = s.questions.filter((q) => q.id !== e.question);
     // Something new: whether it is over is to be judged again.
     if (e.kind === "from" || e.kind === "keep") s.ended = undefined;
@@ -76,6 +83,8 @@ export function talk(log: Entry[], person?: string): string {
         ];
       if (person) return [];
       if (e.kind === "start" && e.text) return [`${at} The case begins: ${e.text}`];
+      if (e.kind === "mark")
+        return [`${at} You proposed to ${e.to}, which was NOT sent: ${e.text}`];
       if (e.kind === "joined") return [`${at} Now takes part: ${roles(e.people)}`];
       if (e.kind === "drop")
         return [
@@ -112,7 +121,11 @@ ${
     : ""
 }
 How you work: each time you are woken you see the time and everything that was said so far. Do what is due, then rest by returning:
-- \`messages\`: what to send now, each \`to\` one of the people by their name, with its \`text\`, and \`why\` you send it, for the lead: also who said, and when, what you state in it, above all if somebody else said it or you wrote it to somebody else. The people read nothing but your messages. The lead of the case looks at each message before it goes out and may change or drop it; you hear of that.
+- \`messages\`: what to send now, each \`to\` one of the people by their name, with its \`text\`, and \`why\` you send it, for the lead: also who said, and when, what you state in it, above all if somebody else said it or you wrote it to somebody else. The people read nothing but your messages. ${
+    c.alongside
+      ? 'This time they are proposals only: the lead leads the case and writes to people themselves, and compares what you would have written. None of your messages goes out. What was really sent stands in the log as "To …"; go by that, and propose what is still to be said after it.'
+      : "The lead of the case looks at each message before it goes out and may change or drop it; you hear of that."
+  }
 - \`withdraw\`: the ids of drafts that still wait for the lead and should not go out any more, because something new came. If one needs other words, withdraw it and write it anew. A draft you leave stays as it is: do not write it twice.
 - \`askLead\`: what you want the lead to settle, or "".
 - \`wakeAt\`: when to wake you even if nobody writes (ISO, UTC), or "" for only when somebody writes.
@@ -165,6 +178,30 @@ export function turned(c: Case, r: Turn, now: number, usd = 0): Entry {
   };
 }
 
+export const VERDICTS = ["same", "better", "worse", "grave"];
+/** What a case run alongside has shown so far. */
+export function tally(c: Case) {
+  const of = (kind: string) => c.log.filter((e) => e.kind === kind);
+  const turns = of("turn");
+  const marks = of("mark");
+  const count = (v: string) => marks.filter((m) => m.verdict === v).length;
+  return {
+    proposals: turns.reduce((n, t) => n + t.messages.length, 0),
+    ...Object.fromEntries(VERDICTS.map((v) => [v, count(v)])),
+    overtaken: turns.reduce((n, t) => n + t.withdraw.length, 0),
+    unmarked: stateOf(c.log).drafts.length,
+    missed: of("missed").length,
+    questions: turns.filter((t) => t.askLead).length,
+    looks: turns.length,
+    usd: usdOf(c),
+    grave: marks.filter((m) => m.verdict === "grave"),
+    worse: marks.filter((m) => m.verdict === "worse"),
+    missing: of("missed"),
+  } as Json;
+}
+export const usdOf = (c: Case) =>
+  Math.round(c.log.reduce((n, e) => n + (e.usd ?? 0), 0) * 100) / 100;
+
 /** The lead's acts, checked against the case as it is. */
 export function act(log: Entry[], now: number, x: Json): Entry {
   const s = stateOf(log);
@@ -187,13 +224,32 @@ export function act(log: Entry[], now: number, x: Json): Entry {
       ...(x.why ? { why: x.why } : {}),
     };
   }
+  if (x.kind === "mark") {
+    const d = find(s.drafts, x.draft, "proposal");
+    if (!VERDICTS.includes(x.verdict)) throw new Error(`say how it was: ${VERDICTS.join(", ")}`);
+    if (x.verdict !== "same" && !x.note?.trim()) throw new Error("say in a few words why");
+    return {
+      at: now,
+      kind: "mark",
+      draft: d.id,
+      to: d.to,
+      text: d.text,
+      verdict: x.verdict,
+      note: x.note,
+    };
+  }
+  if (x.kind === "wrote") {
+    if (!(x.to in s.people)) throw new Error(`${x.to} does not take part yet; join them first`);
+    if (!x.text?.trim()) throw new Error("no words given");
+    return { at: now, kind: "send", to: x.to, text: x.text };
+  }
   if (x.kind === "answer") {
     const q = find(s.questions, x.question, "question");
     return { at: now, kind: "answer", question: q.id, asked: q.text, text: x.text };
   }
   if (x.kind === "from" && !(x.from in s.people))
     throw new Error(`${x.from} does not take part yet; join them first`);
-  if ((x.kind === "from" || x.kind === "tell") && !x.text?.trim())
+  if (["from", "tell", "missed"].includes(x.kind) && !x.text?.trim())
     throw new Error("no words given");
   return { at: now, ...x };
 }

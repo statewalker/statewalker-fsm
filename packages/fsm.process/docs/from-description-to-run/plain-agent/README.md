@@ -27,11 +27,7 @@ node ../small-guide/run.mjs case.ts ~/case show              when "come back" sa
 
 ## Before a real case
 
-- A small one, where a mistake can be put right, and a lead who knows the process and reads every draft.
-- Everybody in it knows that an agent reads what they write, and agrees. Their words go to the model's provider.
-- Where the folder lies, who can read it, and on which day it is deleted.
-- First alongside: the lead goes on as always, and only compares what the agent proposes. Write down what it got wrong, and whether it was grave.
-- **Stop** if it proposes one thing that would have been a grave mistake and that the lead only noticed by luck.
+Read [REAL-CASE.md](REAL-CASE.md): which case fits, what everybody has to be asked, how the lead compares, and the rule for going on or stopping. The first one runs **alongside** (`new … alongside`): the lead writes everything themselves, and the agent's proposals are only compared.
 
 ## Files
 

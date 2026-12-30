@@ -7,9 +7,14 @@ import {
   question,
   stateOf,
   talk,
+  tally,
   turned,
 } from "../../docs/from-description-to-run/plain-agent/core.ts";
-import { pageHtml, pageText } from "../../docs/from-description-to-run/plain-agent/page.ts";
+import {
+  pageHtml,
+  pageText,
+  reportText,
+} from "../../docs/from-description-to-run/plain-agent/page.ts";
 
 const T = Date.parse("2027-03-01T09:00:00Z");
 const H = 36e5;
@@ -62,6 +67,35 @@ describe("a case with the plain agent", () => {
     c.log.push(act(c.log, T, { kind: "close" }));
     expect(isDue(stateOf(c.log), T + 1e9)).toBe(false);
     expect(() => act(c.log, T, { kind: "tell", text: "x" })).toThrow(/closed/);
+  });
+  it("alongside: nothing of the agent's goes out; what the lead wrote does, and each proposal is judged", () => {
+    const c: Case = { ...begin(), alongside: true };
+    expect(question(c, T).system).toMatch(/None of your messages goes out/);
+    expect(question(begin(), T).system).not.toMatch(/None of your messages goes out/);
+    c.log.push(turned(c, { ...rest, messages: [to("Ada", "one"), to("Bo", "two")] }, T, 0.05));
+    const [a, b] = stateOf(c.log).drafts;
+    const mark = (x: object) => act(c.log, T, { kind: "mark", ...x });
+    expect(() => mark({ draft: a?.id, verdict: "fine" })).toThrow(/say how/);
+    expect(() => mark({ draft: a?.id, verdict: "grave" })).toThrow(/why/);
+    c.log.push(mark({ draft: a?.id, verdict: "same" }));
+    c.log.push(mark({ draft: b?.id, verdict: "grave", note: "Bo must not know" }));
+    c.log.push(act(c.log, T, { kind: "wrote", to: "Ada", text: "Which day?" }));
+    c.log.push(act(c.log, T, { kind: "missed", text: "tell the caretaker" }));
+    expect(talk(c.log)).toMatch(/You proposed to Bo, which was NOT sent: two/);
+    // the agent is not told how it was judged, and only what went out was said with somebody
+    expect(talk(c.log)).not.toMatch(/must not know|caretaker/);
+    expect(talk(c.log, "Bo")).toBe("");
+    expect(talk(c.log, "Ada")).toMatch(/Which day/);
+    expect(isDue(stateOf(c.log), T)).toBe(false);
+    expect(tally(c)).toMatchObject({
+      proposals: 2,
+      same: 1,
+      better: 0,
+      missed: 1,
+      unmarked: 0,
+      usd: 0.05,
+    });
+    expect(reportText(c)).toMatch(/GRAVE\n- to Bo: two\n {2}why: Bo must not know/);
   });
   it("the lead sees beside a draft what was said with that person, and no markup of theirs", () => {
     const c = begin();

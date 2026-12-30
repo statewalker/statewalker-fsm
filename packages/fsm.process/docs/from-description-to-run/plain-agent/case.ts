@@ -3,8 +3,8 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ask, spent } from "../small-guide/ask.ts";
-import { act, type Case, type Entry, isDue, question, stateOf, turned } from "./core.ts";
-import { pageHtml, pageText } from "./page.ts";
+import { act, type Case, type Entry, isDue, question, stateOf, turned, usdOf } from "./core.ts";
+import { pageHtml, pageText, reportText } from "./page.ts";
 
 const HELP = `node ../small-guide/run.mjs case.ts <case folder> <command>
   new <process folder> "<how it begins>" "<Name>=<what they are>" …
@@ -14,9 +14,15 @@ const HELP = `node ../small-guide/run.mjs case.ts <case folder> <command>
   send <draft> ["<your text>"] ["why:<words>"]   you sent it, as it stands or in your words
   drop <draft> ["<why>"]            it is not sent
   answer <question> "<words>"       your answer to the agent
+  wrote "<Name>" "<your words>"     you wrote to somebody by yourself
   tell "<words>"                    something the agent should know
   close, keep "<why>"               the case is over, or it is not
   show                              what is to do; the agent looks at the case if its time has come
+Alongside a case that you lead as always (new … alongside): nothing of the agent's goes out.
+  mark <proposal> same|better|worse|grave ["<why>"]   how it was, next to what you did
+  missed "<what>"                   you had to do something, and the agent had not proposed it
+  report                            what it has shown so far
+Also for new: limit:<dollars> (5 if not given), delete:<date on which this folder is deleted>.
 Each command also writes page.html. The folder holds everything that was said: keep it private.`;
 
 const [dir = "help", command = "show", ...args] = process.argv.slice(2);
@@ -57,6 +63,21 @@ function entry(log: Entry[]): Entry | undefined {
       return act(log, now(), { kind: "drop", draft: id, why: why ?? words });
     case "answer":
       return act(log, now(), { kind: "answer", question: id, text: words });
+    case "wrote":
+      return act(log, now(), {
+        kind: "wrote",
+        to: id,
+        text: words === "-" ? readFileSync(0, "utf8") : words,
+      });
+    case "mark":
+      return act(log, now(), {
+        kind: "mark",
+        draft: id,
+        verdict: rest[0],
+        note: rest.slice(1).join(" "),
+      });
+    case "missed":
+      return act(log, now(), { kind: "missed", text: args.join(" ") });
     case "tell":
       return act(log, now(), { kind: "tell", text: args.join(" ") });
     case "close":
@@ -64,6 +85,7 @@ function entry(log: Entry[]): Entry | undefined {
     case "keep":
       return act(log, now(), { kind: "keep", text: args.join(" ") });
     case "show":
+    case "report":
       return;
     default:
       throw new Error(HELP);
@@ -73,7 +95,14 @@ function entry(log: Entry[]): Entry | undefined {
 try {
   if (command === "new") {
     if (existsSync(file("log.json"))) throw new Error("there is a case in this folder already");
-    const [from, begins, ...people] = args as [string, string, ...string[]];
+    const [from, begins, ...more] = args as [string, string, ...string[]];
+    const option = (name: string) =>
+      more.find((x) => x.startsWith(`${name}:`))?.slice(name.length + 1);
+    const people = more.filter((x) => x !== "alongside" && !/^(limit|delete):/.test(x));
+    const limit = Number(option("limit") ?? 5);
+    if (!(limit > 0)) throw new Error("limit: how many dollars?");
+    const deleteBy = option("delete");
+    if (deleteBy && Number.isNaN(Date.parse(deleteBy))) throw new Error("delete: which date?");
     if (!from || !begins) throw new Error(HELP);
     const start = { at: now(), kind: "start", text: begins, people: named(people) };
     // The case keeps the process as it was when it began.
@@ -81,6 +110,9 @@ try {
       source: read(join(resolve(from), "source.md")),
       answers: optional(join(resolve(from), "answers.json")) ?? [],
       plan: optional(join(resolve(from), "plan.json")),
+      alongside: more.includes("alongside"),
+      limit,
+      deleteBy,
     };
     mkdirSync(home, { recursive: true });
     writeFileSync(file("process.json"), JSON.stringify(process_, null, 1));
@@ -90,13 +122,27 @@ try {
     ...JSON.parse(read(file("process.json"))),
     log: JSON.parse(read(file("log.json"))),
   };
+  if (command === "report") {
+    console.log(reportText(c));
+    process.exit(0);
+  }
+  if (c.alongside && command === "send")
+    throw new Error(
+      'nothing of the agent goes out in this case: say what you wrote with "wrote", then "mark" the proposal',
+    );
+  if (!c.alongside && command === "mark")
+    throw new Error('"mark" is for a case that runs alongside; here: send or drop');
   const e = command === "new" ? undefined : entry(c.log);
   // Written down before the agent is asked: if that fails, nothing said is lost, and `show` asks again.
   if (e) {
     c.log.push(e);
     save(c.log);
   }
-  if (isDue(stateOf(c.log), now())) {
+  const paid = usdOf(c);
+  const stop = c.limit !== undefined && paid >= c.limit;
+  if (isDue(stateOf(c.log), now()) && stop)
+    console.log(`The agent is not asked any more: it has cost $${paid} of $${c.limit}.\n`);
+  else if (isDue(stateOf(c.log), now())) {
     const q = question(c, now());
     const r = await ask({ label: "case", ...q });
     c.log.push(turned(c, r, now(), spent.usd));
