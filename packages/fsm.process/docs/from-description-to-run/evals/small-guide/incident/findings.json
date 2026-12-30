@@ -1,0 +1,26 @@
+[
+  {
+    "what": "The service goes down again, or the confirmation is taken back, after Handling is over and while the postmortem of a SEV1 or SEV2 is being drafted. commanderSays and engineerSays can be said again, but 'notBack' moves nothing once Handling is over: the engineer is not asked to mitigate again and the assistant goes on drafting. If the engineer says it in a SEV1, commanderSays is still 'back' and the case closes as resolved with the service down. If the commander says it and engineerSays was never 'back', no end holds and the case hangs. The owner said an incident is not resolved until the service is confirmed back.",
+    "mend": "Add a fact downAgain (text, unasked, again, said by engineer or commander: 'The service is down again after it was confirmed back'), tell engineer, commander and assistant, moves Handling: Mitigate and Postmortem: Draft. Draft then waits again for Handling to be over, and confirmation is asked anew. Let 'resolved' for SEV1 and SEV2 also need Postmortem to be over."
+  },
+  {
+    "what": "The severity is corrected to SEV1 while ConfirmEngineer is running (the engineer sees that the outage is bigger than thought). Nothing moves: the engineer's own 'back' ends Handling, and Draft and 'resolved' accept it. A SEV1 closes without the incident commander, who is neither asked nor told of the severity. The other way round, if a SEV1 is lowered to SEV2 or SEV3 during ConfirmCommander, the engineer's 'back' does not end the stage and the incident waits for a commander who is no longer needed.",
+    "mend": "ConfirmEngineer: add {is: [severity, SEV1]} to `until`, and make it the first entry of `to`, leading to ConfirmCommander. ConfirmCommander: add 'severity is SEV2 or SEV3' to `until`, with `to` ConfirmEngineer. In the needs of Draft and in 'resolved', replace 'commanderSays back or engineerSays back' by '(SEV1 and commanderSays back) or (SEV2 or SEV3, and engineerSays back)'."
+  },
+  {
+    "what": "The assistant fails at the second or third diagnosis. In DecideAlone the severity of the rejected diagnosis is still settled, so 'mitigates and severity' holds as soon as the engineer says 'I mitigate', even if they name no severity. The owner wants the engineer to set it in this case. A wrong old severity then decides whether the commander is asked and whether there is a postmortem. In the same way, DiagnoseSecond and DiagnoseThird end without a new severity, so the rejected one silently stays.",
+    "mend": "Add a choice fact severityByEngineer (SEV1, SEV2, SEV3; said by engineer only) and let DecideAlone last until '(mitigates and severityByEngineer) or falseAlarm'. Use it in place of severity in the later conditions wherever it is settled. For DiagnoseSecond and DiagnoseThird, add a rule that a new diagnosis without a stated severity is not complete, and the assistant is asked for it."
+  },
+  {
+    "what": "After a first 'not back' in a SEV1, the engineer is mitigating again. The commander sees the service recover and says 'it is back' before the engineer has recorded anything. commanderSays 'back' moves Handling to over from wherever it is, so the request to the engineer is dropped and what they did is never recorded. The postmortem is drafted without the notes of the mitigation that worked. The same move lets a commander's remark close a SEV2 or SEV3 without the engineer's own confirmation.",
+    "mend": "Remove the move 'Handling: over if back' from commanderSays. Let ConfirmEngineer last until 'engineerSays or (severity is SEV1 and commanderSays is back)', so that it is passed over after the commander's yes and the storyline ends there. Handling then ends only after Mitigate has its record."
+  },
+  {
+    "what": "The engineer finds out late, during ConfirmCommander of a SEV1, that it was a false alarm. Handling ends and the incident closes, but falseAlarm is told only to the on-call engineer. The commander, who was just asked to check whether the service is back, never hears that the incident is closed and goes on checking. The assistant is not told either if it is still working on a diagnosis.",
+    "mend": "Add commander and assistant to the `tell` of falseAlarm. If the commander should not be troubled with incidents they never heard of, add a rule that the commander is told only if they had already been asked."
+  },
+  {
+    "what": "The backup (or the on-call engineer) acknowledges just after the backup's 15 minutes are over, while the escalation is still waiting to be sent. ackBackup and lateAck move Paging to over from the stage Escalate too, so the engineering manager is never told, and Handling starts as if the acknowledgement had been in time. If the manager has been told but the case is not yet closed, Diagnose starts although the manager was told that the runbook stops and nobody is working on it, and the end 'escalated' no longer holds. By the text the incident is escalated at that point and the runbook stops.",
+    "mend": "Let ackBackup and lateAck count only until the backup's time is up. Add a fact ackTooLate (yes, unasked, said by oncall or backup: 'acknowledges after the incident was escalated'), tell manager, without moves and not in the needs of Diagnose. The manager then knows who is available and decides, and the end 'escalated' stays true."
+  }
+]

@@ -25,7 +25,7 @@ describe("the small guide", () => {
     await p.says("Cara", "The room is booked.", yes("roomBooked"));
     // told to host and guest, by the plan
     expect(p.to("Gus").at(-1)).toMatch(/room is booked/);
-    await p.until("2027-03-21T09:00:00Z");
+    await p.until("2027-03-21T09:10:00Z");
     expect(p.to("Hanna").at(-1)).toMatch(/Did the talk take place/);
     await p.says("Hanna", "It was given.", yes("held"));
     expect(p.to("Gus").at(-1)).toMatch(/Thanks/);
@@ -154,18 +154,18 @@ describe("the small guide", () => {
     await p.says("Bea", "I agree.", yes("agrees"));
     await p.says("Kim", "The launch is on 15 May now.", { fact: "launch", value: "2027-05-15" });
     expect(p.to("Rowers").at(-1)).toMatch(/2027-05-15/);
-    await p.until("2027-05-07T00:00:00Z");
+    await p.until("2027-05-08T08:00:00Z");
     expect(p.to("Yard").some((t) => /reminder/.test(t))).toBe(false);
-    await p.until("2027-05-08T00:10:00Z");
+    await p.until("2027-05-08T09:10:00Z");
     expect(p.to("Yard").at(-1)).toMatch(/reminder/);
     await p.says("Yard", "Done.", yes("repaired"));
     await p.says("Kim", "It leaks.", { fact: "checked", value: "notGood" });
     expect(p.to("Yard").at(-1)).toMatch(/notGood[\s\S]*Please repair/);
     await p.says("Yard", "Done now.", yes("repaired"));
     await p.says("Kim", "Good.", { fact: "checked", value: "good" });
-    await p.until("2027-05-13T23:00:00Z");
+    await p.until("2027-05-14T08:00:00Z");
     expect(p.to("Rowers").some((t) => /tomorrow/.test(t))).toBe(false);
-    await p.until("2027-05-14T01:00:00Z");
+    await p.until("2027-05-14T09:10:00Z");
     expect(p.to("Rowers").at(-1)).toMatch(/tomorrow/);
     expect((await p.desk())[0]).toMatchObject({ kind: "close", end: "afloat" });
   });
@@ -197,6 +197,24 @@ describe("the small guide", () => {
     expect(p.to("Gus").at(-1)).toMatch(/Can you come/);
     await p.says("Gus", "Yes.", yes("comes"));
     expect(p.to("Cara").at(-1)).toMatch(/Please book/);
+  });
+
+  it("the same thing in other words is no news, a new word is", async () => {
+    const p = await boat();
+    await p.says("Finn", "A hole in the bow.", { fact: "damage", value: "a hole in the bow" });
+    const told = p.to("Rowers").length;
+    await p.says("Finn", "As I said, there is a hole.", {
+      fact: "damage",
+      value: "there is a hole",
+      repeat: true,
+    });
+    expect(p.to("Rowers")).toHaveLength(told);
+    expect(await p.desk()).toEqual([]);
+    await p.says("Finn", "And the rudder is gone.", {
+      fact: "damage",
+      value: "the rudder is gone",
+    });
+    expect((await p.desk())[0]?.why).toMatch(/settled before/);
   });
 
   it("a promise is remembered, and its day is the limit", async () => {

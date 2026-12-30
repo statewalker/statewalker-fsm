@@ -1,6 +1,8 @@
 // Cases nobody wrote: people say anything at any time, the lead decides anything, the program stops now and then.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  dueAt,
   holds,
   isOwed,
   toTell,
@@ -18,6 +20,15 @@ const CASTS: Json = {
     Rowers: ["rowers"],
   },
 };
+/** Few by default, for the time a test may take; SEEDS=1,40 STEPS=25,25 looks further. */
+const STEPS = (process.env.STEPS ?? "12,5").split(",").map(Number) as [number, number];
+// Two plans an agent wrote, from an onboarding checklist and an incident runbook.
+const MADE = ["onboarding", "incident"];
+const planOf = (name: string): Json => {
+  if (!MADE.includes(name)) return planNamed(name);
+  const at = `../../docs/from-description-to-run/evals/small-guide/${name}/plan.json`;
+  return JSON.parse(readFileSync(new URL(at, import.meta.url), "utf8"));
+};
 const dice = (seed: number) => {
   let s = seed;
   return (n: number) => {
@@ -27,8 +38,9 @@ const dice = (seed: number) => {
 };
 async function anything(name: string, seed: number) {
   const d = dice(seed);
-  const plan = planNamed(name);
-  const cast = CASTS[name];
+  const plan = planOf(name);
+  const cast: Record<string, string[]> =
+    CASTS[name] ?? Object.fromEntries(plan.roles.map((r: Json) => [`The ${r.id}`, [r.id]]));
   const p = await play(plan, cast);
   const pick = <T>(xs: T[]) => xs[d(xs.length)] as T;
   const value = (f: Json) =>
@@ -40,7 +52,7 @@ async function anything(name: string, seed: number) {
           ? `something ${d(9)}`
           : "yes";
   let nth = 0;
-  for (let i = 0; i < 25 && !p.g.closed(); i++) {
+  for (let i = 0; i < STEPS[MADE.includes(name) ? 1 : 0] && !p.g.closed(); i++) {
     const r = await p.records();
     const owed = Object.keys(r.owed).filter((o) => isOwed(r, o));
     const f = pick(plan.facts as Json[]);
@@ -66,7 +78,7 @@ async function anything(name: string, seed: number) {
       const o = owed.length && d(4) ? r.owed[pick(owed)] : undefined;
       const who = o?.who ?? pick(Object.keys(cast));
       const may = plan.facts.filter((x: Json) =>
-        x.mayBeSaidBy.some((q: string) => cast[who].includes(q)),
+        x.mayBeSaidBy.some((q: string) => cast[who]?.includes(q)),
       );
       const g = o && may.length ? pick(may as Json[]) : f;
       await p.says(who, `Word ${++nth} of ${who}.`, {
@@ -81,8 +93,12 @@ async function anything(name: string, seed: number) {
     if (p.g.closed()) break;
     for (const who of Object.keys(cast)) expect(toTell(now, who)).toEqual([]);
     // it never waits for nothing: something is due, or the lead has a question, or a stage waits for a fact of the plan
-    const waits = Object.keys(now.owed).some((x) => isOwed(now, x));
-    if (waits && !(await p.desk()).length) expect(p.g.wake()).toBeLessThan(Infinity);
+    for (const id of Object.keys(now.owed).filter((x) => isOwed(now, x)))
+      expect(
+        dueAt(now, id) !== undefined ||
+          Object.values<Json>(now.desk).some((x) => x.owed === id && !x.closed),
+        `${id} is neither due nor with the lead`,
+      ).toBe(true);
     for (const [id, l] of Object.entries<Json>(now.lines)) {
       const s = plan.storylines
         .find((x: Json) => x.id === id)
@@ -95,8 +111,8 @@ async function anything(name: string, seed: number) {
   return p;
 }
 
-const [from, count] = (process.env.SEEDS ?? "1,8").split(",").map(Number) as [number, number];
-describe.each(Object.keys(CASTS))("anything may happen: %s", (name) => {
+const [from, count] = (process.env.SEEDS ?? "1,5").split(",").map(Number) as [number, number];
+describe.each([...Object.keys(CASTS), ...MADE])("anything may happen: %s", (name) => {
   it.each(Array.from({ length: count }, (_, i) => from + i))("seed %i", async (seed) => {
     await anything(name, seed);
   });

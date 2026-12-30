@@ -23,7 +23,7 @@ export type Act = (
   input: Json,
   r: Records,
 ) => Promise<Json>;
-export type Options = { act: Act; now: () => number; files?: Json; id?: string };
+export type Options = { act: Act; now: () => number; files?: Json; id?: string; bundles?: Json[] };
 
 /** This folder; run.mjs says where it is, since it runs a bundle. */
 export const HERE = process.env.SMALL_GUIDE ?? import.meta.dirname;
@@ -71,8 +71,14 @@ export const library = () => {
 };
 const actor = { kind: "service" as const, id: "guide" };
 
-export async function openGuide({ act, now, files = new MemFilesApi(), id }: Options) {
-  const { bundles } = await library();
+export async function openGuide({
+  act,
+  now,
+  files = new MemFilesApi(),
+  id,
+  bundles: own,
+}: Options) {
+  const bundles = own ?? (await library()).bundles;
   const byHash = new Map(bundles.map((b: Json) => [b.manifest.hash, b]));
   const store = filesRunStore(files);
   const history = createHistory(store, { vcs: webrunVcs({ reflog: false }) });
@@ -141,6 +147,8 @@ export async function openGuide({ act, now, files = new MemFilesApi(), id }: Opt
   await rest();
   return {
     id: name,
+    /** The program as built: a case can only go on with the one it began with. */
+    bundles,
     records,
     async handle(event: Json) {
       clock.set(now());

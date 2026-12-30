@@ -1,0 +1,910 @@
+{
+  "name": "Incident runbook (on-call)",
+  "goal": "An alert is taken on by an engineer, diagnosed and mitigated until the service is confirmed back, or it ends as a false alarm or with the engineering manager.",
+  "roles": [
+    {
+      "id": "monitoring",
+      "name": "Monitoring",
+      "does": "Raises the alert."
+    },
+    {
+      "id": "oncall",
+      "name": "On-call engineer",
+      "does": "Is paged first and acknowledges within 15 minutes."
+    },
+    {
+      "id": "backup",
+      "name": "Backup engineer",
+      "does": "Is paged if the on-call engineer does not acknowledge in time."
+    },
+    {
+      "id": "engineer",
+      "name": "Engineer who acknowledged",
+      "does": "The on-call or the backup engineer, whichever of them acknowledged: decides on the diagnosis, mitigates, records what was done, confirms SEV2 and SEV3."
+    },
+    {
+      "id": "assistant",
+      "name": "Assistant (AI agent)",
+      "does": "Writes diagnosis.md and drafts postmortem.md."
+    },
+    {
+      "id": "commander",
+      "name": "Incident commander",
+      "does": "Confirms for SEV1 that the service is back."
+    },
+    {
+      "id": "manager",
+      "name": "Engineering manager",
+      "does": "Takes over an escalated incident."
+    }
+  ],
+  "rules": [
+    {
+      "says": "The role 'engineer' is always the person who acknowledged, on-call or backup; nobody else gets those messages.",
+      "src": "The engineer who acknowledged reads the diagnosis"
+    },
+    {
+      "says": "Every page and every request about the diagnosis or the postmortem holds the alert itself.",
+      "src": "assumed"
+    },
+    {
+      "says": "A message that asks for a decision holds the latest diagnosis with cause, affected services and severity, or says clearly that none was produced.",
+      "src": "owner: Let the engineer decide without a diagnosis, saying clearly that none was produced"
+    },
+    {
+      "says": "A message to the engineering manager about an escalation says why it is escalated, who was paged or has declined, and what is known and done so far.",
+      "src": "assumed"
+    },
+    {
+      "says": "After two rediagnoses a further one is not offered, and the incident is not escalated for that reason.",
+      "src": "owner: After two rediagnoses, do not escalate automatically. Return to Decide with only mitigate and false alarm offered."
+    }
+  ],
+  "facts": [
+    {
+      "id": "alert",
+      "says": "Monitoring has raised an alert.",
+      "kind": "text",
+      "mayBeSaidBy": ["monitoring"],
+      "unasked": true,
+      "tell": [],
+      "nobody": "the on-call engineer is paged with it at once",
+      "src": "When monitoring raises an alert"
+    },
+    {
+      "id": "ackOncall",
+      "says": "The on-call engineer has acknowledged the page in time.",
+      "kind": "yes",
+      "mayBeSaidBy": ["oncall"],
+      "not": ["ackBackup", "oncallCannot"],
+      "tell": [],
+      "nobody": "nobody else has been paged yet",
+      "moves": {
+        "Paging": "over"
+      },
+      "src": "They must acknowledge within 15 minutes."
+    },
+    {
+      "id": "oncallCannot",
+      "says": "The on-call engineer says that they can not take the incident.",
+      "kind": "yes",
+      "mayBeSaidBy": ["oncall"],
+      "tell": [],
+      "nobody": "the backup engineer is paged at once",
+      "src": "assumed"
+    },
+    {
+      "id": "lateAck",
+      "says": "The on-call engineer acknowledges late, while the backup engineer has been paged but has not acknowledged, and before the backup's 15 minutes are over.",
+      "kind": "yes",
+      "mayBeSaidBy": ["oncall"],
+      "unasked": true,
+      "not": ["ackBackup"],
+      "tell": ["backup"],
+      "moves": {
+        "Paging": "over"
+      },
+      "src": "assumed"
+    },
+    {
+      "id": "ackBackup",
+      "says": "The backup engineer has acknowledged the page within their 15 minutes.",
+      "kind": "yes",
+      "mayBeSaidBy": ["backup"],
+      "not": ["ackOncall", "lateAck", "backupCannot"],
+      "tell": ["oncall"],
+      "moves": {
+        "Paging": "over"
+      },
+      "src": "If nobody acknowledges in time, page the backup engineer instead"
+    },
+    {
+      "id": "backupCannot",
+      "says": "The backup engineer says that they can not take the incident.",
+      "kind": "yes",
+      "mayBeSaidBy": ["backup"],
+      "tell": [],
+      "nobody": "the engineering manager is told at once by the escalation",
+      "src": "assumed"
+    },
+    {
+      "id": "diagnosis",
+      "says": "The first diagnosis.md is written: probable cause and affected services.",
+      "kind": "text",
+      "mayBeSaidBy": ["assistant"],
+      "tell": ["engineer"],
+      "src": "the probable cause, the affected services, and a severity from SEV1 to SEV3"
+    },
+    {
+      "id": "severity",
+      "says": "The severity of the incident.",
+      "kind": "choice",
+      "options": ["SEV1", "SEV2", "SEV3"],
+      "mayBeSaidBy": ["assistant", "engineer"],
+      "again": true,
+      "tell": ["engineer", "assistant"],
+      "src": "a severity from SEV1 to SEV3"
+    },
+    {
+      "id": "noDiagnosis",
+      "says": "The assistant can not produce a diagnosis.",
+      "kind": "text",
+      "mayBeSaidBy": ["assistant"],
+      "tell": ["engineer"],
+      "src": "owner: Let the engineer decide without a diagnosis, saying clearly that none was produced"
+    },
+    {
+      "id": "wrongFirst",
+      "says": "The first diagnosis is wrong, and why; the engineer wants a rediagnosis.",
+      "kind": "text",
+      "mayBeSaidBy": ["engineer"],
+      "tell": ["assistant"],
+      "src": "the diagnosis is wrong; they say why and the assistant tries again, at most twice"
+    },
+    {
+      "id": "diagnosisSecond",
+      "says": "The second diagnosis.md is written, after the first rediagnosis, and it names a severity.",
+      "kind": "text",
+      "mayBeSaidBy": ["assistant"],
+      "tell": ["engineer"],
+      "src": "they say why and the assistant tries again, at most twice"
+    },
+    {
+      "id": "wrongSecond",
+      "says": "The second diagnosis is wrong too, and why; the engineer wants another rediagnosis.",
+      "kind": "text",
+      "mayBeSaidBy": ["engineer"],
+      "tell": ["assistant"],
+      "src": "the diagnosis is wrong; they say why and the assistant tries again, at most twice"
+    },
+    {
+      "id": "diagnosisThird",
+      "says": "The third and last diagnosis.md is written, after the second rediagnosis, and it names a severity.",
+      "kind": "text",
+      "mayBeSaidBy": ["assistant"],
+      "tell": ["engineer"],
+      "src": "they say why and the assistant tries again, at most twice"
+    },
+    {
+      "id": "mitigates",
+      "says": "The engineer has decided to mitigate and fixes it now.",
+      "kind": "yes",
+      "mayBeSaidBy": ["engineer"],
+      "tell": [],
+      "nobody": "the engineer does it themselves; the others are asked when it is their turn",
+      "src": "they will fix it now"
+    },
+    {
+      "id": "falseAlarm",
+      "says": "The alert is a false alarm; the incident is closed.",
+      "kind": "yes",
+      "mayBeSaidBy": ["engineer"],
+      "tell": ["oncall", "commander", "assistant"],
+      "moves": {
+        "Handling": "over",
+        "Postmortem": "over"
+      },
+      "src": "close the incident"
+    },
+    {
+      "id": "mitigation",
+      "says": "What the engineer did to mitigate.",
+      "kind": "text",
+      "mayBeSaidBy": ["engineer"],
+      "again": true,
+      "tell": ["assistant"],
+      "src": "The engineer records what they did."
+    },
+    {
+      "id": "commanderSays",
+      "says": "Whether the service is back, in the word of the incident commander.",
+      "kind": "choice",
+      "options": ["back", "notBack"],
+      "mayBeSaidBy": ["commander"],
+      "again": true,
+      "tell": ["engineer"],
+      "src": "For SEV1 the incident commander must confirm the service is back"
+    },
+    {
+      "id": "engineerSays",
+      "says": "Whether the service is back, in the word of the engineer.",
+      "kind": "choice",
+      "options": ["back", "notBack"],
+      "mayBeSaidBy": ["engineer"],
+      "again": true,
+      "tell": ["oncall", "commander"],
+      "src": "for SEV2 and SEV3 the engineer's own confirmation is enough"
+    },
+    {
+      "id": "declines",
+      "says": "The engineer who acknowledged, or the incident commander, turns down a later step, and why.",
+      "kind": "text",
+      "mayBeSaidBy": ["engineer", "commander"],
+      "unasked": true,
+      "tell": ["manager", "engineer", "commander"],
+      "moves": {
+        "Handling": "over",
+        "Postmortem": "over"
+      },
+      "src": "owner: Escalate to the engineering manager. Someone who had taken on the incident and now declines a step needs a person with authority to reassign it"
+    },
+    {
+      "id": "postmortem",
+      "says": "The draft of postmortem.md is written.",
+      "kind": "text",
+      "mayBeSaidBy": ["assistant"],
+      "tell": ["engineer", "commander"],
+      "src": "from the alert, the diagnosis and the mitigation notes",
+      "moves": {
+        "Postmortem": "over"
+      },
+      "again": true
+    },
+    {
+      "id": "noPostmortem",
+      "says": "The assistant can not draft the postmortem; it is missing and somebody has to write it by hand.",
+      "kind": "text",
+      "mayBeSaidBy": ["assistant"],
+      "tell": [],
+      "src": "owner: Resolved, saying the postmortem is missing so that someone writes it by hand.",
+      "nobody": "the stage Missing tells the engineer, the commander and the manager at once",
+      "again": true
+    },
+    {
+      "id": "downAgain",
+      "says": "The service is down again, or was not really back, after it had been confirmed back.",
+      "kind": "text",
+      "mayBeSaidBy": ["engineer", "commander"],
+      "unasked": true,
+      "again": true,
+      "tell": ["engineer", "commander", "assistant", "oncall"],
+      "moves": {
+        "Handling": "Mitigate",
+        "Postmortem": "Draft"
+      },
+      "src": "owner: an incident is not resolved until the service is confirmed back"
+    },
+    {
+      "id": "severitySet",
+      "says": "The engineer has named the severity themselves.",
+      "kind": "yes",
+      "mayBeSaidBy": ["engineer"],
+      "tell": [],
+      "nobody": "the severity itself is told on",
+      "src": "owner: have the engineer set the severity (SEV1 to SEV3), since later steps depend on it"
+    },
+    {
+      "id": "ackTooLate",
+      "says": "The on-call or the backup engineer acknowledges only after the backup's 15 minutes are over and the incident is escalated.",
+      "kind": "yes",
+      "mayBeSaidBy": ["oncall", "backup"],
+      "unasked": true,
+      "again": true,
+      "not": ["ackOncall", "lateAck", "ackBackup"],
+      "tell": ["manager"],
+      "src": "the incident is escalated to the engineering manager and the runbook stops there"
+    }
+  ],
+  "storylines": [
+    {
+      "id": "Paging",
+      "goal": "An engineer has taken on the incident, or the engineering manager has it.",
+      "stages": [
+        {
+          "id": "PageOncall",
+          "goal": "The on-call engineer has acknowledged, or their 15 minutes are over.",
+          "needs": "alert",
+          "asks": "oncall",
+          "ask": "Monitoring has raised this alert. Please acknowledge within 15 minutes that you take it, or say at once if you can not.",
+          "until": {
+            "any": [
+              "ackOncall",
+              "oncallCannot",
+              {
+                "time": "alert",
+                "plus": "15m"
+              }
+            ]
+          },
+          "limit": {
+            "after": "10m",
+            "remind": 1
+          },
+          "src": "They must acknowledge within 15 minutes.",
+          "to": [
+            {
+              "when": "oncallCannot",
+              "stage": "PageBackup"
+            },
+            {
+              "when": {
+                "time": "alert",
+                "plus": "15m"
+              },
+              "stage": "PageBackup"
+            }
+          ]
+        },
+        {
+          "id": "PageBackup",
+          "goal": "The backup engineer has acknowledged, or their 15 minutes are over.",
+          "asks": "backup",
+          "ask": "The on-call engineer has not taken this alert. Please acknowledge within 15 minutes that you take it, or say at once if you can not.",
+          "until": {
+            "any": [
+              "ackBackup",
+              "lateAck",
+              "backupCannot",
+              {
+                "time": "oncallCannot",
+                "plus": "15m"
+              },
+              {
+                "time": "alert",
+                "plus": "30m"
+              }
+            ]
+          },
+          "limit": {
+            "after": "10m",
+            "remind": 1
+          },
+          "src": "If nobody acknowledges in time, page the backup engineer instead",
+          "to": [
+            {
+              "when": "backupCannot",
+              "stage": "Escalate"
+            },
+            {
+              "when": {
+                "time": "oncallCannot",
+                "plus": "15m"
+              },
+              "stage": "Escalate"
+            },
+            {
+              "when": {
+                "time": "alert",
+                "plus": "30m"
+              },
+              "stage": "Escalate"
+            }
+          ]
+        },
+        {
+          "id": "Escalate",
+          "goal": "The engineering manager knows that nobody has taken the incident.",
+          "tells": [
+            {
+              "to": ["manager"],
+              "what": "The incident is escalated to you: the alert, that neither the on-call nor the backup engineer has taken it, when each was paged, and that the runbook stops here and nobody is working on it."
+            },
+            {
+              "to": ["oncall", "backup"],
+              "what": "The incident was not acknowledged and is now with the engineering manager; anything further goes through them."
+            }
+          ],
+          "final": false,
+          "src": "the incident is escalated to the engineering manager and the runbook stops there"
+        }
+      ]
+    },
+    {
+      "id": "Handling",
+      "goal": "The service is confirmed back, or the alert was a false alarm.",
+      "stages": [
+        {
+          "id": "Diagnose",
+          "goal": "There is a diagnosis with a severity, or it is known that there is none.",
+          "needs": {
+            "any": ["ackOncall", "lateAck", "ackBackup"]
+          },
+          "asks": "assistant",
+          "ask": "Please read the alert and write diagnosis.md: the probable cause, the affected services and a severity from SEV1 to SEV3. If you can not, say so and why.",
+          "until": {
+            "any": [
+              {
+                "all": ["diagnosis", "severity"]
+              },
+              "noDiagnosis"
+            ]
+          },
+          "limit": {
+            "after": "10m",
+            "remind": 1
+          },
+          "to": [
+            {
+              "when": "noDiagnosis",
+              "stage": "DecideAlone"
+            },
+            {
+              "when": {
+                "all": ["diagnosis", "severity"]
+              },
+              "stage": "Decide"
+            }
+          ],
+          "src": "the probable cause, the affected services, and a severity from SEV1 to SEV3"
+        },
+        {
+          "id": "Decide",
+          "goal": "The engineer has decided on the first diagnosis.",
+          "asks": "engineer",
+          "ask": "Please read the diagnosis and choose: mitigate (you fix it now), false alarm (we close the incident), or rediagnose (the diagnosis is wrong; please say why).",
+          "until": {
+            "any": ["mitigates", "falseAlarm", "wrongFirst"]
+          },
+          "limit": {
+            "after": "10m",
+            "remind": 1
+          },
+          "to": [
+            {
+              "when": "mitigates",
+              "stage": "Mitigate"
+            }
+          ],
+          "src": "The engineer who acknowledged reads the diagnosis and chooses one of"
+        },
+        {
+          "id": "DiagnoseSecond",
+          "goal": "There is a second diagnosis, or it is known that there is none.",
+          "asks": "assistant",
+          "ask": "The engineer finds the diagnosis wrong, for the reason given. Please write diagnosis.md anew, with cause, affected services and severity. If you can not, say so and why.",
+          "until": {
+            "any": ["diagnosisSecond", "noDiagnosis"]
+          },
+          "limit": {
+            "after": "10m",
+            "remind": 1
+          },
+          "to": [
+            {
+              "when": "noDiagnosis",
+              "stage": "DecideAlone"
+            }
+          ],
+          "src": "they say why and the assistant tries again, at most twice"
+        },
+        {
+          "id": "DecideSecond",
+          "goal": "The engineer has decided on the second diagnosis.",
+          "asks": "engineer",
+          "ask": "Please read the new diagnosis and choose: mitigate, false alarm, or rediagnose for the last time (please say why).",
+          "until": {
+            "any": ["mitigates", "falseAlarm", "wrongSecond"]
+          },
+          "limit": {
+            "after": "10m",
+            "remind": 1
+          },
+          "to": [
+            {
+              "when": "mitigates",
+              "stage": "Mitigate"
+            }
+          ],
+          "src": "The engineer who acknowledged reads the diagnosis and chooses one of"
+        },
+        {
+          "id": "DiagnoseThird",
+          "goal": "There is a third and last diagnosis, or it is known that there is none.",
+          "asks": "assistant",
+          "ask": "The engineer finds the second diagnosis wrong too, for the reason given. Please write diagnosis.md once more, for the last time, with cause, affected services and severity. If you can not, say so and why.",
+          "until": {
+            "any": ["diagnosisThird", "noDiagnosis"]
+          },
+          "limit": {
+            "after": "10m",
+            "remind": 1
+          },
+          "to": [
+            {
+              "when": "noDiagnosis",
+              "stage": "DecideAlone"
+            }
+          ],
+          "src": "they say why and the assistant tries again, at most twice"
+        },
+        {
+          "id": "DecideLast",
+          "goal": "The engineer has chosen between mitigate and false alarm.",
+          "asks": "engineer",
+          "ask": "This is the last diagnosis; both rediagnoses are used up. Whether or not you find it right, please choose: mitigate, or false alarm? If the severity is wrong, please correct it.",
+          "until": {
+            "any": ["mitigates", "falseAlarm"]
+          },
+          "limit": {
+            "after": "10m",
+            "remind": 1
+          },
+          "to": [
+            {
+              "when": "mitigates",
+              "stage": "Mitigate"
+            }
+          ],
+          "src": "owner: Ask the engineer to choose between mitigate and false alarm."
+        },
+        {
+          "id": "DecideAlone",
+          "goal": "The engineer has decided without a diagnosis, and the severity is set.",
+          "asks": "engineer",
+          "ask": "The assistant could not produce a diagnosis, so please work from the alert. Do you mitigate, or is it a false alarm? If you mitigate, please also set the severity yourself: SEV1, SEV2 or SEV3, even if an earlier diagnosis named one.",
+          "until": {
+            "any": [
+              {
+                "all": ["mitigates", "severity", "severitySet"]
+              },
+              "falseAlarm"
+            ]
+          },
+          "limit": {
+            "after": "10m",
+            "remind": 1
+          },
+          "src": "owner: Let the engineer decide without a diagnosis, saying clearly that none was produced, and have the engineer set the severity (SEV1 to SEV3), since later steps depend on it.",
+          "to": [
+            {
+              "when": {
+                "all": ["mitigates", "severity", "severitySet"]
+              },
+              "stage": "Mitigate"
+            }
+          ]
+        },
+        {
+          "id": "Mitigate",
+          "goal": "The engineer has mitigated and recorded what they did.",
+          "asks": "engineer",
+          "ask": "Please mitigate the incident now and write down what you did.",
+          "until": "mitigation",
+          "limit": {
+            "after": "1h",
+            "remind": 2
+          },
+          "rounds": 5,
+          "to": [
+            {
+              "when": {
+                "any": [
+                  {
+                    "is": ["severity", "SEV2"]
+                  },
+                  {
+                    "is": ["severity", "SEV3"]
+                  }
+                ]
+              },
+              "stage": "ConfirmEngineer"
+            }
+          ],
+          "src": "The engineer records what they did."
+        },
+        {
+          "id": "ConfirmCommander",
+          "goal": "For SEV1, the incident commander has said whether the service is back.",
+          "asks": "commander",
+          "ask": "This is a SEV1 incident; the engineer has mitigated it and recorded what they did. Please check: is the service back, or not?",
+          "until": {
+            "any": [
+              "commanderSays",
+              {
+                "is": ["engineerSays", "notBack"]
+              },
+              {
+                "is": ["severity", "SEV2"]
+              },
+              {
+                "is": ["severity", "SEV3"]
+              }
+            ]
+          },
+          "limit": {
+            "after": "15m",
+            "remind": 1
+          },
+          "to": [
+            {
+              "when": {
+                "any": [
+                  {
+                    "is": ["commanderSays", "notBack"]
+                  },
+                  {
+                    "is": ["engineerSays", "notBack"]
+                  }
+                ]
+              },
+              "stage": "Mitigate"
+            },
+            {
+              "when": {
+                "any": [
+                  {
+                    "is": ["severity", "SEV2"]
+                  },
+                  {
+                    "is": ["severity", "SEV3"]
+                  }
+                ]
+              },
+              "stage": "ConfirmEngineer"
+            }
+          ],
+          "src": "For SEV1 the incident commander must confirm the service is back",
+          "rounds": 6
+        },
+        {
+          "id": "ConfirmEngineer",
+          "goal": "For SEV2 and SEV3, the engineer has said whether the service is back; a SEV1 is passed on to the commander, or is over once the commander has confirmed.",
+          "asks": "engineer",
+          "ask": "Is the service back after what you did, or not?",
+          "until": {
+            "any": [
+              "engineerSays",
+              {
+                "is": ["severity", "SEV1"]
+              }
+            ]
+          },
+          "limit": {
+            "after": "15m",
+            "remind": 1
+          },
+          "to": [
+            {
+              "when": {
+                "all": [
+                  {
+                    "is": ["engineerSays", "notBack"]
+                  },
+                  {
+                    "not": {
+                      "all": [
+                        {
+                          "is": ["severity", "SEV1"]
+                        },
+                        {
+                          "is": ["commanderSays", "back"]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              "stage": "Mitigate"
+            },
+            {
+              "when": {
+                "all": [
+                  {
+                    "is": ["severity", "SEV1"]
+                  },
+                  {
+                    "not": {
+                      "is": ["commanderSays", "back"]
+                    }
+                  }
+                ]
+              },
+              "stage": "ConfirmCommander"
+            }
+          ],
+          "src": "for SEV2 and SEV3 the engineer's own confirmation is enough"
+        }
+      ]
+    },
+    {
+      "id": "Postmortem",
+      "goal": "For SEV1 and SEV2 there is a draft postmortem, or it is known to be missing.",
+      "stages": [
+        {
+          "id": "Draft",
+          "goal": "The postmortem is drafted, or it is known that it must be written by hand.",
+          "needs": {
+            "all": [
+              {
+                "over": "Handling"
+              },
+              {
+                "any": [
+                  {
+                    "is": ["severity", "SEV1"]
+                  },
+                  {
+                    "is": ["severity", "SEV2"]
+                  }
+                ]
+              },
+              {
+                "any": [
+                  {
+                    "is": ["commanderSays", "back"]
+                  },
+                  {
+                    "is": ["engineerSays", "back"]
+                  }
+                ]
+              }
+            ]
+          },
+          "asks": "assistant",
+          "ask": "The service is back. Please draft postmortem.md from the alert, the diagnosis (if there was one) and the mitigation notes. If you can not, say so and why.",
+          "until": {
+            "any": ["postmortem", "noPostmortem"]
+          },
+          "limit": {
+            "after": "1h",
+            "remind": 1
+          },
+          "src": "from the alert, the diagnosis and the mitigation notes",
+          "to": [
+            {
+              "when": "noPostmortem",
+              "stage": "Missing"
+            }
+          ]
+        },
+        {
+          "id": "Missing",
+          "goal": "Those concerned know that the incident is resolved and the postmortem has to be written by hand.",
+          "tells": [
+            {
+              "to": ["engineer", "commander", "manager"],
+              "what": "The service is confirmed back and the incident is resolved, but the assistant could not draft postmortem.md, and why. The postmortem is missing and somebody has to write it by hand, from the alert, the diagnosis (if there was one) and the mitigation notes."
+            }
+          ],
+          "final": false,
+          "src": "owner: Resolved, saying the postmortem is missing so that someone writes it by hand."
+        }
+      ]
+    }
+  ],
+  "ends": [
+    {
+      "id": "resolved",
+      "says": "Resolved: the service is confirmed back, and for SEV1 and SEV2 the postmortem is drafted.",
+      "when": {
+        "all": [
+          {
+            "over": "Handling"
+          },
+          {
+            "any": [
+              {
+                "is": ["commanderSays", "back"]
+              },
+              {
+                "is": ["engineerSays", "back"]
+              }
+            ]
+          },
+          {
+            "any": [
+              {
+                "is": ["severity", "SEV3"]
+              },
+              {
+                "all": [
+                  "postmortem",
+                  {
+                    "over": "Postmortem"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "not": "declines"
+          },
+          {
+            "not": "falseAlarm"
+          }
+        ]
+      }
+    },
+    {
+      "id": "resolvedWithoutPostmortem",
+      "says": "Resolved: the service is confirmed back, but the postmortem is missing and has to be written by hand.",
+      "when": {
+        "all": [
+          {
+            "over": "Handling"
+          },
+          {
+            "over": "Postmortem"
+          },
+          "noPostmortem",
+          {
+            "not": "declines"
+          },
+          {
+            "not": "falseAlarm"
+          }
+        ]
+      }
+    },
+    {
+      "id": "closedFalseAlarm",
+      "says": "False alarm: the incident is closed.",
+      "when": "falseAlarm"
+    },
+    {
+      "id": "escalated",
+      "says": "Escalated: the engineering manager has the incident.",
+      "when": {
+        "any": [
+          "declines",
+          {
+            "all": [
+              {
+                "over": "Paging"
+              },
+              {
+                "not": "ackOncall"
+              },
+              {
+                "not": "lateAck"
+              },
+              {
+                "not": "ackBackup"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "open": [
+    {
+      "question": "What happens when the engineer finds the diagnosis wrong again after two rediagnoses?",
+      "answer": "The engineer chooses between mitigate and false alarm only; it is not escalated."
+    },
+    {
+      "question": "What happens when the incident commander or the engineer says the service is not back?",
+      "answer": "Back to the engineer, who mitigates again and records what they did; then confirmation is asked again."
+    },
+    {
+      "question": "Where does the incident go when the engineer who acknowledged, or the incident commander, turns down a later step?",
+      "answer": "It is escalated to the engineering manager."
+    },
+    {
+      "question": "What happens when the assistant cannot produce the diagnosis?",
+      "answer": "The engineer decides without one, is told clearly that none was produced, and sets the severity."
+    },
+    {
+      "question": "How does a resolved SEV1 or SEV2 incident end when the assistant cannot draft the postmortem?",
+      "answer": "Resolved, saying that the postmortem is missing so that someone writes it by hand."
+    },
+    {
+      "question": "How often may mitigation be repeated, and how long may diagnosis, decision, mitigation, confirmation and postmortem take?",
+      "answer": "Not answered by the owner. Assumed: five rounds of mitigation, then the lead decides; the limits in the stages after the acknowledgement are assumed too."
+    },
+    {
+      "question": "What if a paged engineer says at once that they can not take it, or the on-call engineer acknowledges late?",
+      "answer": "Not answered by the owner. Assumed: a refusal counts like a missed page, without waiting; a late acknowledgement counts as long as the backup has not acknowledged, and the backup is told."
+    }
+  ]
+}

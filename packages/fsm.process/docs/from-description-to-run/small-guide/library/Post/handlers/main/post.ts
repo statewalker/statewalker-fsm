@@ -12,7 +12,7 @@ export async function Check(ctx) {
   const { draft: id, text, missing } = ctx.variables;
   const r = await load(ctx);
   const d = r.drafts[id];
-  const odd = foreign(text, r);
+  const odd = foreign(text, r, ctx.now());
   await draft(ctx, (x) => ({
     ...x,
     text,

@@ -14,6 +14,8 @@ export const ms = (s: string) => {
   if (!m) throw new Error(`not a length of time: ${s}`);
   return Number(m[1]) * UNITS[m[2]];
 };
+/** A day without a time begins at nine: nobody is written to at midnight. */
+export const dateAt = (s: string) => Date.parse(/^\d{4}-\d\d-\d\d$/.test(s) ? `${s}T09:00:00Z` : s);
 export const holders = (r: Records, role: string): string[] =>
   Object.keys(r.cast).filter((p) => r.cast[p].roles.includes(role));
 export const planOf = (r: Records): Json => r.plan.it;
@@ -53,7 +55,7 @@ export function holds(c: Json, r: Records, reached: (t: number) => boolean, sinc
     // The last day named is the day, also after going back.
     const f = anyOf(r, c.time, 0);
     if (!f) return false;
-    const at = factOf(planOf(r), c.time).kind === "date" ? Date.parse(f.value) : f.at;
+    const at = factOf(planOf(r), c.time).kind === "date" ? dateAt(f.value) : f.at;
     return reached(at + (c.plus ? ms(c.plus) : 0) - (c.minus ? ms(c.minus) : 0));
   }
   throw new Error(`not a condition: ${JSON.stringify(c)}`);
@@ -88,7 +90,7 @@ export function dueAt(r: Records, id: string): number | undefined {
   if (o.asked === undefined) return;
   const after = o.after ? o.asked + ms(o.after) : undefined;
   const f = o.before && anyOf(r, o.before, 0);
-  const before = f ? Date.parse(f.value) - ms(o.by ?? "0h") : undefined;
+  const before = f ? dateAt(f.value) - ms(o.by ?? "0h") : undefined;
   // A date too near, or gone by when it was asked, or asked before: a day from the asking.
   if (before !== undefined && !o.reminded && before > o.asked) return before;
   return after ?? (before === undefined ? undefined : o.asked + 864e5);
@@ -180,11 +182,17 @@ function misfit(r: Records, e: Json, x: Json): string | undefined {
   if (f.kind === "choice" && !f.options.includes(x.value))
     return `"${x.value}" is none of ${f.options.join(", ")}`;
   const old = r.facts[keyOf(f, e.from, x)];
+  if (saidBefore(f, old, x)) return;
   if (old && !old.gone && !f.again && old.value !== x.value)
     return `it was settled before as "${old.value}"`;
   const against = (f.not ?? []).find((n: string) => anyOf(r, n, 0));
   if (against) return `it goes against what is settled: ${factOf(planOf(r), against).says}`;
 }
+/** Known already: the same value said once more, or a text the reader takes for the same in other words. */
+const saidBefore = (f: Json, old: Json, x: Json): boolean =>
+  !!old &&
+  !old.gone &&
+  (old.value === x.value ? !f.again || !!x.repeat : f.kind === "text" && !!x.repeat);
 const keyOf = (f: Json, from: string, x: Json) => (f.each ? `${f.id}/${x.of ?? from}` : f.id);
 
 export type Step = [file: string, id: string, to: (old: Json, all: Json) => Json];
@@ -212,7 +220,7 @@ export function settle(r: Records, n: number, lines: Json[]): Step[] {
       const key = keyOf(f, from, x);
       const old = now.facts[key];
       if (old?.n === n) return;
-      if (old && !old.gone && old.value === x.value && (!f.again || x.repeat)) return;
+      if (saidBefore(f, old, x)) return;
       const { before = [], ...last } = old ?? {};
       const fact = {
         fact: f.id,
@@ -253,7 +261,7 @@ export function settle(r: Records, n: number, lines: Json[]): Step[] {
       once("owed", `${n}-${i}`, {
         who: x.of ?? e.from,
         what: x.what,
-        due: Number.isNaN(Date.parse(x.by)) ? e.at + 3 * 864e5 : Date.parse(x.by),
+        due: Number.isNaN(Date.parse(x.by)) ? e.at + 3 * 864e5 : dateAt(x.by),
         promised: e.at,
         reminders: 1,
       });
@@ -265,7 +273,7 @@ export function settle(r: Records, n: number, lines: Json[]): Step[] {
       steps.push([
         "owed",
         x.owed,
-        (o) => (o ? { ...o, due: Date.parse(x.until), handed: undefined } : undefined),
+        (o) => (o ? { ...o, due: dateAt(x.until), handed: undefined } : undefined),
       ]);
     if (x.kind === "move")
       steps.push(["lines", x.line, (l) => ({ ...l, forced: { stage: x.stage, n } })]);
@@ -348,10 +356,11 @@ export function numbers(text: string): Set<string> {
   return found;
 }
 /** The numbers of a draft that stand nowhere in the records. */
-export function foreign(text: string, r: Records): string[] {
+export function foreign(text: string, r: Records, now = 0): string[] {
   const have = numbers(JSON.stringify([r.plan, r.cast, r.inbox, r.facts, r.owed, r.post]));
   for (const o of Object.keys(r.owed)) {
-    const due = dueAt(r, o);
+    // Not asked yet: the limit will run from now.
+    const due = dueAt(r, o) ?? (r.owed[o].after ? now + ms(r.owed[o].after) : undefined);
     if (due) for (const x of numbers(new Date(due).toISOString())) have.add(x);
   }
   for (const e of Object.values(r.inbox))
