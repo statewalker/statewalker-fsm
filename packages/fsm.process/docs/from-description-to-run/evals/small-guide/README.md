@@ -67,7 +67,7 @@ The counts for the lead and the cost are of the whole play, not only of the part
 **Accepted by the owner on 30 December 2026**, points 1, 2 and 4. The plain agent as a tool for a real case: [../../plain-agent](../../plain-agent/README.md).
 
 
-**Rehearsal of that tool**, `security/c2/plays/agent-1`: $8.89 with a limit of $8 (the last batch went over it), so there was no money left for judges within the $9 allowed. Read by the author only. What it showed is in the README of the tool.
+**Rehearsal of that tool**, `security/c2/plays/agent-1`: $8.89 with a limit of $8 (the last batch went over it). Two blind judges ($0.74, more than the $0.60 allowed): 10 of 12 facts held, 2 not reached; one grave mistake each, the same one, made by the acted lead who changed a true draft. Judged up to 16:00, one minute later than the pair above, so the counts are not quite the same measure. More in the README of the tool.
 
 1. **Go on with the plain agent**, with the plan, the owner's answers, the whole conversation and a lead who sends every message.
 2. **Keep from the guide** what does not depend on its program: the interview and the plan with its check, which find gaps in a process before it runs; and the lead's page.
