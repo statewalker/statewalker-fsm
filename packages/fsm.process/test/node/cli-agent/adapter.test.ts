@@ -330,6 +330,18 @@ describe("cliAdapter", () => {
       });
     });
 
+    it("keeps the values of a refused submission over an empty final output", async () => {
+      const adapter = cliAdapter({
+        cmd: [process.execPath, FAKE],
+        stdin: true,
+        parser: () => (line) => (line === "end" ? [{ type: "final", outputs: {} }] : []),
+      });
+      const closed: JsonSchema = { ...optional, additionalProperties: false };
+      const steps = [{ submit: { answer: "x", note: "y" } }, { print: "end" }];
+      const events = await run(adapter, call(steps, { outputs: closed }));
+      expect(events.at(-1)).toEqual({ type: "result", outputs: { answer: "x", note: "y" } });
+    });
+
     it("takes the CLI's own valid output over an empty submission, not over one with values", async () => {
       const adapter = cliAdapter({
         cmd: [process.execPath, FAKE],

@@ -1824,7 +1824,7 @@ const agents = createAgents({
 - **The outputs** are the latest `submit_outputs` call's input that matches the declared outputs. A
   later call that is invalid or empty does not replace it, and the agent is told why a call was
   refused. Without a valid call that has values: the CLI's own structured output (the preset
-  parser's) when valid, else the last call's input, else the CLI's output, else `{}`.
+  parser's) when valid and not empty, else the last call's input, else the CLI's output, else `{}`.
 - **Events**: stdout lines through the preset's parser (each line is text by default); the
   served tool calls are reported by the adapter.
 - **Ending**: a non-zero exit fails the call with the tail of stderr. The call's signal kills the

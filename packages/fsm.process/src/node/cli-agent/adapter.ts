@@ -265,10 +265,12 @@ export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapte
         );
       }
       await dir.syncBack();
-      // The CLI's own valid output wins over a submission that is invalid or has no values.
+      // The CLI's own valid output, when it has values, wins over a submission that is invalid or
+      // has none.
       const finalWins =
         !(valid && hasValues(submitted)) &&
         final.outputs !== undefined &&
+        hasValues(final.outputs) &&
         !checkSchema(call.outputs, final.outputs).length;
       const outputs = (finalWins ? final.outputs : (submitted ?? final.outputs)) ?? {};
       return {
