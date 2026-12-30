@@ -1,0 +1,157 @@
+{
+  "name": "A talk by a guest",
+  "goal": "A guest gives a talk on a day that suits them, in a booked room, and is thanked.",
+  "roles": [
+    { "id": "host", "name": "Host", "does": "Invites the guest and looks after them." },
+    { "id": "guest", "name": "Guest", "does": "Gives the talk." },
+    { "id": "caretaker", "name": "Caretaker", "does": "Books and opens the room." }
+  ],
+  "rules": [
+    {
+      "says": "The guest is not asked about the room; that is between host and caretaker.",
+      "src": "assumed"
+    }
+  ],
+  "facts": [
+    {
+      "id": "comes",
+      "says": "The guest comes on the day proposed.",
+      "kind": "yes",
+      "mayBeSaidBy": ["guest"],
+      "again": true,
+      "not": [],
+      "tell": ["host"],
+      "src": "The guest says whether the day suits them."
+    },
+    {
+      "id": "otherDay",
+      "says": "The day does not suit the guest.",
+      "kind": "yes",
+      "mayBeSaidBy": ["guest"],
+      "again": true,
+      "tell": ["host"],
+      "src": "The guest says whether the day suits them."
+    },
+    {
+      "id": "declines",
+      "says": "The guest does not come at all.",
+      "kind": "yes",
+      "mayBeSaidBy": ["guest"],
+      "unasked": true,
+      "tell": ["host", "caretaker"],
+      "moves": { "Invitation": "over", "Room": "over" },
+      "src": "If the guest declines, there is no talk."
+    },
+    {
+      "id": "day",
+      "says": "The day of the talk.",
+      "kind": "date",
+      "mayBeSaidBy": ["host"],
+      "again": true,
+      "nobody": "it is told when the guest is asked",
+      "tell": [],
+      "src": "The host names a day."
+    },
+    {
+      "id": "roomBooked",
+      "says": "The room is booked for the day.",
+      "kind": "yes",
+      "mayBeSaidBy": ["caretaker"],
+      "again": true,
+      "tell": ["host", "guest"],
+      "src": "The caretaker books the room and says so."
+    },
+    {
+      "id": "ill",
+      "says": "The guest has fallen ill; another day is needed.",
+      "kind": "yes",
+      "mayBeSaidBy": ["guest"],
+      "unasked": true,
+      "again": true,
+      "tell": ["host", "caretaker"],
+      "moves": { "Invitation": "Day", "Room": "Book" },
+      "src": "Should the guest fall ill, a new day is found."
+    },
+    {
+      "id": "held",
+      "says": "The talk was given.",
+      "kind": "yes",
+      "mayBeSaidBy": ["host"],
+      "tell": [],
+      "nobody": "everybody was there",
+      "src": "Afterwards the host thanks the guest."
+    }
+  ],
+  "storylines": [
+    {
+      "id": "Invitation",
+      "goal": "Know the day on which the guest comes.",
+      "stages": [
+        {
+          "id": "Day",
+          "goal": "Have a day to propose.",
+          "asks": "host",
+          "ask": "Which day do you propose for the talk?",
+          "until": "day",
+          "limit": { "after": "2d", "remind": 1 },
+          "src": "The host names a day."
+        },
+        {
+          "id": "Ask",
+          "goal": "Know whether the guest comes on that day.",
+          "asks": "guest",
+          "ask": "Can you come on the day proposed?",
+          "until": { "any": ["comes", "otherDay"] },
+          "limit": { "after": "5d", "remind": 1 },
+          "rounds": 2,
+          "to": [{ "when": "comes", "stage": "Held" }, { "when": "otherDay", "stage": "Day" }],
+          "src": "The guest says whether the day suits them."
+        },
+        {
+          "id": "Held",
+          "goal": "Know that the talk was given.",
+          "needs": { "time": "day", "plus": "1d" },
+          "asks": "host",
+          "ask": "Did the talk take place?",
+          "until": "held",
+          "limit": { "after": "2d", "remind": 1 },
+          "src": "Afterwards the host thanks the guest."
+        },
+        {
+          "id": "Thanks",
+          "goal": "The guest is thanked.",
+          "tells": [{ "to": ["guest"], "what": "Thanks for the talk, in the host's name." }],
+          "final": true,
+          "src": "Afterwards the host thanks the guest."
+        }
+      ]
+    },
+    {
+      "id": "Room",
+      "goal": "A room is ready on the day.",
+      "stages": [
+        {
+          "id": "Book",
+          "goal": "The room is booked.",
+          "needs": "comes",
+          "asks": "caretaker",
+          "ask": "Please book the room for the day of the talk and say when it is done.",
+          "until": "roomBooked",
+          "limit": { "after": "2d", "remind": 1 },
+          "src": "The caretaker books the room and says so."
+        }
+      ]
+    }
+  ],
+  "ends": [
+    {
+      "id": "given",
+      "says": "The talk was given and the guest is thanked.",
+      "when": { "all": ["held", { "over": "Invitation" }] }
+    },
+    { "id": "noTalk", "says": "The guest does not come at all.", "when": "declines" }
+  ],
+  "open": [
+    { "question": "How often is another day proposed?", "answer": "Twice; then the lead decides." }
+  ]
+}

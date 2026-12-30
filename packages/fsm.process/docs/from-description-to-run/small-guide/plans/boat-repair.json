@@ -1,0 +1,184 @@
+{
+  "name": "Repair of a shared boat",
+  "goal": "A damaged boat of the club is repaired and goes back on the water, or is given up.",
+  "roles": [
+    { "id": "finder", "name": "Who found the damage", "does": "Reports it." },
+    {
+      "id": "keeper",
+      "name": "Boat keeper",
+      "does": "Judges the damage, names the day of the launch, checks the work."
+    },
+    {
+      "id": "board",
+      "name": "Board member",
+      "does": "Agrees to the cost; every member of the board is asked."
+    },
+    { "id": "yard", "name": "Boatyard", "does": "Repairs the boat." },
+    { "id": "rowers", "name": "Rowers", "does": "Use the boat." }
+  ],
+  "rules": [{ "says": "The price is told to the board and the keeper only.", "src": "assumed" }],
+  "facts": [
+    {
+      "id": "damage",
+      "says": "The boat is damaged.",
+      "kind": "text",
+      "mayBeSaidBy": ["finder"],
+      "unasked": true,
+      "tell": ["keeper", "rowers"],
+      "src": "Whoever finds damage reports it; nobody uses the boat from then on."
+    },
+    {
+      "id": "worth",
+      "says": "Whether the boat is worth repairing.",
+      "kind": "choice",
+      "options": ["repair", "giveUp"],
+      "mayBeSaidBy": ["keeper"],
+      "tell": ["board", "finder"],
+      "moves": { "Money": { "giveUp": "over" }, "Work": { "giveUp": "over" } },
+      "src": "The keeper judges whether it is worth repairing."
+    },
+    {
+      "id": "agrees",
+      "says": "A member of the board agrees to the cost.",
+      "kind": "yes",
+      "each": true,
+      "again": true,
+      "mayBeSaidBy": ["board"],
+      "tell": [],
+      "nobody": "the yard is asked once all have agreed",
+      "src": "All members of the board agree to the cost."
+    },
+    {
+      "id": "objects",
+      "says": "A member of the board objects to the cost.",
+      "kind": "text",
+      "again": true,
+      "mayBeSaidBy": ["board"],
+      "tell": ["board", "keeper"],
+      "src": "If one objects, the board talks it over once more."
+    },
+    {
+      "id": "launch",
+      "says": "The day of the launch.",
+      "kind": "date",
+      "again": true,
+      "mayBeSaidBy": ["keeper"],
+      "tell": ["yard", "rowers"],
+      "src": "The keeper names the day of the launch."
+    },
+    {
+      "id": "repaired",
+      "says": "The boat is repaired.",
+      "kind": "yes",
+      "again": true,
+      "mayBeSaidBy": ["yard"],
+      "tell": ["keeper"],
+      "src": "The yard says when it is done."
+    },
+    {
+      "id": "checked",
+      "says": "Whether the work is good.",
+      "kind": "choice",
+      "options": ["good", "notGood"],
+      "again": true,
+      "mayBeSaidBy": ["keeper"],
+      "tell": ["yard"],
+      "src": "The keeper checks the work and sends it back if it is not good."
+    }
+  ],
+  "storylines": [
+    {
+      "id": "Judging",
+      "goal": "Know whether to repair.",
+      "stages": [
+        {
+          "id": "Judge",
+          "goal": "The keeper has judged the damage.",
+          "needs": "damage",
+          "asks": "keeper",
+          "ask": "Is the boat worth repairing, or do we give it up?",
+          "until": "worth",
+          "limit": { "after": "3d", "remind": 1 },
+          "src": "The keeper judges whether it is worth repairing."
+        }
+      ]
+    },
+    {
+      "id": "Money",
+      "goal": "The board agrees to the cost.",
+      "stages": [
+        {
+          "id": "Agree",
+          "goal": "Every member of the board has agreed.",
+          "needs": { "is": ["worth", "repair"] },
+          "asks": "board",
+          "ask": "Do you agree to the cost of the repair?",
+          "until": { "any": [{ "each": "agrees", "of": "board" }, "objects"] },
+          "limit": { "after": "4d", "remind": 2 },
+          "rounds": 2,
+          "to": [{ "when": "objects", "stage": "Agree" }],
+          "src": "All members of the board agree to the cost."
+        }
+      ]
+    },
+    {
+      "id": "Work",
+      "goal": "The boat is repaired in time.",
+      "stages": [
+        {
+          "id": "Day",
+          "goal": "The day of the launch is known.",
+          "needs": { "is": ["worth", "repair"] },
+          "asks": "keeper",
+          "ask": "On which day is the launch?",
+          "until": "launch",
+          "limit": { "after": "3d", "remind": 1 },
+          "src": "The keeper names the day of the launch."
+        },
+        {
+          "id": "Repair",
+          "goal": "The boat is repaired a week before the launch.",
+          "needs": { "over": "Money" },
+          "asks": "yard",
+          "ask": "Please repair the boat and say when it is done.",
+          "until": "repaired",
+          "limit": { "before": "launch", "by": "1w", "remind": 1 },
+          "rounds": 3,
+          "src": "The yard says when it is done."
+        },
+        {
+          "id": "Check",
+          "goal": "The keeper finds the work good.",
+          "asks": "keeper",
+          "ask": "Please check the work: is it good?",
+          "until": "checked",
+          "limit": { "after": "2d", "remind": 1 },
+          "to": [{ "when": { "is": ["checked", "notGood"] }, "stage": "Repair" }],
+          "src": "The keeper checks the work and sends it back if it is not good."
+        },
+        {
+          "id": "Eve",
+          "goal": "The rowers know that they can row.",
+          "needs": { "time": "launch", "minus": "24h" },
+          "tells": [{ "to": ["rowers"], "what": "The boat is repaired; the launch is tomorrow." }],
+          "final": true,
+          "src": "The day before the launch the rowers are told."
+        }
+      ]
+    }
+  ],
+  "ends": [
+    {
+      "id": "afloat",
+      "says": "The boat is repaired and the rowers know.",
+      "when": { "all": [{ "is": ["worth", "repair"] }, { "over": "Work" }] }
+    },
+    { "id": "givenUp", "says": "The boat is given up.", "when": { "is": ["worth", "giveUp"] } }
+  ],
+  "open": [
+    {
+      "question": "How often does the board talk it over?",
+      "answer": "Twice; then the lead decides."
+    }
+  ]
+}
