@@ -1,6 +1,6 @@
 # The small guide: a design
 
-**Status: a proposal. Nothing of it is built, and no model call was made for it.** Why it is proposed: [FINDINGS.md](FINDINGS.md).
+**Status: built and tried on 30 December 2026; it did not pass, and should not go on as it is.** What came out: [evals/small-guide/README.md](evals/small-guide/README.md). The program: [small-guide/](small-guide/). The design below is left as it was written before. Why it was proposed: [FINDINGS.md](FINDINGS.md).
 
 **In short:** a guide that helps people follow a process, one case at a time. The process is a plan of one or two pages that its owner can read and change. One small program, the same for every process, remembers: who owes what, by when, what is settled, who must be told. An agent reads what people write and drafts what they get. A person, the **lead**, sends it.
 

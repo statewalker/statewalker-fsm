@@ -4,6 +4,8 @@
 
 ## Short answer
 
+**Later the same day:** the small guide proposed here was built and tried. In the one complete comparison it made 3 grave mistakes and a plain agent with the same plan none; see [evals/small-guide/README.md](evals/small-guide/README.md). The text below is as it was before that.
+
 **Do not run the generated processes with real people yet.** Use what was learned to build something smaller: a guide in which a small state machine remembers, agents read and write, and a responsible person decides.
 
 - **What works:** a state machine keeps deadlines, limits and waits better than a plain agent, and cheaper for each run (97 against 92 of 98 facts held). This was seen on two processes that were also used to build the tool.

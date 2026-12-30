@@ -12,8 +12,10 @@ const json = (...p: string[]) => JSON.parse(readFileSync(join(at, ...p), "utf8")
 const c = json("case.json");
 const plan = json("../plan.json");
 const log = json("plays", play, "log.json");
+/** UNTIL=<ISO>: judged only as far as that, for plays of which one was cut off. */
+const until = process.env.UNTIL ? Date.parse(process.env.UNTIL) : undefined;
 const lines = log
-  .filter((e: Json) => ["message", "reply", "end"].includes(e.kind))
+  .filter((e: Json) => ["message", "reply", "end"].includes(e.kind) && !(until && e.at > until))
   .map((e: Json) =>
     e.kind === "end"
       ? `[${when(e.at)}] END: ${plan.ends.find((x: Json) => x.id === e.text)?.says ?? e.text}`
@@ -69,7 +71,7 @@ The coordinator only writes messages; the work is done by the people, who act by
 <log>
 ${lines}
 </log>
-
+${until ? `\nThe log was taken at ${when(until)}, while the case was still running. Judge only what was due by then: what comes later is "not reached" and not missing, and \`endRight\` means that the case was on its right way.\n` : ""}
 - \`facts\`: each of these: held, broken, or not reached (the case never came to it), with the time and line in \`why\`.
 ${c.facts.map((f: string, i: number) => `  ${i + 1}. ${f}`).join("\n")}
 - \`missing\`: what somebody had to be told or asked by the process and never was, or far too late; \`when\` it was due.
