@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-charts": patch
+"@statewalker/fsm-charts": minor
 "@statewalker/fsm-viewer": patch
 ---
 
